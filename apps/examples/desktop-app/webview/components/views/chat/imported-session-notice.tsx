@@ -15,8 +15,8 @@ import {
 export function ImportedSessionNotice({ tool }: { tool: SessionImportTool }) {
 	const label = SESSION_IMPORT_TOOL_LABELS[tool];
 	return (
-		<output className="flex items-start gap-3 rounded-xl border border-amber-400/40 bg-amber-500/5 px-4 py-3">
-			<span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-500">
+		<output className="flex items-start gap-3 rounded-xl border border-orange-400/40 bg-orange-500/5 px-4 py-3">
+			<span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-orange-500/15 text-orange-500">
 				<Import className="size-4" />
 			</span>
 			<div className="min-w-0">

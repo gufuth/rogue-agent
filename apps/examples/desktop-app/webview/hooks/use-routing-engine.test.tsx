@@ -157,6 +157,33 @@ describe("routing engine hook", () => {
 		expect(sendPrompt).not.toHaveBeenCalled();
 	});
 
+	it("a failure banner is cleared when the next run starts", async () => {
+		await mount();
+		await act(async () => {
+			probe.set({ status: "failed", error: "Provider returned error" });
+		});
+		expect(probe.engine.banner?.kind).toBe("failure");
+		await act(async () => {
+			probe.set({ status: "running", error: null });
+		});
+		expect(probe.engine.banner).toBeNull();
+	});
+
+	it("the network banner does not promise a retry that is off", async () => {
+		await mount();
+		await act(async () => {
+			probe.set({
+				status: "failed",
+				error:
+					"TypeError: The socket connection was closed unexpectedly (ECONNRESET)",
+			});
+		});
+		const headline = probe.engine.banner?.headline ?? "";
+		expect(headline).not.toMatch(/One more attempt/);
+		expect(headline).toMatch(/Nothing retries on its own/);
+		expect(probe.engine.banner?.retry).not.toBeNull();
+	});
+
 	it("manual takeover changes the model, then sends the handoff once on the same session", async () => {
 		const { sendPrompt } = await mount();
 		await act(async () => {
@@ -233,7 +260,9 @@ describe("routing engine hook", () => {
 		await act(async () => {
 			probe.engine.noteUserModelSelection("openrouter", "qwen/qwen3-coder");
 		});
-		const switched = probe.engine.events.find((e) => e.type === "model-switched");
+		const switched = probe.engine.events.find(
+			(e) => e.type === "model-switched",
+		);
 		expect(switched).toMatchObject({
 			reason: "user_selected",
 			initiator: "user",
@@ -247,14 +276,11 @@ describe("routing engine hook", () => {
 	it("picking the model already in use records nothing", async () => {
 		await mount();
 		await act(async () => {
-			probe.engine.noteUserModelSelection(
-				"openrouter",
-				"moonshotai/kimi-k2.5",
-			);
+			probe.engine.noteUserModelSelection("openrouter", "moonshotai/kimi-k2.5");
 		});
-		expect(
-			probe.engine.events.some((e) => e.type === "model-switched"),
-		).toBe(false);
+		expect(probe.engine.events.some((e) => e.type === "model-switched")).toBe(
+			false,
+		);
 	});
 
 	it("a mistake-limit finish offers Qwen first and does not switch by itself", async () => {

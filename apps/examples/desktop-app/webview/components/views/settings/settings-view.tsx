@@ -656,12 +656,10 @@ export function SettingsView({
 
 /**
  * Swatches shown in the accent picker. The swatch color is the accent's
- * light-mode primary (see the [data-cline-accent] blocks in globals.css);
- * violet reads the live brand token so it always matches the default theme.
+ * light-mode primary (see the [data-cline-accent] blocks in globals.css).
  */
 const ACCENT_OPTIONS: { id: HubAccent; label: string; swatch: string }[] = [
-	{ id: "blue", label: "Blue", swatch: "oklch(0.55 0.15 250)" },
-	{ id: "violet", label: "Violet", swatch: "var(--brand-violet)" },
+	{ id: "blue", label: "Blue", swatch: "#1a6fc7" },
 	{ id: "graphite", label: "Graphite", swatch: "oklch(0.27 0.012 248)" },
 	{ id: "cyan", label: "Cyan", swatch: "oklch(0.6 0.12 222)" },
 	{ id: "pink", label: "Pink", swatch: "oklch(0.75 0.1 354)" },

@@ -12,6 +12,9 @@
 import type { ClassifiedError } from "./error-taxonomy";
 import { describeErrorKind } from "./error-taxonomy";
 
+/** Label of the banner button that resends on the same model (components/routing-panel.tsx). */
+export const RETRY_BUTTON_LABEL = "Try again on the same model";
+
 /** Extra attempts this layer may make for one failing request. */
 export const MAX_APP_RETRIES = 1;
 /** Longest wait the app will sit through on its own. */
@@ -102,8 +105,14 @@ export function decideRetry(ctx: RetryContext): RetryDecision {
 		delayMs,
 		sameModel: true,
 		automatic: ctx.autoRetryEnabled && withinAutoWait,
-		message: withinAutoWait
-			? `${describeErrorKind(error.kind)} One more attempt on the same model in ${Math.ceil(delayMs / 1000)}s.`
-			: `${describeErrorKind(error.kind)} The provider asked for a ${Math.ceil(delayMs / 1000)}s wait, longer than the app waits on its own.`,
+		// Say only what will really happen. The timed resend exists only when the
+		// owner turned on automatic retry; otherwise nothing is retried until the
+		// user presses the button or sends the message again.
+		message:
+			ctx.autoRetryEnabled && withinAutoWait
+				? `${describeErrorKind(error.kind)} One more attempt on the same model in ${Math.ceil(delayMs / 1000)}s.`
+				: withinAutoWait
+					? `${describeErrorKind(error.kind)} Nothing retries on its own. Press "${RETRY_BUTTON_LABEL}" to retry once, or send your message again.`
+					: `${describeErrorKind(error.kind)} The provider asked for a ${Math.ceil(delayMs / 1000)}s wait, longer than the app waits on its own. Press "${RETRY_BUTTON_LABEL}" after that, or send your message again.`,
 	};
 }

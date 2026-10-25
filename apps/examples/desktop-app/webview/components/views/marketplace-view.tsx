@@ -218,18 +218,18 @@ function EntrySetupGuidance({ entry }: { entry: MarketplaceEntry }) {
 	return (
 		<>
 			{requiredEnv.length > 0 || optionalEnv.length > 0 ? (
-				<div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
-					<p className="text-sm font-medium text-amber-800 dark:text-amber-200">
+				<div className="rounded-lg border border-orange-500/30 bg-orange-500/10 p-3">
+					<p className="text-sm font-medium text-orange-800 dark:text-orange-200">
 						Environment setup needed
 					</p>
-					<p className="mt-1 text-xs leading-5 text-amber-800/80 dark:text-amber-100/80">
+					<p className="mt-1 text-xs leading-5 text-orange-800/80 dark:text-orange-100/80">
 						Add these values to your plugin environment after install.
 					</p>
 					<div className="mt-3 grid gap-2">
 						{[...requiredEnv, ...optionalEnv].map((env) => (
 							<div
 								key={env.name}
-								className="rounded-md border border-amber-500/20 bg-background/60 p-2"
+								className="rounded-md border border-orange-500/20 bg-background/60 p-2"
 							>
 								<div className="flex items-center justify-between gap-2">
 									<code className="font-mono text-xs font-semibold">
@@ -329,7 +329,7 @@ export function MarketplaceEntrySetupDetails({
 					<CollapsibleTrigger asChild>
 						<button
 							type="button"
-							className="group flex w-fit items-center gap-1 text-xs text-amber-700 transition-colors hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200"
+							className="group flex w-fit items-center gap-1 text-xs text-orange-700 transition-colors hover:text-orange-800 dark:text-orange-300 dark:hover:text-orange-200"
 						>
 							<ChevronRight className="h-3 w-3 transition-transform group-data-[state=open]:rotate-90" />
 							{entriesWithGuidance.length > 1
@@ -412,7 +412,7 @@ function MarketplaceEntryCard({
 			{inlineMessage}
 		</output>
 	) : setupNeeded ? (
-		<span className="text-xs text-amber-700 dark:text-amber-300">
+		<span className="text-xs text-orange-700 dark:text-orange-300">
 			Requires setup after install
 		</span>
 	) : null;
@@ -444,7 +444,7 @@ function MarketplaceEntryCard({
 						{entry.name}
 					</h2>
 					{showFeatured && entry.featured ? (
-						<Badge className="border border-violet-500/20 bg-violet-500/10 text-violet-700 dark:text-violet-300">
+						<Badge className="border border-blue-500/20 bg-blue-500/10 text-blue-700 dark:text-blue-300">
 							<Star className="fill-current" />
 							Featured
 						</Badge>

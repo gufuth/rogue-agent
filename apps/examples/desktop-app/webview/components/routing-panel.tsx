@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import type { RoutingBanner as RoutingBannerState } from "@/hooks/use-routing-engine";
 import type { ModelProfileId } from "@/lib/model-profiles";
+import { RETRY_BUTTON_LABEL } from "@/lib/routing/retry-policy";
 import type { SpendSnapshot } from "@/lib/routing/spend-ledger";
 import type { RoutingEvent } from "@/lib/routing/types";
 
@@ -30,7 +31,7 @@ export function SpendMeter({
 		dailyLimitUsd !== null && ratio >= 1
 			? "text-destructive"
 			: ratio >= 0.8
-				? "text-amber-600 dark:text-amber-400"
+				? "text-orange-600 dark:text-orange-400"
 				: "text-muted-foreground";
 	const lifetime =
 		spend && totalBudgetUsd !== null
@@ -79,7 +80,7 @@ export function RoutingBanner({
 			<div className="mt-2 flex flex-wrap items-center gap-2">
 				{banner.retry ? (
 					<Button onClick={onRetry} size="sm" type="button" variant="secondary">
-						Try again on the same model
+						{RETRY_BUTTON_LABEL}
 					</Button>
 				) : null}
 				{banner.candidates.map((profile, index) => (

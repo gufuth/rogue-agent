@@ -14,7 +14,11 @@ import {
 	renderHandoffPrompt,
 } from "./handoff";
 import { redactDeep, redactSecrets } from "./redact";
-import { decideRetry, MAX_APP_RETRIES } from "./retry-policy";
+import {
+	decideRetry,
+	MAX_APP_RETRIES,
+	RETRY_BUTTON_LABEL,
+} from "./retry-policy";
 import { createRoutingController } from "./routing-controller";
 import { createMemoryRoutingStore, createRoutingLog } from "./routing-log";
 import { parseRoutingSettings, toOpenRouterRouting } from "./routing-settings";
@@ -188,6 +192,20 @@ describe("retry policy (case A)", () => {
 			appAttempts: MAX_APP_RETRIES,
 		});
 		expect(second.action).toBe("stop");
+	});
+
+	it("only promises a timed retry when automatic retry is on", () => {
+		const off = decideRetry({ ...base, error: transient });
+		const on = decideRetry({
+			...base,
+			error: transient,
+			autoRetryEnabled: true,
+		});
+		expect(off.action === "retry" && off.automatic).toBe(false);
+		expect(off.message).not.toMatch(/One more attempt/);
+		expect(off.message).toContain(RETRY_BUTTON_LABEL);
+		expect(on.action === "retry" && on.automatic).toBe(true);
+		expect(on.message).toMatch(/One more attempt on the same model in 2s/);
 	});
 
 	it("honors Retry-After and refuses to auto-wait past the limit", () => {

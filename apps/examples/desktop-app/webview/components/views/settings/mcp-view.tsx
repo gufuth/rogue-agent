@@ -669,7 +669,7 @@ export function McpServersContent({
 					) : null}
 					{server.oauthStatus?.authorizationRequired ? (
 						<div
-							className="flex items-center justify-between gap-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2"
+							className="flex items-center justify-between gap-3 rounded-md border border-orange-500/30 bg-orange-500/10 px-3 py-2"
 							role="alert"
 						>
 							<div className="min-w-0 flex-1 grid gap-0.5">

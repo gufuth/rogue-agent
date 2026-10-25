@@ -1208,7 +1208,7 @@ export function ProviderDetailContent({
 											className={cn(
 												"ml-auto shrink-0 rounded-md p-1.5 transition-colors hover:bg-surface-hover hover:text-foreground",
 												favoriteModelIds.has(model.id)
-													? "text-amber-400"
+													? "text-orange-400"
 													: "text-muted-foreground",
 											)}
 											onClick={() => toggleFavoriteModel(model.id)}

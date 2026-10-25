@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod close_guard;
 #[cfg(target_os = "linux")]
 mod linux_webview;
 #[cfg(target_os = "macos")]
@@ -11,7 +12,7 @@ use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -353,12 +354,22 @@ impl DesktopBackendState {
         self.shutting_down.store(true, AtomicOrdering::Release);
 
         if let Ok(mut process_guard) = self.process.lock() {
+            #[allow(unused_mut, unused_assignments)]
+            let mut pending_kill: Vec<u32> = Vec::new();
             if let Some(child) = process_guard.as_mut() {
                 // Windows terminates the sidecar outright, so its own exit
                 // handler never runs: stop the Hub daemon it owns first, or
                 // the daemon outlives the app and keeps a stale environment.
                 #[cfg(not(unix))]
-                self.stop_owned_hub(child.id());
+                {
+                    // One process-table read serves both trees: the sidecar's
+                    // own children and the Hub daemon's (the agent's servers).
+                    let table = snapshot_process_table();
+                    let mut doomed = close_guard::descendants(&table, child.id());
+                    doomed.extend(self.stop_owned_hub(child.id(), &table));
+                    // Children first, then the sidecar below.
+                    pending_kill = doomed;
+                }
                 // Quit runs this on the main thread (on macOS inside
                 // applicationWillTerminate:, where blocking beach-balls the
                 // app), so signal the sidecar and return without waiting.
@@ -375,6 +386,7 @@ impl DesktopBackendState {
                 {
                     let _ = child.kill();
                     let _ = child.wait();
+                    kill_processes(&pending_kill);
                 }
             }
             *process_guard = None;
@@ -393,20 +405,38 @@ impl DesktopBackendState {
     /// daemon owned by another app instance or by an unrelated Cline client is
     /// never touched.
     #[cfg_attr(unix, allow(dead_code))]
-    fn stop_owned_hub(&self, sidecar_pid: u32) {
+    fn stop_owned_hub(&self, sidecar_pid: u32, table: &[(u32, u32)]) -> Vec<u32> {
         let Some(cli) = self.hub_cli.lock().ok().and_then(|guard| guard.clone()) else {
-            return;
+            return Vec::new();
         };
         let Some(data_dir) = resolve_data_dir() else {
-            return;
+            return Vec::new();
         };
         let marker_path = hub_owner_marker_path(&data_dir);
         let Some(marker) = read_hub_owner_marker(&marker_path) else {
-            return;
+            return Vec::new();
         };
         if !marker_owned_by(&marker, sidecar_pid) {
-            return;
+            return Vec::new();
         }
+        // Everything the daemon started (the agent's background servers) is a
+        // child of it. Record the tree now: once the daemon exits, its
+        // children are re-parented and can no longer be found from it.
+        let own = std::process::id();
+        let tree: Vec<u32> = if marker.hub_pid == 0 || marker.hub_pid == own {
+            Vec::new()
+        } else {
+            close_guard::descendants(table, marker.hub_pid)
+                .into_iter()
+                .filter(|pid| *pid != own)
+                .collect()
+        };
+        self.run_hub_stop(cli, &marker_path);
+        tree
+    }
+
+    #[cfg_attr(unix, allow(dead_code))]
+    fn run_hub_stop(&self, cli: PathBuf, marker_path: &Path) {
         let mut command = Command::new(cli);
         command
             .args(["hub", "stop"])
@@ -423,7 +453,7 @@ impl DesktopBackendState {
             match stopper.try_wait() {
                 Ok(Some(status)) => {
                     if status.success() {
-                        let _ = fs::remove_file(&marker_path);
+                        let _ = fs::remove_file(marker_path);
                     }
                     return;
                 }
@@ -440,6 +470,115 @@ impl DesktopBackendState {
     }
 }
 
+/// `(pid, parent_pid)` for every running process. Windows only; empty when the
+/// table cannot be read within 3 seconds.
+#[cfg(windows)]
+fn snapshot_process_table() -> Vec<(u32, u32)> {
+    let mut command = Command::new("powershell.exe");
+    command
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId),$($_.ParentProcessId)\" }",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    hide_console_window(&mut command);
+    let Ok(mut child) = command.spawn() else {
+        return Vec::new();
+    };
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if started.elapsed() < Duration::from_secs(3) => {
+                thread::sleep(Duration::from_millis(25));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Vec::new();
+            }
+        }
+    }
+    let mut text = String::new();
+    if let Some(mut out) = child.stdout.take() {
+        use std::io::Read;
+        let _ = out.read_to_string(&mut text);
+    }
+    close_guard::parse_process_table(&text)
+}
+
+#[cfg(not(windows))]
+fn snapshot_process_table() -> Vec<(u32, u32)> {
+    Vec::new()
+}
+
+/// Force-ends each pid (and anything still below it). Pids that already
+/// exited are ignored by taskkill. Never matches by image name.
+#[cfg(windows)]
+fn kill_processes(pids: &[u32]) {
+    for pid in pids {
+        let mut command = Command::new("taskkill");
+        command
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        hide_console_window(&mut command);
+        if let Ok(mut child) = command.spawn() {
+            let _ = child.wait();
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn kill_processes(_pids: &[u32]) {}
+
+/// Running-task count mirrored from the webview, and whether the "quit
+/// anyway?" prompt is on screen. Read by the window-close handler.
+#[derive(Default)]
+struct CloseGuardState {
+    running_sessions: AtomicU32,
+    prompt_open: AtomicBool,
+}
+
+/// Close (X / Alt+F4) quits the app. With a task running it asks first.
+/// Quitting runs the run-loop exit handler, which stops the sidecar and the
+/// Hub daemon it owns (and the daemon's child processes).
+fn handle_close_request(window: &tauri::Window) {
+    let app = window.app_handle().clone();
+    let guard = app.state::<CloseGuardState>();
+    let running = guard.running_sessions.load(AtomicOrdering::Acquire);
+    let prompt_open = guard.prompt_open.load(AtomicOrdering::Acquire);
+    match close_guard::decide_close(running, prompt_open) {
+        close_guard::CloseAction::Quit => app.exit(0),
+        close_guard::CloseAction::Ignore => {}
+        close_guard::CloseAction::Prompt => {
+            guard.prompt_open.store(true, AtomicOrdering::Release);
+            let window = window.clone();
+            thread::spawn(move || {
+                let answer = rfd::MessageDialog::new()
+                    .set_title("Rogue Agent")
+                    .set_description(close_guard::CLOSE_PROMPT_TEXT)
+                    .set_level(rfd::MessageLevel::Warning)
+                    .set_buttons(rfd::MessageButtons::YesNo)
+                    .set_parent(&window)
+                    .show();
+                let app = window.app_handle().clone();
+                app.state::<CloseGuardState>()
+                    .prompt_open
+                    .store(false, AtomicOrdering::Release);
+                if answer == rfd::MessageDialogResult::Yes {
+                    app.exit(0);
+                }
+            });
+        }
+    }
+}
+
 /// Upper bound on the exit-time `hub stop`, so quitting never hangs on a wedged daemon.
 const HUB_STOP_TIMEOUT: Duration = Duration::from_secs(4);
 
@@ -449,7 +588,6 @@ const HUB_STOP_TIMEOUT: Duration = Duration::from_secs(4);
 #[serde(rename_all = "camelCase")]
 struct HubOwnerMarker {
     owner_pid: u32,
-    #[allow(dead_code)]
     hub_pid: u32,
 }
 
@@ -1289,6 +1427,7 @@ fn clamp_main_window_to_work_area(window: &tauri::WebviewWindow) {
 /// `toggleFullScreen:` is asynchronous and animated, and tao reports
 /// `is_fullscreen() == false` as soon as it is requested, so the hide is
 /// deferred until the transition has had time to finish.
+#[allow(dead_code)]
 fn hide_main_window(window: &tauri::Window) {
     #[cfg(target_os = "macos")]
     if window.is_fullscreen().unwrap_or(false) {
@@ -1598,9 +1737,13 @@ fn set_tray_status(
     app: tauri::AppHandle,
     tray_menu: State<'_, TrayMenuState>,
     update_state: State<'_, Arc<UpdateState>>,
+    close_guard: State<'_, CloseGuardState>,
     hub_healthy: bool,
     running_sessions: u32,
 ) -> Result<(), String> {
+    close_guard
+        .running_sessions
+        .store(running_sessions, AtomicOrdering::Release);
     if let Ok(mut healthy) = tray_menu.hub_healthy.lock() {
         *healthy = hub_healthy;
     }
@@ -1698,6 +1841,7 @@ fn main() {
         .manage(desktop_backend)
         .manage(Arc::new(UpdateState::default()))
         .manage(DesktopActionState::default())
+        .manage(CloseGuardState::default())
         .setup(move |app| {
             app.manage(AppContext {
                 launch_cwd: launch_cwd.clone(),
@@ -1768,8 +1912,10 @@ fn main() {
         .on_window_event(|window, event| {
             if window.label() == MAIN_WINDOW_LABEL {
                 if let WindowEvent::CloseRequested { api, .. } = event {
+                    // Rogue Agent: Close quits (with a guard while a task
+                    // runs) instead of hiding to the tray.
                     api.prevent_close();
-                    hide_main_window(window);
+                    handle_close_request(window);
                 }
             }
         })

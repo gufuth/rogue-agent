@@ -87,3 +87,19 @@
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro CallArtificialFunction StopDesktopProcesses
 !macroend
+
+; Runs after Tauri's own file-by-file cleanup. That list only knows the files
+; the installer wrote; the app also populates bin\extensions at runtime (344
+; files were left behind in the build 9 uninstall test). Remove the folders the
+; product created, by name, and then the install dir itself only if it is
+; empty. User data lives in %LOCALAPPDATA%\RogueAgent and is never touched here.
+!macro NSIS_HOOK_POSTUNINSTALL
+  ${If} "$INSTDIR" != ""
+    RMDir /r "$INSTDIR\bin\extensions"
+    RMDir /r "$INSTDIR\bin\desktop-backend"
+    RMDir /r "$INSTDIR\bin\remote-helpers"
+    RMDir /r "$INSTDIR\icons"
+    RMDir "$INSTDIR\bin"
+    RMDir "$INSTDIR"
+  ${EndIf}
+!macroend

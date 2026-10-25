@@ -90,13 +90,14 @@ export function setStoredHubTheme(theme: HubTheme): HubTheme {
 export const HUB_ACCENT_STORAGE_KEY = "cline.code.accent.v1";
 
 /**
- * Accent palettes selectable in Settings. "violet" is the built-in brand
- * accent from @cline/ui tokens; the others override the interactive tokens
- * via `[data-cline-accent]` blocks in globals.css.
+ * Accent palettes selectable in Settings. "blue" is the Rogue Agent default
+ * (the palette block in globals.css); the others override the interactive
+ * tokens via `[data-cline-accent]` blocks. There is deliberately no violet
+ * or purple option, and a stored "violet" from an older build falls back to
+ * blue (see isHubAccent).
  */
 export const HUB_ACCENTS = [
 	"blue",
-	"violet",
 	"graphite",
 	"cyan",
 	"pink",

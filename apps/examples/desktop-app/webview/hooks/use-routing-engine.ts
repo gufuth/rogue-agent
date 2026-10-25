@@ -364,6 +364,15 @@ export function useRoutingEngine(params: Params) {
 		return p.sendPrompt(RETRY_CONTINUATION_PROMPT);
 	}, [clearRetryTimer, controller, refreshEvents]);
 
+	// A new run has started, so the failure banner no longer describes the
+	// session (it used to stay until Dismiss, even after a successful reply).
+	// Any pending automatic resend is dropped too: the user already moved on.
+	useEffect(() => {
+		if (status !== "running") return;
+		clearRetryTimer();
+		setBanner((b) => (b && b.kind === "failure" ? null : b));
+	}, [clearRetryTimer, status]);
+
 	// Failure handling (case A, and case C when the provider filtered).
 	useEffect(() => {
 		if (!enabled || !sessionId) return;

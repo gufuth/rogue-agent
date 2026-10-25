@@ -69,8 +69,8 @@ const TYPE_META: Record<MarketplaceTypeFilter, MarketplaceTypeMeta> = {
 		short: "Skill",
 		icon: Zap,
 		blurb: "Step-by-step instructions Rogue Agent follows for a workflow. No setup.",
-		text: "text-amber-600 dark:text-amber-300",
-		bg: "bg-amber-500/12",
+		text: "text-orange-600 dark:text-orange-300",
+		bg: "bg-orange-500/12",
 	},
 	mcp: {
 		label: "MCP server",
@@ -87,8 +87,8 @@ const TYPE_META: Record<MarketplaceTypeFilter, MarketplaceTypeMeta> = {
 		short: "Plugin",
 		icon: Puzzle,
 		blurb: "A bundle of tools, hooks, and skills built for Rogue Agent.",
-		text: "text-violet-600 dark:text-violet-300",
-		bg: "bg-violet-500/12",
+		text: "text-blue-600 dark:text-blue-300",
+		bg: "bg-blue-500/12",
 	},
 	connector: {
 		label: "Connector",

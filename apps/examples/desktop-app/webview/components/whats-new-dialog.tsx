@@ -7,10 +7,10 @@ import { ConnectorLogo } from "@/components/views/settings/composio-connectors-v
 import { COMPOSIO_RECIPES } from "@/lib/composio-recipes";
 import type { WhatsNewRelease } from "@/lib/whats-new-content";
 
-// A fixed deep-violet hero in both themes: the brand glow reads the same on a
+// A fixed deep-blue hero in both themes: the brand glow reads the same on a
 // light or dark dialog and keeps the white title at full contrast.
 const HERO_BACKGROUND =
-	"radial-gradient(120% 140% at 15% 0%, oklch(0.55 0.22 293) 0%, transparent 55%), radial-gradient(90% 120% at 100% 100%, oklch(0.45 0.16 275) 0%, transparent 60%), oklch(0.27 0.1 293)";
+	"radial-gradient(120% 140% at 15% 0%, oklch(0.55 0.17 255) 0%, transparent 55%), radial-gradient(90% 120% at 100% 100%, oklch(0.45 0.13 250) 0%, transparent 60%), oklch(0.27 0.08 255)";
 
 const SPOTLIGHT_CONNECTORS = [
 	{ slug: "gmail", name: "Gmail" },
@@ -56,7 +56,7 @@ export function WhatsNewDialog({
 					className="flex min-h-42 flex-col justify-end px-6 pt-10 pb-5.5"
 					style={{ background: HERO_BACKGROUND }}
 				>
-					<p className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-[oklch(0.88_0.09_315)]">
+					<p className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-[oklch(0.88_0.07_250)]">
 						What's new in Rogue Agent
 					</p>
 					<DialogTitle className="mt-1.5 text-2xl font-semibold tracking-tight text-white">

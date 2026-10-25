@@ -1,0 +1,109 @@
+//! Pure decision logic for "Close (X) quits the app" and for finding the
+//! processes the Hub daemon started. Kept free of Tauri types so it can be
+//! unit tested on any platform (`rustc --test src/close_guard.rs`).
+
+use std::collections::HashSet;
+
+/// Shown when the user closes the window while a task is still running.
+pub const CLOSE_PROMPT_TEXT: &str = "A task is still running. Quit anyway?";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseAction {
+    /// Nothing is running: quit now.
+    Quit,
+    /// A task is running: ask first.
+    Prompt,
+    /// A prompt is already on screen: do nothing (repeated X clicks, Alt+F4).
+    Ignore,
+}
+
+pub fn decide_close(running_sessions: u32, prompt_open: bool) -> CloseAction {
+    if prompt_open {
+        CloseAction::Ignore
+    } else if running_sessions == 0 {
+        CloseAction::Quit
+    } else {
+        CloseAction::Prompt
+    }
+}
+
+/// Parses `pid,parent_pid` lines (one process per line). Bad lines are skipped.
+pub fn parse_process_table(text: &str) -> Vec<(u32, u32)> {
+    text.lines()
+        .filter_map(|line| {
+            let (pid, parent) = line.trim().split_once(',')?;
+            Some((pid.trim().parse().ok()?, parent.trim().parse().ok()?))
+        })
+        .collect()
+}
+
+/// Every process below `root` in the parent chain, children before parents so
+/// a caller can kill leaves first. `root` itself is not included. Cycle safe
+/// (a reused pid can make the table loop).
+pub fn descendants(table: &[(u32, u32)], root: u32) -> Vec<u32> {
+    let mut seen: HashSet<u32> = HashSet::new();
+    seen.insert(root);
+    let mut order: Vec<u32> = Vec::new();
+    let mut frontier = vec![root];
+    while let Some(parent) = frontier.pop() {
+        for &(pid, ppid) in table {
+            if ppid == parent && pid != 0 && seen.insert(pid) {
+                order.push(pid);
+                frontier.push(pid);
+            }
+        }
+    }
+    order.reverse();
+    order
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn idle_app_quits_on_close() {
+        assert_eq!(decide_close(0, false), CloseAction::Quit);
+    }
+
+    #[test]
+    fn running_task_prompts_before_quitting() {
+        assert_eq!(decide_close(1, false), CloseAction::Prompt);
+        assert_eq!(decide_close(7, false), CloseAction::Prompt);
+    }
+
+    #[test]
+    fn second_close_while_prompt_is_open_is_ignored() {
+        assert_eq!(decide_close(2, true), CloseAction::Ignore);
+        assert_eq!(decide_close(0, true), CloseAction::Ignore);
+    }
+
+    #[test]
+    fn prompt_text_is_the_agreed_wording() {
+        assert_eq!(CLOSE_PROMPT_TEXT, "A task is still running. Quit anyway?");
+    }
+
+    #[test]
+    fn parses_table_and_skips_garbage() {
+        let t = parse_process_table("10,1\r\n11, 10\nnot,a line\n\n12,x\n");
+        assert_eq!(t, vec![(10, 1), (11, 10)]);
+    }
+
+    #[test]
+    fn finds_whole_child_tree_leaves_first_and_excludes_root() {
+        // 100 (hub) -> 101 -> 103 ; 100 -> 102 ; 200 unrelated
+        let t = [(100, 1), (101, 100), (102, 100), (103, 101), (200, 1)];
+        let d = descendants(&t, 100);
+        assert_eq!(d.len(), 3);
+        assert!(!d.contains(&100) && !d.contains(&200));
+        let pos = |p| d.iter().position(|&x| x == p).unwrap();
+        assert!(pos(103) < pos(101), "grandchild must come before its parent");
+    }
+
+    #[test]
+    fn survives_cycles_and_unknown_root() {
+        let t = [(5, 6), (6, 5)];
+        assert_eq!(descendants(&t, 5), vec![6]);
+        assert!(descendants(&t, 99).is_empty());
+    }
+}

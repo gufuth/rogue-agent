@@ -152,7 +152,7 @@ export function ChangesPanel({
 						<p
 							className={
 								notice.tone === "warn"
-									? "text-amber-600 dark:text-amber-400"
+									? "text-orange-600 dark:text-orange-400"
 									: "text-muted-foreground"
 							}
 							role="status"
@@ -288,7 +288,7 @@ function ChangeRow({
 				<span
 					className={
 						change.status === "uncertain"
-							? "shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-700 dark:text-amber-300"
+							? "shrink-0 rounded bg-orange-500/15 px-1.5 py-0.5 text-orange-700 dark:text-orange-300"
 							: "shrink-0 rounded bg-secondary px-1.5 py-0.5 text-muted-foreground"
 					}
 				>
@@ -309,7 +309,7 @@ function ChangeRow({
 				)}
 			</div>
 			{warning && (
-				<p className="mt-1 flex items-start gap-1 text-amber-600 dark:text-amber-400">
+				<p className="mt-1 flex items-start gap-1 text-orange-600 dark:text-orange-400">
 					<AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
 					{warning}
 				</p>

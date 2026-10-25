@@ -166,7 +166,7 @@ export function EnvironmentSelector({
 					aria-current={
 						!cloudSelected && model.local.selected ? "true" : undefined
 					}
-					className="aria-current:bg-purple-500/20 aria-current:focus:bg-purple-500/25"
+					className="aria-current:bg-blue-500/20 aria-current:focus:bg-blue-500/25"
 					disabled={busy}
 					onSelect={() => void selectEnvironment(model.local.id)}
 				>
@@ -181,7 +181,7 @@ export function EnvironmentSelector({
 				<DropdownMenuSeparator />
 				<DropdownMenuItem
 					aria-current={cloudSelected ? "true" : undefined}
-					className="aria-current:bg-purple-500/20 aria-current:focus:bg-purple-500/25"
+					className="aria-current:bg-blue-500/20 aria-current:focus:bg-blue-500/25"
 					disabled={!cloudEnabled || busy}
 					onSelect={() => {
 						if (!cloudSelected) onSelectExecutionTarget?.("cloud");
@@ -220,7 +220,7 @@ export function EnvironmentSelector({
 							aria-current={
 								!cloudSelected && option.selected ? "true" : undefined
 							}
-							className="aria-current:bg-purple-500/20 aria-current:focus:bg-purple-500/25"
+							className="aria-current:bg-blue-500/20 aria-current:focus:bg-blue-500/25"
 							disabled={busy}
 							key={option.id}
 							onSelect={() => void selectEnvironment(option.id)}
