@@ -226,12 +226,6 @@ describe("storage path resolution", () => {
 			expect.arrayContaining([
 				resolveGlobalAgentsRulesPath(),
 				join("/tmp/home", ".cline", RULES_CONFIG_DIRECTORY_NAME),
-				// xdg-user-dir's unconfigured Documents fallback (cline/cline#13542)
-				join(
-					dirname(dirname(resolveGlobalAgentsRulesPath())),
-					"Cline",
-					"Rules",
-				),
 			]),
 		);
 		expect(resolveRulesConfigSearchPaths()).not.toContain(
@@ -251,29 +245,16 @@ describe("storage path resolution", () => {
 		);
 	});
 
-	it("includes OneDrive-redirected Documents rule locations when the env vars are set", () => {
+	it("ignores OneDrive-redirected Documents rule locations (Rogue Agent isolation)", () => {
 		snapshot = captureEnv();
 		const previousOneDrive = process.env.OneDrive;
-		const previousOneDriveConsumer = process.env.OneDriveConsumer;
 		try {
 			process.env.OneDrive = join("/tmp", "user", "OneDrive");
-			process.env.OneDriveConsumer = join("/tmp", "user", "OneDrive");
-
-			const globalPaths = resolveGlobalRulesConfigPaths();
-			// Deduped: OneDrive and OneDriveConsumer point at the same folder.
-			expect(
-				globalPaths.filter(
-					(candidate) =>
-						candidate ===
-						join("/tmp", "user", "OneDrive", "Documents", "Cline", "Rules"),
-				),
-			).toHaveLength(1);
-			expect(resolveRulesConfigSearchPaths("/repo/demo")).toContain(
+			expect(resolveGlobalRulesConfigPaths()).not.toContain(
 				join("/tmp", "user", "OneDrive", "Documents", "Cline", "Rules"),
 			);
 		} finally {
 			process.env.OneDrive = previousOneDrive;
-			process.env.OneDriveConsumer = previousOneDriveConsumer;
 		}
 	});
 
@@ -305,7 +286,7 @@ describe("storage path resolution", () => {
 
 		expect(paths).toEqual([
 			join(workspacePath, ".clinerules", "workflows"),
-			expect.stringContaining(join("Documents", "Cline", "Workflows")),
+			join("/tmp/home", ".cline", "documents", "Workflows"),
 			join("/tmp/home", ".cline", "workflows"),
 			join(workspacePath, ".cline", "workflows"),
 		]);

@@ -167,7 +167,9 @@ export function resolveClineDir(): string {
 }
 
 export function resolveDocumentsClineDirectoryPath(): string {
-	return join(HOME_DIR, "Documents", "Cline");
+	// Rogue Agent: never read the shared ~/Documents/Cline (another Cline
+	// install's rules, hooks and plugins); keep this under the isolated dir.
+	return join(resolveClineDir(), "documents");
 }
 
 type DocumentsExtensionName =
@@ -543,27 +545,6 @@ export function resolveWorkspaceRulesConfigPaths(
 }
 
 /**
- * On Windows, the user's Documents folder is frequently redirected by
- * OneDrive "Known Folder Move" to `%OneDrive%\Documents`. The VS Code
- * extension resolves the real Documents folder through the OS (PowerShell
- * `[Environment]::GetFolderPath(MyDocuments)`) and creates global rules
- * there, so the plain `HOME/Documents` guess below never sees them on
- * redirected machines (cline/cline#14144). Add the OneDrive candidates so
- * discovery covers both locations; missing directories are skipped by the
- * scanners.
- */
-function resolveRedirectedDocumentsPaths(): string[] {
-	const paths: string[] = [];
-	for (const envKey of ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"]) {
-		const value = process.env[envKey]?.trim();
-		if (value) {
-			paths.push(join(value, "Documents"));
-		}
-	}
-	return paths;
-}
-
-/**
  * Global (user-level) directories rule files may live in, ordered from the
  * SDK-native location to the Documents locations used by the VS Code Rules
  * tab.
@@ -575,11 +556,7 @@ export function resolveGlobalRulesConfigPaths(): string[] {
 		// which prints bare $HOME when unconfigured (WSL/headless), putting
 		// global rules at ~/Cline/Rules instead of ~/Documents/Cline/Rules
 		// (cline/cline#13542).
-		join(HOME_DIR, "Cline", "Rules"),
 		resolveDocumentsExtensionPath("Rules"),
-		...resolveRedirectedDocumentsPaths().map((documentsPath) =>
-			join(documentsPath, "Cline", "Rules"),
-		),
 	]);
 }
 
