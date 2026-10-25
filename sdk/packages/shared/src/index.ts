@@ -547,6 +547,12 @@ export {
 	disableCurrentDirectoryExecutableSearch,
 	NO_DEFAULT_CURRENT_DIRECTORY_IN_EXE_PATH_ENV,
 } from "./runtime/windows-exe-path";
+export {
+	appendMissingPathEntries,
+	ensureWindowsSystemPath,
+	windowsSystemPathEntries,
+	withWindowsSystemPath,
+} from "./runtime/windows-system-path";
 export type {
 	CaptureAgentUnexpectedReasoningTokensInput,
 	CaptureSdkErrorInput,

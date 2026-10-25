@@ -23,6 +23,7 @@ import {
 	type AgentToolContext,
 	getDefaultShell,
 	getShellInvocation,
+	withWindowsSystemPath,
 } from "@cline/shared";
 import {
 	type ProcessStartTokenProbeResult,
@@ -732,7 +733,8 @@ function spawnAndCollect(
 
 		const child = spawn(config.executable, config.args, {
 			cwd: config.cwd,
-			env: { ...process.env, ...config.env },
+			// A trimmed launcher environment must not leave bare `powershell` unresolvable.
+			env: withWindowsSystemPath({ ...process.env, ...config.env }),
 			stdio: ["pipe", "pipe", "pipe"],
 			detached: !isWindows,
 			// Prevent a console window from flashing on Windows when the
