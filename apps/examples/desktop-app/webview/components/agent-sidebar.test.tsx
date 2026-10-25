@@ -135,7 +135,7 @@ const signedInUser = {
 		{
 			active: true,
 			memberId: "member-1",
-			name: "Cline Bot Inc",
+			name: "Rogue Agent Bot Inc",
 			organizationId: "org-1",
 			roles: ["admin"],
 		},
@@ -970,9 +970,9 @@ describe("AgentSidebar session organization", () => {
 
 		await vi.waitFor(() => {
 			expect(container.textContent).toContain("Beatrix");
-			expect(container.textContent).toContain("Cline Bot Inc");
+			expect(container.textContent).toContain("Rogue Agent Bot Inc");
 		});
-		expect(container.textContent).not.toContain("Cline Desktop");
+		expect(container.textContent).not.toContain("Rogue Agent Desktop");
 		expect(container.textContent).not.toContain("Local");
 		const accountButton = container.querySelector(
 			'[aria-label="Account settings"]',
@@ -985,7 +985,7 @@ describe("AgentSidebar session organization", () => {
 		].find((element) => element.textContent === "Beatrix");
 		const organizationName = [
 			...(accountButton?.querySelectorAll("span") ?? []),
-		].find((element) => element.textContent === "Cline Bot Inc");
+		].find((element) => element.textContent === "Rogue Agent Bot Inc");
 		expect(accountName?.nextElementSibling).toBe(organizationName);
 		expect(accountName?.parentElement?.className).toContain("flex-col");
 	});
@@ -1102,7 +1102,7 @@ describe("AgentSidebar session organization", () => {
 			);
 		});
 
-		const logoButton = container.querySelector('[aria-label="Cline home"]');
+		const logoButton = container.querySelector('[aria-label="Rogue Agent home"]');
 		expect(logoButton).not.toBeNull();
 		expect(document.body.textContent).not.toContain("Version 1.2.3");
 
@@ -1150,7 +1150,7 @@ describe("AgentSidebar session organization", () => {
 			);
 		});
 
-		const logoButton = container.querySelector('[aria-label="Cline home"]');
+		const logoButton = container.querySelector('[aria-label="Rogue Agent home"]');
 		expect(logoButton).not.toBeNull();
 		await hover(logoButton as Element);
 
@@ -1190,7 +1190,7 @@ describe("AgentSidebar session organization", () => {
 
 		const titleBar = container.querySelector("[data-tauri-drag-region]");
 		expect(titleBar).not.toBeNull();
-		expect(titleBar?.textContent).not.toContain("Cline");
+		expect(titleBar?.textContent).not.toContain("Rogue Agent");
 
 		await click(
 			container.querySelector('[aria-label="Previous page"]') as Element,
@@ -1221,7 +1221,7 @@ describe("AgentSidebar session organization", () => {
 			);
 		});
 
-		const logo = container.querySelector('[aria-label="Cline home"]');
+		const logo = container.querySelector('[aria-label="Rogue Agent home"]');
 		const actionsNav = container.querySelector(
 			'[aria-label="Sidebar actions"]',
 		);
@@ -1378,7 +1378,7 @@ describe("AgentSidebar session organization", () => {
 		expect(document.querySelector('[data-slot="command-input"]')).toBeNull();
 	});
 
-	it("uses only the Cline logo for home in the collapsed sidebar", async () => {
+	it("uses only the Rogue Agent logo for home in the collapsed sidebar", async () => {
 		await act(async () => {
 			root.render(
 				<AccountProvider>
@@ -1397,7 +1397,7 @@ describe("AgentSidebar session organization", () => {
 			);
 		});
 
-		expect(container.querySelector('[aria-label="Cline home"]')).not.toBeNull();
+		expect(container.querySelector('[aria-label="Rogue Agent home"]')).not.toBeNull();
 		expect(
 			container.querySelector('[aria-label="Sidebar actions"]'),
 		).toBeNull();
@@ -1436,7 +1436,7 @@ describe("AgentSidebar session organization", () => {
 			container.querySelector('[aria-label="Settings sections"]'),
 		).not.toBeNull();
 		const leftAlignedButtons = [
-			"Cline home",
+			"Rogue Agent home",
 			"General",
 			"Account",
 			"Expand sidebar",

@@ -579,7 +579,7 @@ function ChatInputBarImpl({
 			toast({
 				title: "Add a message to go with your attachments",
 				description:
-					"Describe what you want Cline to do with the attached files before sending.",
+					"Describe what you want Rogue Agent to do with the attached files before sending.",
 			});
 			return;
 		}
@@ -783,7 +783,7 @@ function ChatInputBarImpl({
 			variant: "destructive",
 			title: "Speech input failed",
 			description: isMicrophoneError
-				? "Check the microphone permission for Cline and try again."
+				? "Check the microphone permission for Rogue Agent and try again."
 				: message,
 		});
 	}, []);
@@ -1371,7 +1371,7 @@ function ChatInputBarImpl({
 												? "Agent is working... submit to queue another message, or Enter to send the first message from the queue"
 												: "Agent is working... submit to queue another message"
 											: executionTarget === "cloud"
-												? "Describe what Cline should do in this repository."
+												? "Describe what Rogue Agent should do in this repository."
 												: variant === "welcome"
 													? "Ask to make changes, @mention files, reference #PRs, or run /commands."
 													: "Enter your question or type / for commands or @ for context"
@@ -2288,7 +2288,7 @@ const ModelSelector = memo(function ModelSelector({
 			) : null}
 
 			<div className="flex min-w-0 items-center gap-0.5 max-[560px]:hidden">
-				{/* Wide enough for the longest built-in provider names ("Cline
+				{/* Wide enough for the longest built-in provider names ("Rogue Agent
 				    Usage-Billing", "OpenAI ChatGPT Subscription") untruncated. */}
 				<div className="shrink-0">{renderProviderSelect("max-w-56")}</div>
 				<div className="bg-border-2 h-4 w-[0.1rem] shrink-0" />

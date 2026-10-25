@@ -310,7 +310,7 @@ describe("WelcomeScreen", () => {
 					branch: "main",
 				});
 				expect(container.textContent).not.toContain(
-					"Could not reach Cline Cloud",
+					"Could not reach Rogue Agent Cloud",
 				);
 				return;
 			}

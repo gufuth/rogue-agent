@@ -331,7 +331,7 @@ export function watchDesktopNotifications(): () => void {
 				eventType: "taskCompletion",
 				sessionId,
 				title: "Task completed",
-				body: "Cline finished working and the result is ready.",
+				body: "Rogue Agent finished working and the result is ready.",
 			});
 			return;
 		}
@@ -339,7 +339,7 @@ export function watchDesktopNotifications(): () => void {
 			eventType: "sessionError",
 			sessionId,
 			title: "Task failed",
-			body: detail || "Cline encountered an error while running this task.",
+			body: detail || "Rogue Agent encountered an error while running this task.",
 		});
 	};
 
@@ -450,10 +450,10 @@ export function watchDesktopNotifications(): () => void {
 			void notify({
 				eventType: "questionAsked",
 				sessionId,
-				title: "Cline has a question",
+				title: "Rogue Agent has a question",
 				body:
 					asNonEmptyString(item.question) ||
-					"Open this task to answer Cline's question.",
+					"Open this task to answer Rogue Agent's question.",
 			});
 		}),
 	];

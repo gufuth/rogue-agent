@@ -216,7 +216,7 @@ export function HubUpdateRequiredDialog() {
 							serving {describeOutdatedHubSessions(mismatch)}.
 						</AlertDialogDescription>
 						<AlertDialogDescription>
-							Update Now stops that Hub and interrupts its sessions. Quit Cline
+							Update Now stops that Hub and interrupts its sessions. Quit Rogue Agent
 							closes this app and leaves the Hub running, so you can update
 							later.
 						</AlertDialogDescription>
@@ -232,7 +232,7 @@ export function HubUpdateRequiredDialog() {
 								void handleQuit();
 							}}
 						>
-							Quit Cline
+							Quit Rogue Agent
 						</AlertDialogCancel>
 						<AlertDialogAction
 							disabled={phase !== "idle"}
@@ -283,7 +283,7 @@ export function HubUpdateRequiredDialog() {
 						{mismatch?.hubCoreVersion
 							? ` (core ${mismatch.hubCoreVersion})`
 							: ""}
-						, and it no longer matches this app. Update and restart Cline to
+						, and it no longer matches this app. Update and restart Rogue Agent to
 						stay in sync with the running Hub.
 					</AlertDialogDescription>
 					{updateHint ? (
