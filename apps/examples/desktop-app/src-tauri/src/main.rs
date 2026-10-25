@@ -354,21 +354,48 @@ impl DesktopBackendState {
         self.shutting_down.store(true, AtomicOrdering::Release);
 
         if let Ok(mut process_guard) = self.process.lock() {
-            #[allow(unused_mut, unused_assignments)]
-            let mut pending_kill: Vec<u32> = Vec::new();
             if let Some(child) = process_guard.as_mut() {
                 // Windows terminates the sidecar outright, so its own exit
-                // handler never runs: stop the Hub daemon it owns first, or
-                // the daemon outlives the app and keeps a stale environment.
+                // handler never runs: stop the Hub daemon it owns, or the
+                // daemon outlives the app and keeps a stale environment.
                 #[cfg(not(unix))]
                 {
                     // One process-table read serves both trees: the sidecar's
                     // own children and the Hub daemon's (the agent's servers).
                     let table = snapshot_process_table();
-                    let mut doomed = close_guard::descendants(&table, child.id());
-                    doomed.extend(self.stop_owned_hub(child.id(), &table));
-                    // Children first, then the sidecar below.
-                    pending_kill = doomed;
+                    let sidecar_pid = child.id();
+                    let mut doomed = close_guard::descendants(&table, sidecar_pid);
+                    let hub_plan = self.plan_owned_hub_stop(sidecar_pid, &table);
+                    if let Some(plan) = &hub_plan {
+                        doomed.extend(plan.tree.iter().copied());
+                    }
+                    // The sidecar goes FIRST. A running session inside it
+                    // reconnects when its Hub vanishes, and the reconnect
+                    // starts a new daemon. Stopping the Hub while the sidecar
+                    // was still alive left a fresh daemon behind (installed
+                    // build 10, 2 of 2 quits during a task). With the sidecar
+                    // gone nothing can respawn the Hub. Reaping the child
+                    // also releases the bundled CLI's file lock for the
+                    // update-restart path.
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    if let Some(plan) = hub_plan {
+                        self.run_hub_stop(plan.cli, &plan.marker_path);
+                    }
+                    kill_processes(&doomed);
+                    // Whatever the sidecar started between the table read and
+                    // its death is an orphan whose parent pid is still the dead
+                    // sidecar's. End those too (second table read, same 3 s
+                    // bound; skipped when the first read came back empty).
+                    if !table.is_empty() {
+                        let late = close_guard::new_descendants(
+                            &snapshot_process_table(),
+                            sidecar_pid,
+                            &doomed,
+                            std::process::id(),
+                        );
+                        kill_processes(&late);
+                    }
                 }
                 // Quit runs this on the main thread (on macOS inside
                 // applicationWillTerminate:, where blocking beach-balls the
@@ -378,16 +405,6 @@ impl DesktopBackendState {
                 // exits itself, finishing session persistence as an orphan.
                 #[cfg(unix)]
                 let _ = Command::new("kill").arg(child.id().to_string()).status();
-                // Windows has no SIGTERM equivalent, so terminate outright.
-                // Reap the child too: TerminateProcess is quick, and the
-                // update-restart path needs the bundled CLI's file lock
-                // released before the NSIS installer replaces it.
-                #[cfg(not(unix))]
-                {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    kill_processes(&pending_kill);
-                }
             }
             *process_guard = None;
         }
@@ -398,26 +415,28 @@ impl DesktopBackendState {
     }
 }
 
+/// What to run to stop the Hub daemon this app owns, and what hangs below it.
+#[cfg_attr(unix, allow(dead_code))]
+struct HubStopPlan {
+    cli: PathBuf,
+    marker_path: PathBuf,
+    tree: Vec<u32>,
+}
+
 impl DesktopBackendState {
-    /// Stops the Hub daemon recorded as owned by `sidecar_pid`, through the
-    /// bundled CLI (`hub stop`), waiting at most `HUB_STOP_TIMEOUT`. Does
-    /// nothing unless the ownership marker names exactly this sidecar, so a
-    /// daemon owned by another app instance or by an unrelated Cline client is
-    /// never touched.
+    /// Works out how to stop the Hub daemon recorded as owned by
+    /// `sidecar_pid` (bundled CLI `hub stop`, run later, at most
+    /// `HUB_STOP_TIMEOUT`). Returns `None` unless the ownership marker names
+    /// exactly this sidecar, so a daemon owned by another app instance or by an
+    /// unrelated Cline client is never touched.
     #[cfg_attr(unix, allow(dead_code))]
-    fn stop_owned_hub(&self, sidecar_pid: u32, table: &[(u32, u32)]) -> Vec<u32> {
-        let Some(cli) = self.hub_cli.lock().ok().and_then(|guard| guard.clone()) else {
-            return Vec::new();
-        };
-        let Some(data_dir) = resolve_data_dir() else {
-            return Vec::new();
-        };
+    fn plan_owned_hub_stop(&self, sidecar_pid: u32, table: &[(u32, u32)]) -> Option<HubStopPlan> {
+        let cli = self.hub_cli.lock().ok().and_then(|guard| guard.clone())?;
+        let data_dir = resolve_data_dir()?;
         let marker_path = hub_owner_marker_path(&data_dir);
-        let Some(marker) = read_hub_owner_marker(&marker_path) else {
-            return Vec::new();
-        };
+        let marker = read_hub_owner_marker(&marker_path)?;
         if !marker_owned_by(&marker, sidecar_pid) {
-            return Vec::new();
+            return None;
         }
         // Everything the daemon started (the agent's background servers) is a
         // child of it. Record the tree now, while the daemon is alive and the
@@ -431,8 +450,11 @@ impl DesktopBackendState {
                 .filter(|pid| *pid != own)
                 .collect()
         };
-        self.run_hub_stop(cli, &marker_path);
-        tree
+        Some(HubStopPlan {
+            cli,
+            marker_path,
+            tree,
+        })
     }
 
     #[cfg_attr(unix, allow(dead_code))]
@@ -2557,8 +2579,8 @@ mod hub_owner_tests {
 
     #[test]
     fn stop_owned_hub_ignores_a_marker_owned_by_someone_else() {
-        // No CLI path configured: nothing is spawned and nothing panics.
+        // No CLI path configured: there is no plan, nothing is spawned.
         let state = DesktopBackendState::default();
-        state.stop_owned_hub(1);
+        assert!(state.plan_owned_hub_stop(1, &[]).is_none());
     }
 }

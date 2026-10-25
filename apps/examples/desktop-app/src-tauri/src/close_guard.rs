@@ -57,9 +57,43 @@ pub fn descendants(table: &[(u32, u32)], root: u32) -> Vec<u32> {
     order
 }
 
+/// Processes still below `dead_root` in a FRESH table that are not already in
+/// `known`: what the root started after the first table read and before it
+/// died. Orphans keep their dead parent's pid on Windows. `own_pid` (this app)
+/// is never returned.
+pub fn new_descendants(
+    table: &[(u32, u32)],
+    dead_root: u32,
+    known: &[u32],
+    own_pid: u32,
+) -> Vec<u32> {
+    descendants(table, dead_root)
+        .into_iter()
+        .filter(|pid| *pid != own_pid && !known.contains(pid))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn late_respawned_daemon_below_the_dead_sidecar_is_found() {
+        // 100 = dead sidecar. 101 was known. 150 is a daemon it respawned
+        // after the first table read, 151 hangs below that daemon.
+        let t = [(101, 100), (150, 100), (151, 150), (300, 1)];
+        let late = new_descendants(&t, 100, &[101], 999);
+        assert_eq!(late.len(), 2);
+        assert!(late.contains(&150) && late.contains(&151));
+        assert!(!late.contains(&101) && !late.contains(&300));
+    }
+
+    #[test]
+    fn late_sweep_never_returns_this_app_or_unknown_roots() {
+        let t = [(999, 100), (150, 100)];
+        assert_eq!(new_descendants(&t, 100, &[], 999), vec![150]);
+        assert!(new_descendants(&t, 77, &[], 999).is_empty());
+    }
 
     #[test]
     fn idle_app_quits_on_close() {
