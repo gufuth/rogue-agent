@@ -25,10 +25,16 @@ import {
 	disposeSidecarContext,
 	initializeSessionManager,
 } from "./context";
+import {
+	claimDesktopHub,
+	reconcileDesktopHub,
+	releaseDesktopHub,
+} from "./hub-lifecycle";
 import { createDesktopObservability } from "./observability";
 import { configurePluginBootstrap } from "./plugin-bootstrap";
 import { resolveWorkspaceRoot } from "./paths";
 import { startServer } from "./server";
+import { restoreWindowsPath } from "./system-path";
 import { BunRuntime, SIDECAR_HOST, SIDECAR_MODE, SIDECAR_PORT } from "./types";
 
 const SHUTDOWN_TIMEOUT_MS = 5_000;
@@ -95,14 +101,31 @@ async function main(desktopCliPath?: string) {
 		"Login shell PATH resolution",
 		await shellPathPromise,
 	);
+	// A launcher with a trimmed environment must not leave powershell, python
+	// or git unresolvable for the Hub daemon and every command it runs.
+	observability.logger.log("Windows PATH restoration", {
+		...(await restoreWindowsPath()),
+	});
 	// The packaged app hands Hub startup to its bundled CLI: it reuses a
 	// compatible healthy Hub or starts one, and the session manager attaches.
 	// Afterwards the PATH above is set, so a new Hub inherits it. On failure
 	// the session manager still starts the Hub through the same CLI launcher.
 	if (desktopCliPath) {
 		try {
+			// A daemon left by an exited app instance, or started from another
+			// environment, keeps that environment; replace it before attaching.
+			await reconcileDesktopHub(desktopCliPath, (message, details) =>
+				observability.logger.log(message, details),
+			);
+		} catch (error) {
+			observability.logger.error?.("Hub ownership check failed", { error });
+		}
+		try {
 			const hub = await ensureHubWithDesktopCli(desktopCliPath, workspaceRoot);
 			observability.logger.log("Hub ready via Cline CLI", { url: hub.url });
+			await claimDesktopHub().catch((error) =>
+				observability.logger.error?.("Hub ownership claim failed", { error }),
+			);
 		} catch (error) {
 			observability.logger.error?.("Cline CLI hub ensure failed", { error });
 		}
@@ -121,6 +144,11 @@ async function main(desktopCliPath?: string) {
 			(async () => {
 				try {
 					await disposeSidecarContext(ctx, reason);
+					// Stop the Hub daemon this app started so it cannot outlive
+					// the app holding a stale environment.
+					await releaseDesktopHub(desktopCliPath, (message, details) =>
+						observability.logger.log(message, details),
+					).catch(() => undefined);
 				} finally {
 					await observability.dispose();
 				}
