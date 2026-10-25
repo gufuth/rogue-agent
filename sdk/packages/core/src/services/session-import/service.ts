@@ -69,11 +69,12 @@ export class SessionImportService {
 		private readonly sessions: UnifiedSessionPersistenceService,
 		adapters?: SessionImportAdapter[],
 	) {
-		this.adapters = adapters ?? [
-			new ClaudeCodeImportAdapter(),
-			new CodexImportAdapter(),
-			new OpencodeImportAdapter(),
-		];
+		// Rogue Agent: no default adapters. It never reads other tools' session
+		// folders (Claude Code, Codex, OpenCode); callers must pass adapters.
+		this.adapters = adapters ?? [];
+		void ClaudeCodeImportAdapter;
+		void CodexImportAdapter;
+		void OpencodeImportAdapter;
 	}
 
 	installedTools(): SessionImportTool[] {
