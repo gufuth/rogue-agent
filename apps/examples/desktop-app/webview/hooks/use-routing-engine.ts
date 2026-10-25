@@ -1,0 +1,515 @@
+"use client";
+
+/**
+ * Rogue Agent routing engine hook. It OBSERVES the single chat session
+ * (status, error, messages, cost) and drives the pure routing controller; it
+ * owns no agent loop and no history. A takeover is: stop, build a bounded
+ * handoff package, change the session's model, then send the handoff as the
+ * next turn of the SAME session.
+ */
+import {
+	type Dispatch,
+	type SetStateAction,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
+import type {
+	ChatMessage,
+	ChatSessionConfig,
+	ChatSessionStatus,
+} from "@/lib/chat-schema";
+import {
+	getModelProfile,
+	type ModelProfile,
+	type ModelProfileId,
+	OPENROUTER_PROVIDER_ID,
+	profileForOpenRouterModelId,
+} from "@/lib/model-profiles";
+import { RETRY_CONTINUATION_PROMPT } from "@/lib/routing/handoff";
+import { createRoutingController } from "@/lib/routing/routing-controller";
+import { createRoutingLog } from "@/lib/routing/routing-log";
+import { toOpenRouterRouting } from "@/lib/routing/routing-settings";
+import { routingSettingsStore } from "@/lib/routing/settings-store";
+import { createSidecarRoutingStore } from "@/lib/routing/sidecar-store";
+import {
+	createSpendLedger,
+	type SpendSnapshot,
+} from "@/lib/routing/spend-ledger";
+import { detectStall } from "@/lib/routing/stall";
+import type {
+	ModelRef,
+	RoutingEvent,
+	RoutingReason,
+	RoutingSettings,
+} from "@/lib/routing/types";
+
+export type RoutingBanner = {
+	kind: "failure" | "stall" | "declined" | "spend" | "info";
+	headline: string;
+	/** Same-model resend offered after a transient error. */
+	retry: { delayMs: number } | null;
+	candidates: ModelProfile[];
+};
+
+type Params = {
+	sessionId: string | null;
+	status: ChatSessionStatus;
+	error: string | null;
+	messages: readonly ChatMessage[];
+	config: ChatSessionConfig;
+	totalCostUsd: number;
+	setConfig: Dispatch<SetStateAction<ChatSessionConfig>>;
+	sendPrompt: (prompt: string) => Promise<boolean>;
+	abort: () => Promise<void>;
+};
+
+const BUSY: ReadonlySet<ChatSessionStatus> = new Set([
+	"starting",
+	"running",
+	"stopping",
+]);
+
+function browserStorage(): Storage | null {
+	try {
+		return typeof window === "undefined" ? null : window.localStorage;
+	} catch {
+		return null;
+	}
+}
+
+function makeEngine(getSettings: () => RoutingSettings) {
+	const log = createRoutingLog({
+		store: createSidecarRoutingStore({ storage: browserStorage() }),
+	});
+	const controller = createRoutingController({ log, settings: getSettings });
+	const ledger = createSpendLedger({ storage: browserStorage() });
+	return { log, controller, ledger };
+}
+
+export function useRoutingEngine(params: Params) {
+	const { sessionId, status, error, messages, config, totalCostUsd } = params;
+	const settings = useSyncExternalStore(
+		routingSettingsStore.subscribe,
+		routingSettingsStore.get,
+		routingSettingsStore.serverSnapshot,
+	);
+	const settingsRef = useRef(settings);
+	settingsRef.current = settings;
+	const [events, setEvents] = useState<RoutingEvent[]>([]);
+	const [banner, setBanner] = useState<RoutingBanner | null>(null);
+	const [spend, setSpend] = useState<SpendSnapshot | null>(null);
+
+	const engineRef = useRef<ReturnType<typeof makeEngine> | null>(null);
+	if (!engineRef.current)
+		engineRef.current = makeEngine(() => settingsRef.current);
+	const { log, controller, ledger } = engineRef.current;
+
+	const enabled = config.provider === OPENROUTER_PROVIDER_ID;
+	const current: ModelRef = useMemo(
+		() => ({
+			providerId: config.provider,
+			modelId: config.model,
+			profileId: profileForOpenRouterModelId(config.model)?.profileId ?? null,
+		}),
+		[config.provider, config.model],
+	);
+	const currentRef = useRef(current);
+	currentRef.current = current;
+	const paramsRef = useRef(params);
+	paramsRef.current = params;
+
+	const refreshEvents = useCallback(() => {
+		const id = paramsRef.current.sessionId;
+		if (id) setEvents(log.events(id));
+	}, [log]);
+
+	// Internal aborts (takeover, spend stop) must not look like a user Stop.
+	const internalAbortRef = useRef(false);
+	const pendingSendRef = useRef<{ prompt: string; model: string } | null>(null);
+	const handledErrorRef = useRef<string | null>(null);
+	const stallFlaggedRef = useRef<string | null>(null);
+	const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+	// Provider request preferences travel with the session config.
+	const routing = useMemo(() => toOpenRouterRouting(settings), [settings]);
+	const { setConfig } = params;
+	const haveRouting = (
+		config.providerConfig as { openRouterRouting?: unknown } | undefined
+	)?.openRouterRouting;
+	useEffect(() => {
+		if (!enabled) return;
+		if (
+			JSON.stringify(haveRouting ?? null) === JSON.stringify(routing ?? null)
+		) {
+			return;
+		}
+		setConfig((prev) => {
+			const rest = { ...(prev.providerConfig ?? {}) } as Record<
+				string,
+				unknown
+			>;
+			delete rest.openRouterRouting;
+			const next = routing ? { ...rest, openRouterRouting: routing } : rest;
+			return {
+				...prev,
+				providerConfig: Object.keys(next).length > 0 ? next : undefined,
+			};
+		});
+	}, [enabled, haveRouting, routing, setConfig]);
+
+	// Load durable history for the session and record how it was routed.
+	useEffect(() => {
+		if (!sessionId) {
+			setEvents([]);
+			return;
+		}
+		let live = true;
+		void log.hydrate(sessionId).then((loaded) => {
+			if (!live) return;
+			if (!loaded.some((e) => e.type === "session-routed")) {
+				controller.recordRouted(sessionId, currentRef.current);
+			}
+			setEvents(log.events(sessionId));
+		});
+		return () => {
+			live = false;
+		};
+	}, [controller, log, sessionId]);
+
+	// A new user message starts (or repeats) a request.
+	const lastUser = useMemo(() => {
+		for (let i = messages.length - 1; i >= 0; i--) {
+			const m = messages[i];
+			if (m?.role === "user") return m;
+		}
+		return undefined;
+	}, [messages]);
+	// Keyed on the message id: re-rendering with the same message must never
+	// re-begin the request, because beginning one clears a pressed Stop.
+	const beganRef = useRef<string | null>(null);
+	const lastUserId = lastUser?.id;
+	const lastUserContent = lastUser?.content;
+	useEffect(() => {
+		if (
+			!sessionId ||
+			lastUserId === undefined ||
+			lastUserContent === undefined
+		) {
+			return;
+		}
+		const key = `${sessionId}:${lastUserId}`;
+		if (beganRef.current === key) return;
+		beganRef.current = key;
+		controller.beginRequest(sessionId, lastUserContent);
+		if (!pendingSendRef.current) internalAbortRef.current = false;
+	}, [controller, lastUserContent, lastUserId, sessionId]);
+
+	const clearRetryTimer = useCallback(() => {
+		if (retryTimerRef.current) {
+			clearTimeout(retryTimerRef.current);
+			retryTimerRef.current = null;
+		}
+	}, []);
+
+	const toHandoffMessages = useCallback(
+		() =>
+			paramsRef.current.messages.map((m) => ({
+				id: m.id,
+				role: m.role,
+				content: m.content,
+				...(m.images ? { images: m.images } : {}),
+				...(m.meta
+					? {
+							meta: {
+								toolName: m.meta.toolName,
+								toolCallId: m.meta.toolCallId,
+								hookEventName: m.meta.hookEventName,
+								toolOutput: m.meta.toolOutput,
+							},
+						}
+					: {}),
+			})),
+		[],
+	);
+
+	const takeOver = useCallback(
+		async (
+			profileId: ModelProfileId,
+			reason: RoutingReason = "manual",
+			initiator: "user" | "auto" = "user",
+		) => {
+			const p = paramsRef.current;
+			const profile = getModelProfile(profileId);
+			if (!p.sessionId || !profile) return false;
+			const from = currentRef.current;
+			const to: ModelRef = {
+				providerId: from.providerId,
+				modelId: profile.openRouterModelId,
+				profileId: profile.profileId,
+			};
+			clearRetryTimer();
+			if (BUSY.has(p.status)) {
+				internalAbortRef.current = true;
+				await p.abort();
+			}
+			const imageSupport = profile.verifiedCapabilities.imageInput.status;
+			const result = controller.beginTakeover({
+				sessionId: p.sessionId,
+				from,
+				to,
+				reason,
+				initiator,
+				...(p.totalCostUsd > 0
+					? {
+							usage: {
+								costUsd: p.totalCostUsd,
+								costKind: "estimated" as const,
+							},
+						}
+					: {}),
+				handoff: {
+					messages: toHandoffMessages(),
+					workspaceRoot: p.config.workspaceRoot,
+					cwd: p.config.cwd,
+					authority: {
+						autoApproveTools: Boolean(p.config.autoApproveTools),
+						mode: p.config.mode,
+					},
+					targetAcceptsImages:
+						imageSupport === "verified"
+							? true
+							: imageSupport === "unsupported"
+								? false
+								: undefined,
+				},
+			});
+			refreshEvents();
+			if (!result.allowed) {
+				internalAbortRef.current = false;
+				setBanner({
+					kind: "info",
+					headline:
+						result.why === "cancelled"
+							? "Not switching models: the task was stopped."
+							: "Not switching again automatically for the same request.",
+					retry: null,
+					candidates: [],
+				});
+				return false;
+			}
+			pendingSendRef.current = {
+				prompt: result.prompt,
+				model: profile.openRouterModelId,
+			};
+			setBanner({
+				kind: "info",
+				headline: `Continuing with ${profile.displayName}.`,
+				retry: null,
+				candidates: [],
+			});
+			p.setConfig((prev) => ({ ...prev, model: profile.openRouterModelId }));
+			return true;
+		},
+		[clearRetryTimer, controller, refreshEvents, toHandoffMessages],
+	);
+
+	// Send the handoff once the session is idle on the new model.
+	const { sendPrompt } = params;
+	useEffect(() => {
+		const pending = pendingSendRef.current;
+		if (!pending || config.model !== pending.model || BUSY.has(status)) return;
+		pendingSendRef.current = null;
+		internalAbortRef.current = false;
+		void sendPrompt(pending.prompt);
+	}, [config.model, sendPrompt, status]);
+
+	const retryNow = useCallback(async () => {
+		const p = paramsRef.current;
+		if (!p.sessionId) return false;
+		clearRetryTimer();
+		const r = controller.recordRetryStarted(
+			p.sessionId,
+			currentRef.current,
+			"user",
+		);
+		refreshEvents();
+		if (!r.allowed) return false;
+		setBanner(null);
+		return p.sendPrompt(RETRY_CONTINUATION_PROMPT);
+	}, [clearRetryTimer, controller, refreshEvents]);
+
+	// Failure handling (case A, and case C when the provider filtered).
+	useEffect(() => {
+		if (!enabled || !sessionId) return;
+		if ((status !== "error" && status !== "failed") || !error) return;
+		const key = `${sessionId}:${messages.length}:${error}`;
+		if (handledErrorRef.current === key) return;
+		handledErrorRef.current = key;
+		const plan = controller.handleFailure({
+			sessionId,
+			current: currentRef.current,
+			error: { message: error },
+			toolsInFlight: false,
+		});
+		refreshEvents();
+		setBanner({
+			kind: "failure",
+			headline: plan.headline,
+			retry:
+				plan.retry?.action === "retry" ? { delayMs: plan.retry.delayMs } : null,
+			candidates: plan.takeover.mode === "none" ? [] : plan.takeover.candidates,
+		});
+		if (plan.takeover.mode === "auto") {
+			void takeOver(plan.takeover.target.profileId, "model_declined", "auto");
+		} else if (plan.retry?.action === "retry" && plan.retry.automatic) {
+			clearRetryTimer();
+			retryTimerRef.current = setTimeout(() => {
+				if (!controller.isCancelled(sessionId)) void retryNow();
+			}, plan.retry.delayMs);
+		}
+	}, [
+		clearRetryTimer,
+		controller,
+		enabled,
+		error,
+		messages.length,
+		refreshEvents,
+		retryNow,
+		sessionId,
+		status,
+		takeOver,
+	]);
+
+	// Poor progress (case B).
+	useEffect(() => {
+		if (!enabled || !sessionId || status !== "running") return;
+		const verdict = detectStall(messages);
+		if (!verdict.stalled) return;
+		const key = `${sessionId}:${lastUser?.id ?? ""}`;
+		if (stallFlaggedRef.current === key) return;
+		stallFlaggedRef.current = key;
+		const decision = controller.handleStall({
+			sessionId,
+			current: currentRef.current,
+			detail: verdict.detail,
+		});
+		refreshEvents();
+		if (decision.mode === "none") return;
+		setBanner({
+			kind: "stall",
+			headline: `${verdict.detail} ${decision.notice}`,
+			retry: null,
+			candidates: decision.candidates,
+		});
+		if (decision.mode === "auto") {
+			void takeOver(decision.target.profileId, "poor_progress", "auto");
+		}
+	}, [
+		controller,
+		enabled,
+		lastUser?.id,
+		messages,
+		refreshEvents,
+		sessionId,
+		status,
+		takeOver,
+	]);
+
+	// Stop: nothing may restart this task (retry, fallback or takeover).
+	useEffect(() => {
+		if (!sessionId) return;
+		if (status !== "cancelled" && status !== "stopping") return;
+		if (internalAbortRef.current) return;
+		if (controller.isCancelled(sessionId)) return;
+		clearRetryTimer();
+		pendingSendRef.current = null;
+		controller.cancel(sessionId, currentRef.current);
+		setBanner(null);
+		refreshEvents();
+	}, [clearRetryTimer, controller, refreshEvents, sessionId, status]);
+
+	useEffect(() => clearRetryTimer, [clearRetryTimer]);
+
+	// Live spend and the daily cap.
+	useEffect(() => {
+		if (!sessionId) {
+			setSpend(ledger.snapshot());
+			return;
+		}
+		const snap = ledger.observe(sessionId, totalCostUsd);
+		setSpend(snap);
+		const limit = settingsRef.current.dailySpendLimitUsd;
+		if (limit !== null && snap.todayUsd >= limit && BUSY.has(status)) {
+			const res = controller.checkSpend(
+				sessionId,
+				snap.todayUsd,
+				currentRef.current,
+			);
+			if (res.exceeded) {
+				internalAbortRef.current = true;
+				// Cleared when the next user request begins (see lastUser effect).
+				void paramsRef.current.abort();
+				setBanner({
+					kind: "spend",
+					headline: `Estimated spend today ($${snap.todayUsd.toFixed(2)}) reached the $${limit.toFixed(2)} daily limit. The run was stopped. Raise the limit in Settings > Routing to continue.`,
+					retry: null,
+					candidates: [],
+				});
+				refreshEvents();
+			}
+		}
+	}, [controller, ledger, refreshEvents, sessionId, status, totalCostUsd]);
+
+	const updateSettings = useCallback(
+		(next: RoutingSettings) => {
+			routingSettingsStore.set(next);
+			// A raised limit re-arms the one-time spend notice for this session.
+			const id = paramsRef.current.sessionId;
+			if (id) controller.resetSpendNotice(id);
+		},
+		[controller],
+	);
+
+	/** "Continue with another model": offer candidates; the user picks. */
+	const offerContinue = useCallback(() => {
+		const p = paramsRef.current;
+		if (!p.sessionId) return;
+		const decision = controller.handleDecline({
+			sessionId: p.sessionId,
+			current: currentRef.current,
+			signal: null,
+		});
+		refreshEvents();
+		setBanner({
+			kind: "declined",
+			headline: decision.notice,
+			retry: null,
+			candidates: decision.mode === "none" ? [] : decision.candidates,
+		});
+	}, [controller, refreshEvents]);
+
+	const dailyLimit = settings.dailySpendLimitUsd;
+	const spendBlocked =
+		dailyLimit !== null && spend !== null && spend.todayUsd >= dailyLimit;
+
+	return {
+		enabled,
+		settings,
+		updateSettings,
+		events,
+		banner,
+		dismissBanner: () => setBanner(null),
+		showNotice: (headline: string) =>
+			setBanner({ kind: "info", headline, retry: null, candidates: [] }),
+		spend,
+		spendBlocked,
+		takeOver,
+		retryNow,
+		offerContinue,
+		current,
+	};
+}

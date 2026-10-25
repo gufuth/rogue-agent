@@ -8,6 +8,7 @@
 const ALL_SETTINGS_SECTIONS = [
 	"General",
 	"Providers",
+	"Routing",
 	"Voice",
 	"Channels",
 	"Schedules",

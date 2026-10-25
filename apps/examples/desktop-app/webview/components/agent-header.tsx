@@ -13,7 +13,14 @@ import {
 	Plus,
 	Trash2,
 } from "lucide-react";
-import { type CSSProperties, memo, useEffect, useMemo, useState } from "react";
+import {
+	type CSSProperties,
+	memo,
+	type ReactNode,
+	useEffect,
+	useMemo,
+	useState,
+} from "react";
 import type { ChatSessionStatus } from "@/lib/chat-schema";
 import {
 	agentEntryState,
@@ -47,6 +54,8 @@ type AgentHeaderProps = {
 	onOpenDiff?: () => void;
 	showSessionActions?: boolean;
 	status?: ChatSessionStatus;
+	/** Rogue Agent: live spend vs daily cap, shown in the header. */
+	spendMeter?: ReactNode;
 	diff?: {
 		additions: number;
 		deletions: number;
@@ -74,6 +83,7 @@ function AgentHeaderImpl({
 	onOpenDiff,
 	showSessionActions = true,
 	status,
+	spendMeter,
 	diff,
 	agentActivity,
 	agents,
@@ -128,6 +138,7 @@ function AgentHeaderImpl({
 			actions={
 				showSessionActions ? (
 					<>
+						{spendMeter}
 						<AgentActivityStatus
 							activity={agentActivity}
 							agents={agents}

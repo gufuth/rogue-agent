@@ -176,14 +176,16 @@ describe("ai-sdk adapter malformed tool calls", () => {
 		expect(findToolInput(events)).toEqual({ commands: ["ls", "pwd"] });
 	});
 
-	it("repairs unclosed container brackets with complete string values", async () => {
+	// Rogue Agent: unclosed containers look like a cut-off stream, so they are
+	// rejected instead of repaired (a truncated call must never be executed).
+	it("rejects unclosed container brackets instead of repairing a possibly truncated call", async () => {
 		const events = await streamToolCallEvents(
 			sseToolCall("read_files", '{"files": [{"path": "/tmp/a.txt"}]'),
 			[READ_FILES_TOOL],
 		);
 
-		expect(findParseError(events)).toBeUndefined();
-		expect(findToolInput(events)).toEqual({ files: [{ path: "/tmp/a.txt" }] });
+		expect(findParseError(events)).toContain("Invalid input");
+		expect(findToolInput(events)).toBeUndefined();
 	});
 
 	it("surfaces parse error for truncated JSON with unterminated string value", async () => {
@@ -232,12 +234,12 @@ describe("repairMalformedToolCall", () => {
 		input,
 	});
 
-	it("repairs unclosed containers (brackets/braces) with complete string values", async () => {
+	it("returns null for unclosed containers (possible truncation, never executed)", async () => {
 		const repaired = await repairMalformedToolCall({
 			toolCall: toolCall('{"commands": ["ls"'),
 			error: new Error("JSON parsing failed"),
 		});
-		expect(repaired?.input).toBe('{"commands":["ls"]}');
+		expect(repaired).toBeNull();
 	});
 
 	it("returns null for unterminated string values in truncated JSON", async () => {

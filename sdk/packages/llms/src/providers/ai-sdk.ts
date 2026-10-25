@@ -401,6 +401,7 @@ function buildAiSdkRequestMessages(
 ) {
 	const aiMessages = toAiSdkMessages(request.messages, systemPrompt, {
 		includeReasoning: shouldIncludeReasoningHistory(request, context),
+		currentModel: { id: request.modelId, provider: request.providerId },
 		supportedInputModalities:
 			context.model.modalities?.input ??
 			(context.model.capabilities
@@ -742,12 +743,39 @@ function buildAiSdkRuntimeContext(
 	};
 }
 
+/**
+ * True when an assistant message records a different producing model than the
+ * one now being addressed. Messages with no recorded model (older history)
+ * are treated as same-model so existing sessions behave as before.
+ */
+export function isReasoningFromAnotherModel(
+	message: Pick<AgentMessage, "role" | "modelInfo">,
+	currentModel: { id: string; provider?: string } | undefined,
+): boolean {
+	if (!currentModel || message.role !== "assistant") return false;
+	const producedBy = message.modelInfo;
+	if (!producedBy?.id) return false;
+	if (producedBy.id !== currentModel.id) return true;
+	return Boolean(
+		producedBy.provider &&
+			currentModel.provider &&
+			producedBy.provider !== currentModel.provider,
+	);
+}
+
 function toAiSdkMessages(
 	messages: readonly AgentMessage[],
 	systemPrompt?: string,
 	options?: {
 		includeReasoning?: boolean;
 		supportedInputModalities?: readonly string[];
+		/**
+		 * The model this request is addressed to. Reasoning produced by a
+		 * different model is never forwarded: it can carry provider-specific
+		 * opaque fields (signatures, encrypted blobs) and is not meant for
+		 * another model family after a mid-session model switch.
+		 */
+		currentModel?: { id: string; provider?: string };
 	},
 ) {
 	const includeReasoning = options?.includeReasoning ?? true;
@@ -756,6 +784,10 @@ function toAiSdkMessages(
 	for (const message of messages) {
 		const content: AiSdkFormatterPart[] = [];
 		let skippedReasoning = false;
+		const foreignReasoning = isReasoningFromAnotherModel(
+			message,
+			options?.currentModel,
+		);
 		for (const part of message.content) {
 			if (part.type === "text") {
 				content.push({ type: "text", text: sanitizeSurrogates(part.text) });
@@ -763,7 +795,7 @@ function toAiSdkMessages(
 			}
 
 			if (part.type === "reasoning") {
-				if (!includeReasoning) {
+				if (!includeReasoning || foreignReasoning) {
 					skippedReasoning = true;
 					continue;
 				}
@@ -847,7 +879,8 @@ function toAiSdkMessages(
 
 		// A message left empty only because its reasoning was dropped is
 		// omitted entirely instead of forwarded as an empty turn.
-		const emptiedByDroppedReasoning = !includeReasoning && skippedReasoning;
+		const emptiedByDroppedReasoning =
+			(!includeReasoning || foreignReasoning) && skippedReasoning;
 		if (content.length > 0) {
 			normalizedMessages.push({ role: message.role, content });
 		} else if (
@@ -938,11 +971,36 @@ export async function repairMalformedToolCall<T extends RepairableToolCall>({
 	} catch {
 		// Not valid JSON — attempt repair below.
 	}
+	// Truncated arguments (cut-off stream, token limit) must never become a
+	// runnable call: repairing them executes a partial action. Only cosmetic
+	// breakage (quotes, trailing commas, raw newlines) is repaired.
+	if (isTruncatedJson(toolCall.input)) {
+		return null;
+	}
 	const repaired = parseJsonStream(toolCall.input);
 	if (repaired === toolCall.input || typeof repaired === "string") {
 		return null;
 	}
 	return { ...toolCall, input: JSON.stringify(repaired) };
+}
+
+/** True when a JSON document is cut off: open string, or unclosed object/array. */
+export function isTruncatedJson(text: string): boolean {
+	let depth = 0;
+	let inString = false;
+	let escaped = false;
+	for (const ch of text) {
+		if (inString) {
+			if (escaped) escaped = false;
+			else if (ch === "\\") escaped = true;
+			else if (ch === '"') inString = false;
+			continue;
+		}
+		if (ch === '"') inString = true;
+		else if (ch === "{" || ch === "[") depth++;
+		else if (ch === "}" || ch === "]") depth--;
+	}
+	return inString || depth > 0;
 }
 
 function normalizeAiSdkToolInputSchema(

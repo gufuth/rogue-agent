@@ -74,6 +74,7 @@ import {
 } from "./provider-list-view";
 import { RemoteEnvironmentsContent } from "./remote-environments-view";
 import { RoutineSchedulesContent } from "./routine-view";
+import { RoutingSettingsContent } from "./routing-view";
 import type { SettingsSection } from "./sections";
 import { toSettingsPatch } from "./settings-patch";
 import { VoiceInputContent } from "./voice-input-view";
@@ -608,6 +609,8 @@ export function SettingsView({
 				{providerContent}
 				{addProviderDialog}
 			</>
+		) : activeNav === "Routing" ? (
+			<RoutingSettingsContent />
 		) : activeNav === "Voice" ? (
 			<VoiceInputContent
 				onOpenModelProviders={() => onNavigateSection("Providers")}
@@ -1007,8 +1010,8 @@ function GeneralSettingsContent({
 							New user experience
 						</p>
 						<p className="text-sm text-muted-foreground">
-							Replay the first-run experience new users see when they open Rogue Agent
-							for the first time.
+							Replay the first-run experience new users see when they open Rogue
+							Agent for the first time.
 						</p>
 					</div>
 					<Button

@@ -23,6 +23,8 @@ export const ChatSessionConfigSchema = z.object({
 	environmentId: z.string().trim().min(1),
 	provider: z.string().min(1),
 	providerAuth: ProviderAuthInfoSchema.optional(),
+	/** Provider request preferences (OpenRouter routing). Never holds credentials. */
+	providerConfig: z.record(z.string(), z.unknown()).optional(),
 	model: z.string().min(1),
 	mode: z.enum(["act", "plan"]).default("act"),
 	apiKey: z.string(),

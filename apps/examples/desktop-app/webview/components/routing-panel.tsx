@@ -1,0 +1,147 @@
+"use client";
+
+import { Button } from "@/components/ui/button";
+import type { RoutingBanner as RoutingBannerState } from "@/hooks/use-routing-engine";
+import type { ModelProfileId } from "@/lib/model-profiles";
+import type { SpendSnapshot } from "@/lib/routing/spend-ledger";
+import type { RoutingEvent } from "@/lib/routing/types";
+
+const usd = (value: number) => `$${value.toFixed(2)}`;
+
+/**
+ * Live spend against the daily cap. Always labelled "est." because the figure
+ * is catalog price x reported tokens; OpenRouter's own figure is the confirmed
+ * one and is not read until a live key is connected.
+ */
+export function SpendMeter({
+	spend,
+	dailyLimitUsd,
+	totalBudgetUsd,
+	onOpenSettings,
+}: {
+	spend: SpendSnapshot | null;
+	dailyLimitUsd: number | null;
+	totalBudgetUsd: number | null;
+	onOpenSettings?: () => void;
+}) {
+	const today = spend?.todayUsd ?? 0;
+	const ratio = dailyLimitUsd ? today / dailyLimitUsd : 0;
+	const tone =
+		dailyLimitUsd !== null && ratio >= 1
+			? "text-destructive"
+			: ratio >= 0.8
+				? "text-amber-600 dark:text-amber-400"
+				: "text-muted-foreground";
+	const lifetime =
+		spend && totalBudgetUsd !== null
+			? ` Total est. ${usd(spend.lifetimeUsd)} of ${usd(totalBudgetUsd)} key budget.`
+			: "";
+	const label =
+		dailyLimitUsd === null
+			? `${usd(today)} today (no cap)`
+			: `${usd(today)} / ${usd(dailyLimitUsd)} today`;
+	return (
+		<button
+			aria-label={`Estimated spend ${label}.${lifetime} Open routing settings.`}
+			className={`shrink-0 rounded-md px-2 py-1 font-mono text-xs transition-colors hover:bg-surface-hover ${tone}`}
+			data-testid="spend-meter"
+			onClick={onOpenSettings}
+			title={`Estimated from model prices and reported tokens; not yet confirmed by OpenRouter.${lifetime}`}
+			type="button"
+		>
+			{label} <span className="opacity-70">est.</span>
+		</button>
+	);
+}
+
+/**
+ * One banner for every routing problem: what happened in plain words, and the
+ * choices. Never switches models by itself; buttons are the user's decision.
+ */
+export function RoutingBanner({
+	banner,
+	onRetry,
+	onTakeOver,
+	onDismiss,
+}: {
+	banner: RoutingBannerState | null;
+	onRetry: () => void;
+	onTakeOver: (profileId: ModelProfileId) => void;
+	onDismiss: () => void;
+}) {
+	if (!banner) return null;
+	return (
+		<output
+			className="mx-auto mb-2 w-full max-w-3xl rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+			data-testid="routing-banner"
+		>
+			<p className="text-foreground">{banner.headline}</p>
+			<div className="mt-2 flex flex-wrap items-center gap-2">
+				{banner.retry ? (
+					<Button onClick={onRetry} size="sm" type="button" variant="secondary">
+						Try again on the same model
+					</Button>
+				) : null}
+				{banner.candidates.map((profile, index) => (
+					<Button
+						key={profile.profileId}
+						onClick={() => onTakeOver(profile.profileId)}
+						size="sm"
+						type="button"
+						variant={index === 0 ? "default" : "secondary"}
+					>
+						Continue with {profile.displayName}
+					</Button>
+				))}
+				<Button onClick={onDismiss} size="sm" type="button" variant="ghost">
+					Dismiss
+				</Button>
+			</div>
+		</output>
+	);
+}
+
+/**
+ * Diagnostics: every routing event for this session, newest last. Shows the
+ * current model and provider, retry/switch events with reason and initiator,
+ * and cost labelled estimated or confirmed.
+ */
+export function RoutingDiagnostics({
+	events,
+	currentModel,
+	currentProvider,
+}: {
+	events: readonly RoutingEvent[];
+	currentModel: string;
+	currentProvider: string;
+}) {
+	if (events.length === 0) return null;
+	return (
+		<details
+			className="mx-auto mb-2 w-full max-w-3xl px-1 text-xs text-muted-foreground"
+			data-testid="routing-diagnostics"
+		>
+			<summary className="cursor-pointer select-none">
+				Routing details ({events.length}) - {currentProvider} / {currentModel}
+			</summary>
+			<ul className="mt-1 space-y-1 font-mono">
+				{events.map((event) => (
+					<li key={event.id}>
+						{new Date(event.at).toLocaleTimeString()} {event.type} (
+						{event.reason}, {event.initiator})
+						{event.previous || event.next
+							? ` ${event.previous?.modelId ?? "-"} -> ${event.next?.modelId ?? "-"}`
+							: ""}
+						{event.usage?.costUsd !== undefined
+							? ` ${usd(event.usage.costUsd)} ${event.usage.costKind}`
+							: ""}
+						{event.error
+							? ` [${event.error.kind}${event.error.status ? ` ${event.error.status}` : ""}]`
+							: ""}
+						{event.notice ? ` - ${event.notice}` : ""}
+					</li>
+				))}
+			</ul>
+		</details>
+	);
+}

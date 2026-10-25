@@ -28,6 +28,7 @@ import {
 	Plug,
 	Plus,
 	Radio,
+	Route,
 	Search,
 	Settings,
 	SlidersHorizontal,
@@ -154,6 +155,7 @@ function hubPort(url: string | null): string | null {
 const SETTINGS_SECTION_ICONS = {
 	General: SlidersHorizontal,
 	Providers: Plug,
+	Routing: Route,
 	Voice: Mic,
 	Channels: Radio,
 	Schedules: Clock3,

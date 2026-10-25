@@ -87,6 +87,15 @@ function buildGatewayProviderOptions(
 		});
 	}
 
+	if (config.providerId === "openrouter") {
+		// Rogue Agent: same-model provider failover and privacy/price limits.
+		const routing = (config as { openRouterRouting?: unknown })
+			.openRouterRouting;
+		if (routing && typeof routing === "object") {
+			Object.assign(options, { openRouterRouting: routing });
+		}
+	}
+
 	if (config.providerId === "sapaicore") {
 		Object.assign(options, config.sap);
 	}

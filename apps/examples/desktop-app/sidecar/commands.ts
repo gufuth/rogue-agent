@@ -168,6 +168,7 @@ import {
 import { getPullRequestStatus } from "./pull-request";
 import { capturePullRequestEvent } from "./pull-request-telemetry";
 import { resolveDesktopRemoteHelper } from "./remote-helper";
+import { appendRoutingEvent, readRoutingEvents } from "./routing-store";
 import { listSessionAgents } from "./session-data/agents";
 import { readSessionHooks } from "./session-data/artifacts";
 import {
@@ -1885,6 +1886,15 @@ export async function handleCommand(
 	} else if (typeof args?.sessionId === "string" && args.sessionId.trim()) {
 		const binding = await findSessionRuntimeBinding(ctx, args.sessionId.trim());
 		if (binding) ctx = getEnvironmentContext(ctx, binding.environmentId);
+	}
+
+	// ── Model routing events (durable, per session) ──────────────────
+	if (command === "routing_events_read") {
+		return { events: readRoutingEvents(args?.sessionId) };
+	}
+	if (command === "routing_event_append") {
+		appendRoutingEvent(args?.sessionId, args?.event);
+		return { ok: true };
 	}
 
 	// ── SSH remote environments ──────────────────────────────────────

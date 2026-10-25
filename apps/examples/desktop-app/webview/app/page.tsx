@@ -18,6 +18,11 @@ import {
 import { AgentHeader } from "@/components/agent-header";
 import { AgentSidebar } from "@/components/agent-sidebar";
 import { HubUpdateRequiredDialog } from "@/components/hub-update-required-dialog";
+import {
+	RoutingBanner,
+	RoutingDiagnostics,
+	SpendMeter,
+} from "@/components/routing-panel";
 import { SessionCommandBar } from "@/components/session-command-bar";
 import {
 	AlertDialog,
@@ -59,6 +64,7 @@ import { checkForUpdateAndNotify, useAppUpdate } from "@/hooks/use-app-update";
 import { useChatSession } from "@/hooks/use-chat-session";
 import { usePendingAttachments } from "@/hooks/use-pending-attachments";
 import { usePromptDraft } from "@/hooks/use-prompt-draft";
+import { useRoutingEngine } from "@/hooks/use-routing-engine";
 import { useSessionAgents } from "@/hooks/use-session-agents";
 import { useSessionHistory } from "@/hooks/use-session-history";
 import { toast } from "@/hooks/use-toast";
@@ -1014,6 +1020,9 @@ export default function Home() {
 											onOpenModelSettings={() =>
 												handleSettingsSectionChange("Providers")
 											}
+											onOpenRoutingSettings={() =>
+												handleSettingsSectionChange("Routing")
+											}
 											onOpenAccountSettings={() =>
 												handleSettingsSectionChange("Account")
 											}
@@ -1122,6 +1131,7 @@ function ChatThreadPane({
 	onOpenSessionById,
 	onOpenSetup,
 	onOpenModelSettings,
+	onOpenRoutingSettings,
 	onOpenAccountSettings,
 	onPickRemoteWorkspaceDirectory,
 	onSelectEnvironment,
@@ -1160,6 +1170,7 @@ function ChatThreadPane({
 	onSelectEnvironment: (environmentId: string) => Promise<void>;
 	onOpenSetup?: () => void;
 	onOpenModelSettings?: () => void;
+	onOpenRoutingSettings?: () => void;
 	onOpenAccountSettings?: () => void;
 	parentSession?: { sessionId: string; title?: string };
 	remoteEnvironment: RemoteWorkspaceEnvironment | null;
@@ -1198,6 +1209,17 @@ function ChatThreadPane({
 		abort,
 		hydrateSession,
 	} = useChatSession(environmentId);
+	const routing = useRoutingEngine({
+		sessionId,
+		status,
+		error,
+		messages,
+		config,
+		totalCostUsd: summary.totalCostUsd,
+		setConfig,
+		sendPrompt,
+		abort,
+	});
 	// Bind the runtime session to the thread so deleting it elsewhere (e.g.
 	// the sidebar) can close this pane even when it was not opened from history.
 	useEffect(() => {
@@ -1917,6 +1939,13 @@ function ChatThreadPane({
 			if (isCloudSession && !sessionId && !config.repoUrl?.trim()) {
 				return;
 			}
+			if (routing.spendBlocked) {
+				// Daily cap reached: keep the draft and say why nothing was sent.
+				routing.showNotice(
+					"Daily spending limit reached. Raise it in Settings > Routing to keep going. Your message was not sent.",
+				);
+				return;
+			}
 			onThreadStarted?.(threadId);
 			// Also clear the injected draft: the composer cleared its local copy,
 			// but a stale non-empty draft would repopulate the input if the
@@ -1942,6 +1971,7 @@ function ChatThreadPane({
 			isNewThread,
 			onThreadStarted,
 			pendingAttachments,
+			routing,
 			sendPrompt,
 			sessionId,
 			setPendingAttachments,
@@ -2519,44 +2549,68 @@ function ChatThreadPane({
 		);
 	}
 
-	const composer = (
-		<ChatInputBar
-			readOnly={isCloudSessionExpired}
-			attachments={attachmentList}
-			environmentId={environmentId}
-			hasRunningAgents={agentActivity.running > 0}
-			onAbort={handleAbort}
-			onAttachFiles={handleAttachFiles}
-			onListGitBranches={listGitBranches}
-			onRemoveAttachment={handleRemoveAttachment}
-			onSwitchGitBranch={switchGitBranch}
-			onModelChange={handleModelChange}
-			onModeToggle={handleModeToggle}
-			onPromptInputChange={handlePromptInputChange}
-			onOpenModelSettings={onOpenModelSettings}
-			onReasoningChange={handleReasoningChange}
-			onSteerPromptInQueue={steerPromptInQueue}
-			onEditPromptInQueue={updatePromptInQueue}
-			onRemovePromptInQueue={handleRemoveQueuedPrompt}
-			onProviderChange={handleProviderChange}
-			onSend={handleSendPrompt}
-			gitBranch={gitBranch}
-			cloudBranch={config.branch}
-			executionTarget={isCloudSession ? "cloud" : "local"}
-			hasActiveSession={Boolean(sessionId)}
-			repoUrl={config.repoUrl}
-			model={config.model}
-			modelContextWindow={modelContextWindow}
-			mode={config.mode}
-			promptsInQueue={promptsInQueue}
-			promptDraft={promptDraft}
-			provider={config.provider}
-			reasoningEffort={config.reasoningEffort}
-			status={status}
-			summary={summary}
-			thinking={config.thinking}
-			variant={isWelcomeState ? "welcome" : "conversation"}
+	const spendMeter = (
+		<SpendMeter
+			dailyLimitUsd={routing.settings.dailySpendLimitUsd}
+			onOpenSettings={onOpenRoutingSettings}
+			spend={routing.spend}
+			totalBudgetUsd={routing.settings.totalBudgetUsd}
 		/>
+	);
+	const composer = (
+		<div className="flex min-h-0 flex-col">
+			<div className="mx-auto flex w-full max-w-3xl justify-end px-3">
+				{isWelcomeState ? spendMeter : null}
+			</div>
+			<RoutingBanner
+				banner={routing.banner}
+				onDismiss={routing.dismissBanner}
+				onRetry={() => void routing.retryNow()}
+				onTakeOver={(profileId) => void routing.takeOver(profileId)}
+			/>
+			<RoutingDiagnostics
+				currentModel={config.model}
+				currentProvider={config.provider}
+				events={routing.events}
+			/>
+			<ChatInputBar
+				readOnly={isCloudSessionExpired}
+				attachments={attachmentList}
+				environmentId={environmentId}
+				hasRunningAgents={agentActivity.running > 0}
+				onAbort={handleAbort}
+				onAttachFiles={handleAttachFiles}
+				onListGitBranches={listGitBranches}
+				onRemoveAttachment={handleRemoveAttachment}
+				onSwitchGitBranch={switchGitBranch}
+				onModelChange={handleModelChange}
+				onModeToggle={handleModeToggle}
+				onPromptInputChange={handlePromptInputChange}
+				onOpenModelSettings={onOpenModelSettings}
+				onReasoningChange={handleReasoningChange}
+				onSteerPromptInQueue={steerPromptInQueue}
+				onEditPromptInQueue={updatePromptInQueue}
+				onRemovePromptInQueue={handleRemoveQueuedPrompt}
+				onProviderChange={handleProviderChange}
+				onSend={handleSendPrompt}
+				gitBranch={gitBranch}
+				cloudBranch={config.branch}
+				executionTarget={isCloudSession ? "cloud" : "local"}
+				hasActiveSession={Boolean(sessionId)}
+				repoUrl={config.repoUrl}
+				model={config.model}
+				modelContextWindow={modelContextWindow}
+				mode={config.mode}
+				promptsInQueue={promptsInQueue}
+				promptDraft={promptDraft}
+				provider={config.provider}
+				reasoningEffort={config.reasoningEffort}
+				status={status}
+				summary={summary}
+				thinking={config.thinking}
+				variant={isWelcomeState ? "welcome" : "conversation"}
+			/>
+		</div>
 	);
 
 	const cloudConnectUrl =
@@ -2602,6 +2656,7 @@ function ChatThreadPane({
 								onOpenDiff={handleOpenDiff}
 								onRenameTitle={handleRenameTitle}
 								renamingTitle={renamingSession}
+								spendMeter={spendMeter}
 								status={headerStatus}
 								title={threadTitle}
 							/>

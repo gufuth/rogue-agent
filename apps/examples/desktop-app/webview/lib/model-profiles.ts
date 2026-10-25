@@ -160,22 +160,7 @@ export type SessionRouting = {
 	updatedAt: string;
 };
 
-export type RoutingEvent =
-	| {
-			type: "session-routed";
-			at: string;
-			profileId: ModelProfileId | null;
-			openRouterModelId: string;
-			source: RoutingSource;
-	  }
-	| {
-			type: "model-unavailable";
-			at: string;
-			openRouterModelId: string;
-			/** The request failed; no other model was tried. */
-			substituted: false;
-			detail: string;
-	  };
+export type { RoutingEvent } from "./routing/types";
 
 export const SESSION_ROUTING_STORAGE_KEY = "rogue.session-routing.v1";
 

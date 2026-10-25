@@ -64,6 +64,8 @@ describe("desktop observability", () => {
 		const observability = createDesktopObservability();
 
 		expect(mocks.createClineTelemetryServiceConfig).toHaveBeenCalledWith({
+			// Rogue Agent: telemetry is off unless INDEPENDENT_AGENT_TELEMETRY=1.
+			enabled: false,
 			metadata: expect.objectContaining({
 				extension_version: version,
 				cline_type: "desktop",

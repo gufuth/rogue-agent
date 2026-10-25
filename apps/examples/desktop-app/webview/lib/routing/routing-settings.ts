@@ -1,0 +1,120 @@
+/**
+ * Routing settings persistence and the mapping to the OpenRouter request's
+ * provider preferences. Settings live in the webview (like the existing model
+ * selection) and are also sent with each session as `providerConfig`.
+ */
+import {
+	DEFAULT_ROUTING_SETTINGS,
+	type OpenRouterProviderSettings,
+	type RoutingSettings,
+} from "./types";
+
+export const ROUTING_SETTINGS_STORAGE_KEY = "rogue.routing-settings.v1";
+
+type StorageLike = Pick<Storage, "getItem" | "setItem">;
+
+const strings = (value: unknown): string[] =>
+	Array.isArray(value)
+		? value
+				.filter((v): v is string => typeof v === "string")
+				.map((v) => v.trim())
+				.filter(Boolean)
+		: [];
+
+const nonNegative = (value: unknown): number | undefined =>
+	typeof value === "number" && Number.isFinite(value) && value >= 0
+		? value
+		: undefined;
+
+export function parseRoutingSettings(raw: unknown): RoutingSettings {
+	const base = DEFAULT_ROUTING_SETTINGS;
+	if (!raw || typeof raw !== "object") return structuredClone(base);
+	const r = raw as Record<string, unknown>;
+	const p = (
+		r.provider && typeof r.provider === "object" ? r.provider : {}
+	) as Record<string, unknown>;
+	const price = (
+		p.maxPrice && typeof p.maxPrice === "object" ? p.maxPrice : null
+	) as Record<string, unknown> | null;
+	const prompt = nonNegative(price?.prompt);
+	const completion = nonNegative(price?.completion);
+	const provider: OpenRouterProviderSettings = {
+		allowFallbacks:
+			typeof p.allowFallbacks === "boolean"
+				? p.allowFallbacks
+				: base.provider.allowFallbacks,
+		dataCollection:
+			p.dataCollection === "allow" || p.dataCollection === "deny"
+				? p.dataCollection
+				: null,
+		zdr: p.zdr === true,
+		ignore: strings(p.ignore),
+		order: strings(p.order),
+		maxPrice:
+			prompt !== undefined || completion !== undefined
+				? {
+						...(prompt !== undefined ? { prompt } : {}),
+						...(completion !== undefined ? { completion } : {}),
+					}
+				: null,
+	};
+	return {
+		schemaVersion: 1,
+		// Auto takeover is off unless it was explicitly switched on.
+		autoTakeover: r.autoTakeover === true,
+		// Absent = the $20/day default; an explicit null means the user removed the cap.
+		dailySpendLimitUsd:
+			"dailySpendLimitUsd" in r
+				? (nonNegative(r.dailySpendLimitUsd) ?? null)
+				: base.dailySpendLimitUsd,
+		totalBudgetUsd:
+			"totalBudgetUsd" in r
+				? (nonNegative(r.totalBudgetUsd) ?? null)
+				: base.totalBudgetUsd,
+		autoRetryTransient: r.autoRetryTransient === true,
+		provider,
+	};
+}
+
+export function readRoutingSettings(
+	storage: StorageLike | null,
+): RoutingSettings {
+	if (!storage) return structuredClone(DEFAULT_ROUTING_SETTINGS);
+	try {
+		const raw = storage.getItem(ROUTING_SETTINGS_STORAGE_KEY);
+		return parseRoutingSettings(raw ? JSON.parse(raw) : null);
+	} catch {
+		return structuredClone(DEFAULT_ROUTING_SETTINGS);
+	}
+}
+
+export function writeRoutingSettings(
+	storage: StorageLike | null,
+	settings: RoutingSettings,
+): void {
+	if (!storage) return;
+	try {
+		storage.setItem(ROUTING_SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+	} catch {
+		// Best effort; the in-memory value still applies.
+	}
+}
+
+/**
+ * The `openRouterRouting` object carried in the session's providerConfig.
+ * Returns undefined when everything is at its default so the request body is
+ * unchanged from a stock OpenRouter call.
+ */
+export function toOpenRouterRouting(
+	settings: RoutingSettings,
+): Record<string, unknown> | undefined {
+	const p = settings.provider;
+	const out: Record<string, unknown> = {};
+	if (p.allowFallbacks === false) out.allowFallbacks = false;
+	if (p.dataCollection) out.dataCollection = p.dataCollection;
+	if (p.zdr) out.zdr = true;
+	if (p.ignore.length) out.ignore = p.ignore;
+	if (p.order.length) out.order = p.order;
+	if (p.maxPrice) out.maxPrice = p.maxPrice;
+	return Object.keys(out).length > 0 ? out : undefined;
+}

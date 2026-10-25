@@ -11,6 +11,7 @@ import { wrapLanguageModel } from "ai";
 import { ensureFetch, resolveApiKey } from "../http";
 import { splitToolImagesMiddleware } from "../middleware/split-tool-images";
 import { isOpenAIReasoningEraModelId } from "../model-facts";
+import { withOpenRouterProviderPreferences } from "../routing/openrouter-provider-preferences";
 import type { ProviderFactoryResult } from "./types";
 
 type FetchInput = Parameters<typeof fetch>[0];
@@ -247,7 +248,14 @@ export async function createOpenAICompatibleProviderModule(
 		...(config.headers ? { headers: config.headers } : {}),
 		...(providerFetch ? { fetch: providerFetch } : {}),
 		includeUsage: true,
-		transformRequestBody: withMaxCompletionTokensForReasoningModels,
+		transformRequestBody:
+			context.provider.id === "openrouter" && config.options?.openRouterRouting
+				? (body: Record<string, unknown>) =>
+						withOpenRouterProviderPreferences(
+							withMaxCompletionTokensForReasoningModels(body),
+							config.options?.openRouterRouting,
+						)
+				: withMaxCompletionTokensForReasoningModels,
 	} as never);
 	const useOpenRouterImageTransport =
 		context.provider.metadata?.imageTransport === "openrouter" &&
