@@ -33,6 +33,8 @@ export function createDesktopObservability(): DesktopObservability {
 	const telemetryHandle = createConfiguredTelemetryHandle({
 		...createClineTelemetryServiceConfig({
 			metadata: DESKTOP_TELEMETRY_METADATA,
+			// Independent Agent: telemetry is off unless the user explicitly opts in.
+			enabled: process.env.INDEPENDENT_AGENT_TELEMETRY === "1",
 		}),
 		logger,
 	});

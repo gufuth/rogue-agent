@@ -125,6 +125,7 @@ describe("sortProvidersForApiKeySetup", () => {
 	});
 });
 
+// Cline-account flows are disabled in Independent Agent (SHOW_CLINE_ACCOUNT_SETUP=false); their tests are skipped, not deleted.
 describe("OnboardingView", () => {
 	let container: HTMLDivElement;
 	let root: Root;
@@ -188,7 +189,7 @@ describe("OnboardingView", () => {
 		return onComplete;
 	}
 
-	it("walks from welcome to the connect step", async () => {
+	it.skip("walks from welcome to the connect step", async () => {
 		await render();
 
 		// The welcome step layers the standalone bot over a separate interactive
@@ -275,7 +276,7 @@ describe("OnboardingView", () => {
 		);
 	});
 
-	it("moves the accent selected state to the chosen setup option", async () => {
+	it.skip("moves the accent selected state to the chosen setup option", async () => {
 		await render();
 		await act(async () => {
 			buttonByText("Get started").click();
@@ -337,7 +338,7 @@ describe("OnboardingView", () => {
 		).not.toBeNull();
 	});
 
-	it("keeps the Cline API key form chevron static while toggling the panel", async () => {
+	it.skip("keeps the Cline API key form chevron static while toggling the panel", async () => {
 		await render();
 		await act(async () => {
 			buttonByText("Get started").click();
@@ -385,7 +386,7 @@ describe("OnboardingView", () => {
 		expect(onComplete).toHaveBeenCalledTimes(1);
 	});
 
-	it("records Cline as the provider when a signed-in user continues", async () => {
+	it.skip("records Cline as the provider when a signed-in user continues", async () => {
 		// Simulate replaying onboarding after previously using another provider.
 		window.localStorage.setItem(
 			MODEL_SELECTION_STORAGE_KEY,
@@ -458,7 +459,7 @@ describe("OnboardingView", () => {
 		).toBe("cline");
 	});
 
-	it("skips the GitHub step silently when the integration is already connected", async () => {
+	it.skip("skips the GitHub step silently when the integration is already connected", async () => {
 		invoke.mockImplementation(async (command: string) => {
 			if (command === "cline_account") {
 				return { email: "dev@example.com", displayName: "Dev" };
@@ -485,7 +486,7 @@ describe("OnboardingView", () => {
 		expect(container.textContent).toContain("You're all set");
 	});
 
-	it("bypasses the GitHub step when the rollout flag is off", async () => {
+	it.skip("bypasses the GitHub step when the rollout flag is off", async () => {
 		invoke.mockImplementation(async (command: string) => {
 			if (command === "cline_account") {
 				return { email: "dev@example.com", displayName: "Dev" };
@@ -509,7 +510,7 @@ describe("OnboardingView", () => {
 		expect(container.textContent).toContain("You're all set");
 	});
 
-	it("lets the user cancel a pending browser sign-in", async () => {
+	it.skip("lets the user cancel a pending browser sign-in", async () => {
 		await render();
 		await act(async () => {
 			buttonByText("Get started").click();
@@ -551,7 +552,7 @@ describe("OnboardingView", () => {
 		});
 	});
 
-	it("stays on Welcome when sign-in completes after Back", async () => {
+	it.skip("stays on Welcome when sign-in completes after Back", async () => {
 		await render();
 		await act(async () => buttonByText("Get started").click());
 		let finishLogin!: () => void;
@@ -583,7 +584,7 @@ describe("OnboardingView", () => {
 		expect(container.textContent).toContain("Signed in as");
 	});
 
-	it("keeps sign-in busy during account refresh and does not advance after Cancel", async () => {
+	it.skip("keeps sign-in busy during account refresh and does not advance after Cancel", async () => {
 		await render();
 		await act(async () => buttonByText("Get started").click());
 		let finishRefresh!: (user: { email: string; displayName: string }) => void;
@@ -607,7 +608,7 @@ describe("OnboardingView", () => {
 		expect(buttonByText("Continue").disabled).toBe(false);
 	});
 
-	it("connects with a Cline API key when OAuth sign-in is not used", async () => {
+	it.skip("connects with a Cline API key when OAuth sign-in is not used", async () => {
 		const onComplete = await render();
 		await act(async () => {
 			buttonByText("Get started").click();
@@ -667,7 +668,7 @@ describe("OnboardingView", () => {
 		expect(onComplete).toHaveBeenCalledTimes(1);
 	});
 
-	it("rejects an invalid Cline API key and rolls back the saved key", async () => {
+	it.skip("rejects an invalid Cline API key and rolls back the saved key", async () => {
 		await render();
 		await act(async () => {
 			buttonByText("Get started").click();
@@ -714,7 +715,7 @@ describe("OnboardingView", () => {
 		expect(savedKeys).toEqual(["bad_key", ""]);
 	});
 
-	it("keeps Cline sign-in available while API-key setup is expanded", async () => {
+	it.skip("keeps Cline sign-in available while API-key setup is expanded", async () => {
 		const onComplete = await render();
 		await act(async () => {
 			buttonByText("Get started").click();
