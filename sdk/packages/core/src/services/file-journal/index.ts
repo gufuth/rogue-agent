@@ -10,6 +10,7 @@ export {
 	type FileChangeDiskState,
 	FileChangeJournal,
 	type FileChangeJournalOptions,
+	filePathKey,
 	type FileChangeOp,
 	type FileChangeStatus,
 	type FileChangeView,

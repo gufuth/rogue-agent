@@ -11,6 +11,7 @@ import {
 } from "./atomic-write";
 import {
 	FileChangeJournal,
+	filePathKey,
 	hashBytes,
 	MAX_SNAPSHOT_BYTES,
 	resolveFileJournalRoot,
@@ -356,6 +357,34 @@ describe("crash safety", () => {
 		expect(await read(file)).toBe("before");
 	});
 
+	it("a failed undo of an unconfirmed change leaves it unconfirmed", async () => {
+		const file = path.join(work, "a.txt");
+		await nodeFs.writeFile(file, "before");
+		await journal.begin({
+			sessionId: SESSION,
+			tool: "editor",
+			path: file,
+			before: Buffer.from("before"),
+			after: Buffer.from("after"),
+		});
+		await nodeFs.writeFile(file, "after");
+		const [c] = await journal.list(SESSION);
+		const failingFs: AtomicWriteFs = {
+			...nodeFs,
+			rename: async () => {
+				throw Object.assign(new Error("locked"), { code: "ENOLCK" });
+			},
+		};
+		const result = await new FileChangeJournal(journalRoot, {
+			fs: failingFs,
+		}).revert(SESSION, c?.id ?? "");
+		expect(result.result).toBe("failed");
+		expect((await journal.list(SESSION))[0]).toMatchObject({
+			status: "uncertain",
+			uncertainStep: "apply",
+		});
+	});
+
 	it("a failed write is journaled as failed and the file is untouched", async () => {
 		const file = path.join(work, "a.txt");
 		await nodeFs.writeFile(file, "keep me");
@@ -499,6 +528,39 @@ describe("edit tools write through the journal", () => {
 		expect(await exists(path.join(work, "added.txt"))).toBe(false);
 		expect(await exists(path.join(work, "moved.txt"))).toBe(false);
 	});
+});
+
+describe("Windows path case", () => {
+	it("treats drive-letter and folder case as the same file on win32 only", () => {
+		expect(filePathKey("C:\\Proj\\A.ts", "win32")).toBe(
+			filePathKey("c:\\proj\\a.ts", "win32"),
+		);
+		expect(filePathKey("/p/A.ts", "linux")).not.toBe(
+			filePathKey("/p/a.ts", "linux"),
+		);
+	});
+
+	it.skipIf(process.platform !== "win32")(
+		"orders and undoes edits to one file made through differently-cased paths",
+		async () => {
+			const file = path.join(work, "a.txt");
+			const upper = file.replace(/^[a-z]:/, (d) => d.toUpperCase());
+			const lower = file.replace(/^[A-Z]:/, (d) => d.toLowerCase());
+			await nodeFs.writeFile(file, "v0");
+			await write(upper, "v1");
+			await write(lower, "v2");
+			const [older, newer] = await journal.inspect(SESSION);
+			expect(older?.laterChangeId).toBe(newer?.id);
+			// Disk holds v2: neither of the older change's versions.
+			expect(older?.diskState).toBe("modified");
+			expect((await journal.revert(SESSION, older?.id ?? "")).result).toBe(
+				"blocked",
+			);
+			const all = await journal.revertAll(SESSION);
+			expect(all).toMatchObject({ result: "done", conflicts: [] });
+			expect(await read(file)).toBe("v0");
+		},
+	);
 });
 
 describe("journal location", () => {

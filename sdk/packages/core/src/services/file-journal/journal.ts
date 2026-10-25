@@ -148,6 +148,19 @@ export function sessionJournalKey(sessionId: string): string {
 		: `h-${createHash("sha256").update(sessionId).digest("hex").slice(0, 32)}`;
 }
 
+/**
+ * Identity of a file for ordering and grouping. Windows paths are compared
+ * case-insensitively (models send `c:\` and `C:\` interchangeably); the
+ * recorded path is kept as is for display and writes.
+ */
+export function filePathKey(
+	filePath: string,
+	platform: NodeJS.Platform = process.platform,
+): string {
+	const resolved = path.resolve(filePath);
+	return platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
 export function hashBytes(bytes: Uint8Array): string {
 	return createHash("sha256").update(bytes).digest("hex");
 }
@@ -363,6 +376,12 @@ export class FileChangeJournal {
 		const byId = new Map<string, FileChange>();
 		const order: FileChange[] = [];
 		const pendingRevert = new Map<string, string>();
+		// Status before an undo attempt, so a failed undo restores it exactly
+		// (an unconfirmed apply must stay unconfirmed).
+		const beforeRevert = new Map<
+			string,
+			Pick<FileChange, "status" | "uncertainStep">
+		>();
 		for (const record of records) {
 			if (record.type === "intent") {
 				if (byId.has(record.id)) continue;
@@ -403,6 +422,12 @@ export class FileChangeJournal {
 					break;
 				case "revert_intent":
 					pendingRevert.set(record.id, record.revertId);
+					if (change.uncertainStep !== "revert") {
+						beforeRevert.set(record.id, {
+							status: change.status,
+							uncertainStep: change.uncertainStep,
+						});
+					}
 					change.status = "uncertain";
 					change.uncertainStep = "revert";
 					change.overwrittenHash = record.overwrittenHash;
@@ -415,14 +440,20 @@ export class FileChangeJournal {
 					change.revertedAt = record.at;
 					delete change.uncertainStep;
 					break;
-				case "revert_failed":
+				case "revert_failed": {
 					pendingRevert.delete(record.id);
 					// The atomic writer leaves the file untouched on failure, so the
 					// change is back to its pre-undo state.
-					change.status = "applied";
+					const prior = beforeRevert.get(record.id);
+					change.status = prior?.status ?? "applied";
+					if (prior?.uncertainStep) {
+						change.uncertainStep = prior.uncertainStep;
+					} else {
+						delete change.uncertainStep;
+					}
 					change.error = record.error;
-					delete change.uncertainStep;
 					break;
+				}
 			}
 		}
 		return order;
@@ -457,18 +488,19 @@ export class FileChangeJournal {
 		const hashes = new Map<string, string | null | undefined>();
 		const views: FileChangeView[] = [];
 		for (const change of changes) {
-			if (!hashes.has(change.path)) {
-				hashes.set(change.path, await this.diskHash(change.path));
+			const key = filePathKey(change.path);
+			if (!hashes.has(key)) {
+				hashes.set(key, await this.diskHash(change.path));
 			}
 			const later = changes.find(
 				(other) =>
 					other.seq > change.seq &&
-					other.path === change.path &&
+					filePathKey(other.path) === filePathKey(change.path) &&
 					FileChangeJournal.isActive(other),
 			);
 			views.push({
 				...change,
-				diskState: this.classify(change, hashes.get(change.path)),
+				diskState: this.classify(change, hashes.get(key)),
 				...(later ? { laterChangeId: later.id } : {}),
 			});
 		}
@@ -488,7 +520,7 @@ export class FileChangeJournal {
 			const later = changes.find(
 				(other) =>
 					other.seq > change.seq &&
-					other.path === change.path &&
+					filePathKey(other.path) === filePathKey(change.path) &&
 					FileChangeJournal.isActive(other),
 			);
 			if (later && FileChangeJournal.isActive(change)) {
@@ -617,14 +649,16 @@ export class FileChangeJournal {
 			};
 			const byPath = new Map<string, FileChange[]>();
 			for (const change of active) {
-				const list = byPath.get(change.path) ?? [];
+				const key = filePathKey(change.path);
+				const list = byPath.get(key) ?? [];
 				list.push(change);
-				byPath.set(change.path, list);
+				byPath.set(key, list);
 			}
 			const skippedPaths = new Set<string>();
-			for (const [filePath, list] of byPath) {
+			for (const [key, list] of byPath) {
+				const filePath = list[0]?.path ?? key;
 				if (list.some((c) => !c.undoable)) {
-					skippedPaths.add(filePath);
+					skippedPaths.add(key);
 					out.skipped.push({ path: filePath, reason: "snapshot_too_large" });
 					continue;
 				}
@@ -641,7 +675,7 @@ export class FileChangeJournal {
 							path: filePath,
 							diskState: state,
 						});
-						if (state === "unreadable") skippedPaths.add(filePath);
+						if (state === "unreadable") skippedPaths.add(key);
 					}
 					expected = change.beforeHash;
 				}
@@ -651,20 +685,21 @@ export class FileChangeJournal {
 				return out;
 			}
 			for (const change of active) {
-				if (skippedPaths.has(change.path)) continue;
+				const key = filePathKey(change.path);
+				if (skippedPaths.has(key)) continue;
 				const result = await this.revertUnlocked(change, force);
 				if (result.result === "reverted") {
 					out.reverted.push(change.id);
 				} else if (result.result === "failed") {
 					out.failed.push({ changeId: change.id, error: result.error });
-					skippedPaths.add(change.path);
+					skippedPaths.add(key);
 				} else if (result.result === "conflict") {
 					out.conflicts.push({
 						changeId: change.id,
 						path: change.path,
 						diskState: result.diskState,
 					});
-					skippedPaths.add(change.path);
+					skippedPaths.add(key);
 				}
 			}
 			if (out.conflicts.length > 0 && out.reverted.length === 0) {

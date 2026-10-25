@@ -172,7 +172,7 @@ export function ChangesPanel({
 					: !enabled
 						? "Change tracking is off in this build."
 						: changes.length === 0
-							? "The agent has not changed any files in this session yet."
+							? "No edits from the agent's edit tools recorded in this session yet."
 							: undefined
 			}
 		>
