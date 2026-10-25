@@ -420,8 +420,8 @@ impl DesktopBackendState {
             return Vec::new();
         }
         // Everything the daemon started (the agent's background servers) is a
-        // child of it. Record the tree now: once the daemon exits, its
-        // children are re-parented and can no longer be found from it.
+        // child of it. Record the tree now, while the daemon is alive and the
+        // table is current; the pids are ended after `hub stop`.
         let own = std::process::id();
         let tree: Vec<u32> = if marker.hub_pid == 0 || marker.hub_pid == own {
             Vec::new()
@@ -516,20 +516,39 @@ fn snapshot_process_table() -> Vec<(u32, u32)> {
     Vec::new()
 }
 
-/// Force-ends each pid (and anything still below it). Pids that already
-/// exited are ignored by taskkill. Never matches by image name.
+/// Force-ends exactly these pids in one `taskkill /F` call. No `/T`: the list
+/// already holds the whole tree, and `/T` would widen the damage if a pid were
+/// reused while `hub stop` ran. Pids that already exited are reported and
+/// skipped by taskkill. Never matches by image name.
 #[cfg(windows)]
 fn kill_processes(pids: &[u32]) {
+    if pids.is_empty() {
+        return;
+    }
+    let mut command = Command::new("taskkill");
+    command.arg("/F");
     for pid in pids {
-        let mut command = Command::new("taskkill");
-        command
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        hide_console_window(&mut command);
-        if let Ok(mut child) = command.spawn() {
-            let _ = child.wait();
+        command.args(["/PID", &pid.to_string()]);
+    }
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    hide_console_window(&mut command);
+    if let Ok(mut child) = command.spawn() {
+        let started = Instant::now();
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) if started.elapsed() < Duration::from_secs(5) => {
+                    thread::sleep(Duration::from_millis(25));
+                }
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break;
+                }
+            }
         }
     }
 }
@@ -545,6 +564,16 @@ struct CloseGuardState {
     prompt_open: AtomicBool,
 }
 
+/// Quit the app. The window is hidden first: exit runs the backend shutdown
+/// on this thread (a few seconds at worst), and a visible frozen window reads
+/// as "Not Responding".
+fn quit_application(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        let _ = window.hide();
+    }
+    app.exit(0);
+}
+
 /// Close (X / Alt+F4) quits the app. With a task running it asks first.
 /// Quitting runs the run-loop exit handler, which stops the sidecar and the
 /// Hub daemon it owns (and the daemon's child processes).
@@ -554,7 +583,7 @@ fn handle_close_request(window: &tauri::Window) {
     let running = guard.running_sessions.load(AtomicOrdering::Acquire);
     let prompt_open = guard.prompt_open.load(AtomicOrdering::Acquire);
     match close_guard::decide_close(running, prompt_open) {
-        close_guard::CloseAction::Quit => app.exit(0),
+        close_guard::CloseAction::Quit => quit_application(&app),
         close_guard::CloseAction::Ignore => {}
         close_guard::CloseAction::Prompt => {
             guard.prompt_open.store(true, AtomicOrdering::Release);
@@ -572,7 +601,7 @@ fn handle_close_request(window: &tauri::Window) {
                     .prompt_open
                     .store(false, AtomicOrdering::Release);
                 if answer == rfd::MessageDialogResult::Yes {
-                    app.exit(0);
+                    quit_application(&app);
                 }
             });
         }
@@ -1225,7 +1254,7 @@ fn relaunch_app(app: tauri::AppHandle, backend_state: State<'_, Arc<DesktopBacke
 /// later. The run-loop Exit handler stops the sidecar.
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
-    app.exit(0);
+    quit_application(&app);
 }
 
 /// Run one updater check/download/stage cycle immediately instead of waiting
@@ -1714,7 +1743,7 @@ fn setup_tray_icon(
         TRAY_NEW_SESSION_MENU_ID => queue_desktop_action(app, DesktopAction::NewSession),
         TRAY_SETTINGS_MENU_ID => queue_desktop_action(app, DesktopAction::OpenSettings),
         CHECK_FOR_UPDATES_MENU_ID => handle_check_for_updates_menu(app),
-        TRAY_QUIT_MENU_ID => app.exit(0),
+        TRAY_QUIT_MENU_ID => quit_application(app),
         _ => {}
     })
     .build(app)?;

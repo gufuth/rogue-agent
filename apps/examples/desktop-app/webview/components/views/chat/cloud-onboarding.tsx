@@ -220,7 +220,7 @@ function OnboardingStep({
 						done
 							? "bg-success/15 text-success"
 							: active
-								? "bg-primary text-white"
+								? "bg-primary text-primary-foreground"
 								: "bg-muted text-muted-foreground",
 					)}
 				>
