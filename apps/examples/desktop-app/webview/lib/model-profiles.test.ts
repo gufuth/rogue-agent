@@ -41,16 +41,30 @@ describe("profile registry", () => {
 		]);
 	});
 
-	it("starts every capability unverified with no date", () => {
+	it("marks only live-evidenced capabilities, with the check date", () => {
+		const status = (id: string, key: (typeof CAPABILITY_KEYS)[number]) =>
+			MODEL_PROFILES.find((p) => p.profileId === id)?.verifiedCapabilities[key];
 		for (const profile of MODEL_PROFILES) {
+			// Whole-profile verification stays off: streaming, failover and
+			// refusal behavior are not live-proven.
 			expect(profile.verification).toBe("unverified");
-			for (const key of CAPABILITY_KEYS) {
-				expect(profile.verifiedCapabilities[key]).toEqual({
-					status: "unverified",
-					verifiedAt: null,
-				});
-			}
+			expect(profile.verifiedCapabilities.streaming).toEqual({
+				status: "unverified",
+				verifiedAt: null,
+			});
+			expect(profile.verifiedCapabilities.toolCalling).toEqual({
+				status: "verified",
+				verifiedAt: "2026-10-25",
+			});
+			expect(profile.verifiedCapabilities.longContext.status).toBe("verified");
 		}
+		expect(status("kimi-main", "imageInput")?.status).toBe("verified");
+		expect(status("qwen-coder", "imageInput")?.status).toBe("unsupported");
+		expect(status("qwen-coder", "reasoning")?.status).toBe("unsupported");
+		expect(status("deepseek-reasoning", "reasoning")?.status).toBe("verified");
+		expect(status("deepseek-reasoning", "imageInput")?.status).toBe(
+			"unsupported",
+		);
 	});
 
 	it("matches model ids exactly: variants are not profiles", () => {

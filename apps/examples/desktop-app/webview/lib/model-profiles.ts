@@ -6,9 +6,11 @@
  * OpenRouter model id is exact: no free, plus, preview or smaller variant is
  * ever substituted for it.
  *
- * Nothing here has been verified against a live OpenRouter endpoint. Every
- * capability starts as "unverified" with a null date until a keyed live check
- * records otherwise.
+ * Capabilities are "unverified" with a null date unless a keyed live check
+ * (LIVE_EVIDENCE.md, 2026-10-25) recorded otherwise. Tool calling, context
+ * length, image input and reasoning are marked from that evidence. Streaming,
+ * provider failover and refusal behavior are not live-proven and stay
+ * unverified.
  */
 
 export const OPENROUTER_PROVIDER_ID = "openrouter";
@@ -74,13 +76,32 @@ function unverifiedCapabilities(): Record<CapabilityKey, VerifiedCapability> {
 	) as Record<CapabilityKey, VerifiedCapability>;
 }
 
+export const LIVE_CHECK_DATE = "2026-10-25";
+
+function live(
+	status: "verified" | "unsupported",
+): VerifiedCapability {
+	return { status, verifiedAt: LIVE_CHECK_DATE };
+}
+
+function withLive(
+	overrides: Partial<Record<CapabilityKey, VerifiedCapability>>,
+): Record<CapabilityKey, VerifiedCapability> {
+	return { ...unverifiedCapabilities(), ...overrides };
+}
+
 export const MODEL_PROFILES: readonly ModelProfile[] = [
 	{
 		profileId: "kimi-main",
 		openRouterModelId: "moonshotai/kimi-k2.5",
 		displayName: "Kimi - Main Agent",
 		role: "Everyday agent. Plans the work, edits files and runs tools. Default for new sessions.",
-		verifiedCapabilities: unverifiedCapabilities(),
+		verifiedCapabilities: withLive({
+				toolCalling: live("verified"),
+				longContext: live("verified"),
+				imageInput: live("verified"),
+				reasoning: live("verified"),
+			}),
 		supportedSettings: {
 			reasoningControl: false,
 			temperature: true,
@@ -93,7 +114,12 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
 		openRouterModelId: "qwen/qwen3-coder",
 		displayName: "Qwen - Coding Executor",
 		role: "Focused code writer. Good for large edits and well-specified implementation work.",
-		verifiedCapabilities: unverifiedCapabilities(),
+		verifiedCapabilities: withLive({
+				toolCalling: live("verified"),
+				longContext: live("verified"),
+				imageInput: live("unsupported"),
+				reasoning: live("unsupported"),
+			}),
 		supportedSettings: {
 			reasoningControl: false,
 			temperature: true,
@@ -106,7 +132,12 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
 		openRouterModelId: "deepseek/deepseek-v3.2",
 		displayName: "DeepSeek - Reasoning and Debugging",
 		role: "Careful reasoner. Good for tracing bugs and hard problems. Can run a whole session.",
-		verifiedCapabilities: unverifiedCapabilities(),
+		verifiedCapabilities: withLive({
+				toolCalling: live("verified"),
+				longContext: live("verified"),
+				imageInput: live("unsupported"),
+				reasoning: live("verified"),
+			}),
 		supportedSettings: {
 			reasoningControl: false,
 			temperature: true,
