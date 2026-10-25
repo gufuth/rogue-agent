@@ -3,6 +3,7 @@
  * provider preferences. Settings live in the webview (like the existing model
  * selection) and are also sent with each session as `providerConfig`.
  */
+import { getModelProfile } from "../model-profiles";
 import {
 	DEFAULT_ROUTING_SETTINGS,
 	type OpenRouterProviderSettings,
@@ -60,6 +61,11 @@ export function parseRoutingSettings(raw: unknown): RoutingSettings {
 	};
 	return {
 		schemaVersion: 1,
+		// Unknown or missing ids fall back to Kimi; nothing else is ever substituted.
+		appDefaultProfileId:
+			getModelProfile(
+				typeof r.appDefaultProfileId === "string" ? r.appDefaultProfileId : null,
+			)?.profileId ?? base.appDefaultProfileId,
 		// Auto takeover is off unless it was explicitly switched on.
 		autoTakeover: r.autoTakeover === true,
 		// Absent = the $20/day default; an explicit null means the user removed the cap.

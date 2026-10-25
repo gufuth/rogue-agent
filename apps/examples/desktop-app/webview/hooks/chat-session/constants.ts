@@ -3,7 +3,6 @@ import type { ChatSessionConfig } from "@/lib/chat-schema";
 import {
 	getDefaultProfile,
 	OPENROUTER_PROVIDER_ID,
-	readSessionRouting,
 	resolveNewSessionModel,
 } from "@/lib/model-profiles";
 import {
@@ -11,7 +10,7 @@ import {
 	readExecutionTargetFromWindow,
 	readModelSelectionStorageFromWindow,
 } from "@/lib/model-selection";
-import { normalizeProviderId } from "@/lib/provider-id";
+import { routingSettingsStore } from "@/lib/routing/settings-store";
 import {
 	LOCAL_WORKSPACE_ENVIRONMENT_ID,
 	readWorkspaceSelectionFromWindow,
@@ -52,12 +51,10 @@ export function getInitialChatConfig(
 	environmentId: string,
 	options?: { executionTarget?: ExecutionTarget },
 ): ChatSessionConfig {
-	const selection = readModelSelectionStorageFromWindow();
 	const workspaceSelection = readWorkspaceSelectionFromWindow(environmentId);
+	// New sessions start on the application default, never on the last pick.
 	const resolved = resolveNewSessionModel({
-		routing: readSessionRouting(),
-		lastProvider: normalizeProviderId(selection.lastProvider),
-		lastModelByProvider: selection.lastModelByProvider,
+		appDefaultProfileId: routingSettingsStore.get().appDefaultProfileId,
 	});
 	const provider = resolved.provider;
 	const model = resolved.model;

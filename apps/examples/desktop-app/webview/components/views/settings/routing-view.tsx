@@ -73,10 +73,32 @@ export function RoutingSettingsContent() {
 						</li>
 					))}
 				</ul>
+				<Row
+					description="New sessions start on this model. A model you pick inside a session stays with that session and does not change this. The app never swaps models on its own unless you turn on automatic takeover below."
+					title="Application default"
+				>
+					<select
+						aria-label="Application default model"
+						className="h-8 rounded-md border border-border bg-background px-2 text-sm"
+						onChange={(event) =>
+							patch({
+								appDefaultProfileId: event.target
+									.value as RoutingSettings["appDefaultProfileId"],
+							})
+						}
+						value={settings.appDefaultProfileId}
+					>
+						{MODEL_PROFILES.map((profile) => (
+							<option key={profile.profileId} value={profile.profileId}>
+								{profile.displayName}
+							</option>
+						))}
+					</select>
+				</Row>
 				<p className="mt-2 text-xs text-muted-foreground">
-					New sessions start with Kimi. The app never swaps to a different model
-					on its own unless you turn on automatic takeover below. Nothing here
-					has been checked against a live OpenRouter key yet.
+					Checked live on 2026-10-25 through OpenRouter: all three models
+					answered, Kimi, Qwen and DeepSeek each finished a real edit-and-test
+					task in the app, Stop works and the spend meter updates.
 				</p>
 			</section>
 
@@ -114,8 +136,8 @@ export function RoutingSettingsContent() {
 				</Row>
 				<p className="mt-2 text-xs text-muted-foreground">
 					Figures are estimates from model prices and the tokens the session
-					reports. OpenRouter's own usage figure is the confirmed one and is not
-					read yet.
+					reports. OpenRouter's own usage figure is the confirmed one; compare it with
+					these estimates on your OpenRouter activity page.
 				</p>
 			</section>
 
@@ -212,9 +234,9 @@ export function RoutingSettingsContent() {
 					/>
 				</Row>
 				<p className="mt-2 text-xs text-muted-foreground">
-					Applies to new requests in OpenRouter sessions. Whether each
-					preference is honored by every provider is unverified without a live
-					key.
+					Applies to new requests in OpenRouter sessions. These are sent to
+					OpenRouter as request preferences. Not yet checked live: whether
+					OpenRouter honors each one for every provider, and provider failover.
 				</p>
 			</section>
 		</PageFrame>

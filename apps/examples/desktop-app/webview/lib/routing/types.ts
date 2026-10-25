@@ -18,6 +18,7 @@ export type RoutingReason =
 	| "model_declined"
 	| "model_unavailable"
 	| "spend_limit"
+	| "user_selected"
 	| "manual"
 	| "cancelled";
 
@@ -31,6 +32,7 @@ export type RoutingEventType =
 	| "model-unavailable"
 	| "takeover-offered"
 	| "takeover"
+	| "model-switched"
 	| "takeover-blocked"
 	| "spend-limit-reached"
 	| "cancelled";
@@ -70,6 +72,11 @@ export interface RoutingStore {
 /** Settings the owner controls. Defaults are in `DEFAULT_ROUTING_SETTINGS`. */
 export type RoutingSettings = {
 	schemaVersion: 1;
+	/**
+	 * The model every NEW session starts on (stable profile id). A model picked
+	 * inside a session applies to that session only; it never changes this.
+	 */
+	appDefaultProfileId: ModelProfileId;
 	/** Automatic takeover for poor progress and structural declines. Off by default. */
 	autoTakeover: boolean;
 	/** Daily spend ceiling in USD (local day, all sessions); null = no ceiling. Default $20. */
@@ -94,6 +101,7 @@ export type OpenRouterProviderSettings = {
 
 export const DEFAULT_ROUTING_SETTINGS: RoutingSettings = {
 	schemaVersion: 1,
+	appDefaultProfileId: "kimi-main",
 	autoTakeover: false,
 	dailySpendLimitUsd: 20,
 	totalBudgetUsd: 50,

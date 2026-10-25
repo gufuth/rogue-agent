@@ -67,15 +67,9 @@ describe("profile registry", () => {
 	});
 });
 
-describe("new-session default (Kimi) and explicit selection", () => {
-	it("defaults a fresh install to OpenRouter + Kimi", () => {
-		expect(
-			resolveNewSessionModel({
-				routing: null,
-				lastProvider: "",
-				lastModelByProvider: {},
-			}),
-		).toMatchObject({
+describe("new-session default (application default) and explicit selection", () => {
+	it("defaults to OpenRouter + Kimi when nothing is configured", () => {
+		expect(resolveNewSessionModel()).toMatchObject({
 			provider: "openrouter",
 			model: "moonshotai/kimi-k2.5",
 			profileId: "kimi-main",
@@ -83,40 +77,30 @@ describe("new-session default (Kimi) and explicit selection", () => {
 		});
 	});
 
-	it("does not let a setup-written OpenRouter model override the default", () => {
-		const resolved = resolveNewSessionModel({
-			routing: defaultSessionRouting(),
-			lastProvider: "openrouter",
-			lastModelByProvider: { openrouter: "some/other-model" },
-		});
-		expect(resolved.model).toBe("moonshotai/kimi-k2.5");
-	});
-
-	it("keeps an explicit user selection and never forces it back to Kimi", () => {
-		const storage = fakeStorage();
-		recordUserSelection("openrouter", "qwen/qwen3-coder", storage);
-		const resolved = resolveNewSessionModel({
-			routing: readSessionRouting(storage),
-			lastProvider: "openrouter",
-			lastModelByProvider: { openrouter: "qwen/qwen3-coder" },
-		});
-		expect(resolved).toMatchObject({
+	it("uses the application default the user chose in Routing settings", () => {
+		expect(
+			resolveNewSessionModel({ appDefaultProfileId: "qwen-coder" }),
+		).toMatchObject({
 			model: "qwen/qwen3-coder",
 			profileId: "qwen-coder",
-			source: "user-selection",
+			source: "app-default",
 		});
 	});
 
-	it("keeps an explicit non-profile OpenRouter model with a null profile id", () => {
+	it("falls back to Kimi for an unknown application default id", () => {
+		expect(
+			resolveNewSessionModel({ appDefaultProfileId: "not-a-profile" }).model,
+		).toBe("moonshotai/kimi-k2.5");
+	});
+
+	it("never starts a new session on the last picked model", () => {
 		const storage = fakeStorage();
-		recordUserSelection("openrouter", "mistralai/devstral-2", storage);
-		const resolved = resolveNewSessionModel({
-			routing: readSessionRouting(storage),
-			lastProvider: "openrouter",
-			lastModelByProvider: {},
-		});
-		expect(resolved.model).toBe("mistralai/devstral-2");
-		expect(resolved.profileId).toBeNull();
+		recordUserSelection("openrouter", "qwen/qwen3-coder", storage);
+		expect(resolveNewSessionModel().model).toBe("moonshotai/kimi-k2.5");
+		// The pick is still recorded for its own session.
+		expect(readSessionRouting(storage)?.openRouterModelId).toBe(
+			"qwen/qwen3-coder",
+		);
 	});
 
 	it("survives a restart: persisted JSON re-read yields the same routing", () => {
@@ -179,7 +163,7 @@ describe("getInitialChatConfig (window stubbed with in-memory storage)", () => {
 		expect(config.model).toBe("moonshotai/kimi-k2.5");
 	});
 
-	it("honors an explicit selection written by the picker", () => {
+	it("ignores the last picked model: a new session starts on the application default", () => {
 		const storage = stubWindow();
 		recordUserSelection("openrouter", "qwen/qwen3-coder", storage);
 		storage.setItem(
@@ -189,10 +173,10 @@ describe("getInitialChatConfig (window stubbed with in-memory storage)", () => {
 				lastModelByProvider: { openrouter: "qwen/qwen3-coder" },
 			}),
 		);
-		expect(getInitialChatConfig("local").model).toBe("qwen/qwen3-coder");
+		expect(getInitialChatConfig("local").model).toBe("moonshotai/kimi-k2.5");
 	});
 
-	it("keeps another provider the user set up deliberately", () => {
+	it("does not carry another provider's last pick into a new session", () => {
 		stubWindow({
 			[MODEL_SELECTION_STORAGE_KEY]: JSON.stringify({
 				lastProvider: "ollama",
@@ -200,8 +184,8 @@ describe("getInitialChatConfig (window stubbed with in-memory storage)", () => {
 			}),
 		});
 		const config = getInitialChatConfig("local");
-		expect(config.provider).toBe("ollama");
-		expect(config.model).toBe("llama3");
+		expect(config.provider).toBe("openrouter");
+		expect(config.model).toBe("moonshotai/kimi-k2.5");
 	});
 });
 

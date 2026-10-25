@@ -12,7 +12,6 @@ import {
 	writeExecutionTargetToWindow,
 	writeModelSelectionStorageToWindow,
 } from "@/lib/model-selection";
-import { recordUserSelection } from "@/lib/model-profiles";
 import { startsNewThread } from "@/lib/work-in-selection";
 import { writeWorkspaceSelectionToWindow } from "@/lib/workspace-paths";
 import {
@@ -433,20 +432,17 @@ afterEach(async () => {
 	vi.restoreAllMocks();
 });
 
-// Fresh sessions now default to OpenRouter. Tests about Cline OAuth guidance
-// opt back into the cline provider explicitly.
+// Fresh sessions always start on the application default (OpenRouter).
+// Tests about Cline OAuth guidance pick the cline provider inside the session,
+// the way the picker does.
 async function useClineProviderForTest() {
-	await act(async () => root.unmount());
-	window.localStorage.setItem(
-		MODEL_SELECTION_STORAGE_KEY,
-		JSON.stringify({
-			lastProvider: "cline",
-			lastModelByProvider: { cline: "anthropic/claude-sonnet-5.5" },
-		}),
-	);
-	subscribeMock.mockClear();
-	root = createRoot(container);
-	await act(async () => root.render(<HookHarness />));
+	await act(async () => {
+		current.setConfig((previous) => ({
+			...previous,
+			provider: "cline",
+			model: "anthropic/claude-sonnet-5.5",
+		}));
+	});
 }
 
 describe("useChatSession", () => {
@@ -4560,14 +4556,7 @@ describe("useChatSession", () => {
 		});
 	});
 
-	it("resets to the remembered provider/model after viewing a historical session", async () => {
-		window.localStorage.setItem(
-			MODEL_SELECTION_STORAGE_KEY,
-			JSON.stringify({
-				lastProvider: "cline",
-				lastModelByProvider: { cline: "remembered-model" },
-			}),
-		);
+	it("resets to the application default after viewing a historical session", async () => {
 		const hydratedSessionId = "session-historical";
 		let startConfig: Record<string, unknown> | undefined;
 		invokeMock.mockImplementation(
@@ -4634,22 +4623,22 @@ describe("useChatSession", () => {
 		});
 
 		// Starting a new chat from a hydrated pane resets the session; the
-		// composer must return to the remembered defaults instead of retaining
+		// composer must return to the application default instead of retaining
 		// the historical session's provider/model.
 		await act(async () => {
 			await current.reset();
 		});
 		expect(current.config.sessionId).toBeUndefined();
 		expect(current.config).toMatchObject({
-			provider: "cline",
-			model: "remembered-model",
+			provider: "openrouter",
+			model: "moonshotai/kimi-k2.5",
 		});
 
-		// The next session then starts with the remembered defaults.
+		// The next session then starts on the application default.
 		await act(async () => current.sendPrompt("Start a fresh task"));
 		expect(startConfig).toMatchObject({
-			provider: "cline",
-			model: "remembered-model",
+			provider: "openrouter",
+			model: "moonshotai/kimi-k2.5",
 		});
 	});
 
@@ -6518,15 +6507,6 @@ describe("useChatSession", () => {
 
 	it("keeps remote environments on Local even when Cloud is remembered", async () => {
 		await act(async () => root.unmount());
-		// An explicit picker choice (not the setup default) must be honored.
-		recordUserSelection("openrouter", "local-model", window.localStorage);
-		window.localStorage.setItem(
-			MODEL_SELECTION_STORAGE_KEY,
-			JSON.stringify({
-				lastProvider: "openrouter",
-				lastModelByProvider: { openrouter: "local-model" },
-			}),
-		);
 		writeExecutionTargetToWindow("cloud");
 		invokeMock.mockImplementation(async (command: string) => {
 			if (command === "get_process_context") {
@@ -6546,7 +6526,7 @@ describe("useChatSession", () => {
 		expect(current.config).toMatchObject({
 			executionTarget: "local",
 			provider: "openrouter",
-			model: "local-model",
+			model: "moonshotai/kimi-k2.5",
 		});
 	});
 

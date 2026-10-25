@@ -145,7 +145,7 @@ export function profileForOpenRouterModelId(
 export type RoutingSource = "app-default" | "user-selection";
 
 /**
- * Persisted routing choice for new sessions. `profileId` is the stable
+ * Persisted record of the last picker choice. `profileId` is the stable
  * identity (null when the user picked an OpenRouter model outside the three
  * profiles); `openRouterModelId` is what is actually sent.
  */
@@ -233,8 +233,9 @@ export function readSessionRouting(
 }
 
 /**
- * Records an explicit user choice. Called only from picker handlers, never
- * from passive prop changes, so opening an old session cannot rewrite it.
+ * Records the last explicit picker choice (a record, not a default: new
+ * sessions use the application default). Called only from picker handlers,
+ * never from passive prop changes, so opening an old session cannot rewrite it.
  */
 export function recordUserSelection(
 	providerId: string,
@@ -266,46 +267,24 @@ export function recordUserSelection(
 export type NewSessionModel = {
 	provider: string;
 	model: string;
-	profileId: ModelProfileId | null;
+	profileId: ModelProfileId;
 	source: RoutingSource;
 };
 
 /**
- * Picks provider and model for a NEW session.
+ * Picks provider and model for a NEW session: always the application default
+ * (Kimi unless the user changed it in Settings > Routing).
  *
- * - An explicit user selection always wins and is returned unchanged,
- *   whichever provider it names.
- * - Without one, OpenRouter with the Kimi profile is the default. A saved
- *   provider/model that was written by setup rather than chosen in the picker
- *   does not override it for OpenRouter.
- * - A saved selection for another provider (set up deliberately) is kept.
+ * A model picked inside a session belongs to that session. It is stored with
+ * the session, so it survives a restart there, but it never leaks into the
+ * next new session. The last pick (`recordUserSelection`) is kept only as a
+ * record; it is deliberately not an input here.
  */
 export function resolveNewSessionModel(input: {
-	routing: SessionRouting | null;
-	lastProvider: string;
-	lastModelByProvider: Record<string, string>;
-}): NewSessionModel {
-	const { routing, lastProvider, lastModelByProvider } = input;
-	if (routing?.source === "user-selection") {
-		return {
-			provider: routing.providerId,
-			model: routing.openRouterModelId,
-			profileId:
-				routing.providerId === OPENROUTER_PROVIDER_ID
-					? (profileForOpenRouterModelId(routing.openRouterModelId)
-							?.profileId ?? null)
-					: null,
-			source: "user-selection",
-		};
-	}
-	const provider = lastProvider.trim();
-	if (provider && provider !== OPENROUTER_PROVIDER_ID) {
-		const model = lastModelByProvider[provider];
-		if (model) {
-			return { provider, model, profileId: null, source: "app-default" };
-		}
-	}
-	const profile = getDefaultProfile();
+	appDefaultProfileId?: string | null;
+} = {}): NewSessionModel {
+	const profile =
+		getModelProfile(input.appDefaultProfileId) ?? getDefaultProfile();
 	return {
 		provider: OPENROUTER_PROVIDER_ID,
 		model: profile.openRouterModelId,
