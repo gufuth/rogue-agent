@@ -117,6 +117,19 @@ html[data-windows-custom-titlebar] [data-slot="toast-viewport"] {
  * follow automatically.
  */
 
+:root[data-cline-accent="blue"] {
+	--primary: oklch(0.55 0.15 250);
+	--primary-foreground: oklch(0.99 0 0);
+	--primary-emphasis: oklch(0.47 0.15 250);
+	--ring: oklch(0.62 0.14 250);
+}
+
+:root.dark[data-cline-accent="blue"] {
+	--primary: oklch(0.72 0.13 250);
+	--primary-foreground: oklch(0.16 0.03 250);
+	--primary-emphasis: oklch(0.8 0.11 250);
+	--ring: oklch(0.72 0.11 250);
+}
 :root[data-cline-accent="graphite"] {
 	--primary: oklch(0.27 0.012 248);
 	--primary-foreground: oklch(0.99 0 0);

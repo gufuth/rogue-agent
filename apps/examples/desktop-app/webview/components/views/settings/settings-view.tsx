@@ -657,6 +657,7 @@ export function SettingsView({
  * violet reads the live brand token so it always matches the default theme.
  */
 const ACCENT_OPTIONS: { id: HubAccent; label: string; swatch: string }[] = [
+	{ id: "blue", label: "Blue", swatch: "oklch(0.55 0.15 250)" },
 	{ id: "violet", label: "Violet", swatch: "var(--brand-violet)" },
 	{ id: "graphite", label: "Graphite", swatch: "oklch(0.27 0.012 248)" },
 	{ id: "cyan", label: "Cyan", swatch: "oklch(0.6 0.12 222)" },
@@ -675,7 +676,7 @@ function GeneralSettingsContent({
 		return readStoredHubTheme() ?? readSystemHubTheme();
 	});
 	const [accent, setAccent] = useState<HubAccent>(() => {
-		if (typeof window === "undefined") return "violet";
+		if (typeof window === "undefined") return "blue";
 		return readStoredHubAccent();
 	});
 	const [fontSize, setFontSize] = useState(() => {

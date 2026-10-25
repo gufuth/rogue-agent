@@ -95,6 +95,7 @@ export const HUB_ACCENT_STORAGE_KEY = "cline.code.accent.v1";
  * via `[data-cline-accent]` blocks in globals.css.
  */
 export const HUB_ACCENTS = [
+	"blue",
 	"violet",
 	"graphite",
 	"cyan",
@@ -105,7 +106,7 @@ export const HUB_ACCENTS = [
 
 export type HubAccent = (typeof HUB_ACCENTS)[number];
 
-export const DEFAULT_HUB_ACCENT: HubAccent = "violet";
+export const DEFAULT_HUB_ACCENT: HubAccent = "blue";
 
 export function isHubAccent(value: unknown): value is HubAccent {
 	return (

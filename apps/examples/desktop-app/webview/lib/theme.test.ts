@@ -77,7 +77,7 @@ describe("hub theme", () => {
 });
 
 describe("hub accent", () => {
-	it("defaults to violet and validates stored values", () => {
+	it("defaults to blue and validates stored values", () => {
 		expect(readStoredHubAccent()).toBe(DEFAULT_HUB_ACCENT);
 		window.localStorage.setItem(HUB_ACCENT_STORAGE_KEY, "not-a-color");
 		expect(readStoredHubAccent()).toBe(DEFAULT_HUB_ACCENT);
