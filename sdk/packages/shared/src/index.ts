@@ -642,3 +642,23 @@ export { createTool } from "./tools/create";
 export * from "./types";
 export { AUTH_ERROR_PATTERNS, isLikelyAuthError } from "./types/auth";
 export { initVcr } from "./vcr";
+export {
+	assertCloudAllowed,
+	extractHost,
+	installCloudGuard,
+	isOfflineCloudBlocked,
+	isOfflineCloudBlockedHost,
+	isOfflineCloudEnabled,
+	OFFLINE_CLOUD_BLOCKED_HOSTS,
+	OfflineCloudBlockedError,
+	ROGUE_OFFLINE_CLOUD_ENV,
+	runUserInitiatedCatalogRefresh,
+	wrapFetchWithCloudGuard,
+} from "./runtime/cloud-guard";
+
+// Rogue Agent: every process that loads the shared SDK gets the cloud guard.
+// Importing this module is the lowest common point of the hub, CLI, sidecar
+// and worker threads. Idempotent.
+import { installCloudGuard as installRogueCloudGuard } from "./runtime/cloud-guard";
+
+installRogueCloudGuard();

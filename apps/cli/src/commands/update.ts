@@ -7,7 +7,7 @@ import {
 	resolveProductionHubOwnerContext,
 	resolveSharedHubOwnerContext,
 } from "@cline/core";
-import { resolveClineBuildEnv } from "@cline/shared";
+import { isOfflineCloudEnabled, resolveClineBuildEnv } from "@cline/shared";
 import { version } from "../../package.json";
 import { c, writeErr, writeln } from "../utils/output";
 import {
@@ -308,6 +308,8 @@ const CLIENT_COUNT_EXIT_TIMEOUT_MS = 3_000;
  * Skipped for npx, dev, unknown installs. Disable with CLINE_NO_AUTO_UPDATE=1.
  */
 export function autoUpdateOnStartup(): void {
+	// Rogue Agent: no background registry check while cloud traffic is off.
+	if (isOfflineCloudEnabled()) return;
 	if (process.env.IS_DEV === "true") return;
 	if (process.env.CLINE_NO_AUTO_UPDATE === "1") return;
 	if (!isAutoUpdateEnabledGlobally()) return;

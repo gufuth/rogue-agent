@@ -202,6 +202,22 @@ describe("auto update settings", () => {
 		expect(fetchSpy).not.toHaveBeenCalled();
 	});
 
+	it("never checks the registry on startup while the cloud guard is on", () => {
+		const settingsPath = createTempFile("data/global-settings.json");
+		writeFileSync(settingsPath, JSON.stringify({ autoUpdateEnabled: true }));
+		process.env.CLINE_GLOBAL_SETTINGS_PATH = settingsPath;
+		delete process.env.IS_DEV;
+		delete process.env.CLINE_NO_AUTO_UPDATE;
+		delete process.env.ROGUE_OFFLINE_CLOUD;
+		const fetchSpy = vi
+			.spyOn(globalThis, "fetch")
+			.mockRejectedValue(new Error("should not fetch"));
+
+		autoUpdateOnStartup();
+
+		expect(fetchSpy).not.toHaveBeenCalled();
+	});
+
 	it("still lets manual update checks run when startup auto update is disabled", async () => {
 		const settingsPath = createTempFile("data/global-settings.json");
 		writeFileSync(settingsPath, JSON.stringify({ autoUpdateEnabled: false }));

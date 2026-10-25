@@ -66,6 +66,10 @@ function makeTempManager(): {
 // Shared state reset
 // ---------------------------------------------------------------------------
 
+// These suites exercise the upstream live-catalog code with stubbed fetch;
+// the Rogue Agent cloud guard (default on) is covered by offline-cloud.test.ts.
+process.env.ROGUE_OFFLINE_CLOUD = "0";
+
 afterEach(() => {
 	clearLiveModelsCatalogCache();
 	clearPrivateModelsCatalogCache();

@@ -5,6 +5,7 @@ import type {
 	FeatureFlagsSettings,
 	IFeatureFlagsProvider,
 } from "@cline/shared";
+import { isOfflineCloudBlocked } from "@cline/shared";
 import { PostHog, type PostHogOptions } from "posthog-node";
 
 export interface PostHogFeatureFlagsProviderConfig {
@@ -20,9 +21,12 @@ export function buildClinePostHogClient(
 	apiKey: string,
 	options?: PostHogOptions | undefined,
 ): PostHog {
+	const host = options?.host ?? "https://data.cline.bot";
 	return new PostHog(apiKey, {
-		host: "https://data.cline.bot",
+		host,
 		...options,
+		// Rogue Agent: never open a PostHog connection to a guarded host.
+		...(isOfflineCloudBlocked(host) ? { disabled: true } : {}),
 	});
 }
 

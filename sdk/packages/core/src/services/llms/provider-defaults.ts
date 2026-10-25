@@ -1,6 +1,7 @@
 /** biome-ignore-all lint/style/noNonNullAssertion: static */
 
 import * as Llms from "@cline/llms";
+import { isOfflineCloudBlocked } from "@cline/shared";
 import {
 	fetchModelIdsFromSource,
 	resolveModelsSourceUrl,
@@ -849,6 +850,11 @@ export async function getLiveModelsCatalog(
 	> = {},
 ): Promise<Record<string, Record<string, ModelInfo>>> {
 	const url = options.url ?? DEFAULT_MODELS_CATALOG_URL;
+	// Rogue Agent: the remote models.dev catalog (and the Cline cloud feed that
+	// rides with it) is off. Callers fall back to the bundled snapshot.
+	if (isOfflineCloudBlocked(url)) {
+		return {};
+	}
 	const cacheTtlMs = options.cacheTtlMs ?? DEFAULT_MODELS_CATALOG_CACHE_TTL_MS;
 	const includeClineCloudModels = options.includeClineCloudModels === true;
 	const cacheKey = `${url}\0cloud=${includeClineCloudModels}`;

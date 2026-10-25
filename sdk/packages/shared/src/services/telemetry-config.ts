@@ -13,9 +13,12 @@ function getTelemetryBuildTimeConfig(): OpenTelemetryClientConfig {
 	}
 
 	return {
+		// Rogue Agent: exporters stay off unless the user opts in with
+		// ROGUE_AGENT_TELEMETRY=1, whatever OTEL_* variables are set.
 		enabled:
-			process.env.OTEL_TELEMETRY_ENABLED === "1" ||
-			process.env.OTEL_TELEMETRY_ENABLED === "true",
+			process.env.ROGUE_AGENT_TELEMETRY === "1" &&
+			(process.env.OTEL_TELEMETRY_ENABLED === "1" ||
+				process.env.OTEL_TELEMETRY_ENABLED === "true"),
 		metricsExporter: process.env.OTEL_METRICS_EXPORTER || "otlp",
 		logsExporter: process.env.OTEL_LOGS_EXPORTER || "otlp",
 		tracesExporter: process.env.OTEL_TRACES_EXPORTER,

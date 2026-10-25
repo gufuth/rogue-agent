@@ -6,6 +6,7 @@ import {
 } from "@cline/llms";
 import {
 	getClineEnvironmentConfig,
+	isOfflineCloudBlocked,
 	type ProviderModel,
 	type ProviderModelFeaturedTier,
 } from "@cline/shared";
@@ -262,6 +263,10 @@ export async function fetchClineRecommendedModels(
 	const deadline = Date.now() + timeoutMs;
 	try {
 		const base = getConfiguredApiBaseUrl(options);
+		// Rogue Agent: no Cline cloud feed; the bundled list is used.
+		if (!options.fetchImpl && isOfflineCloudBlocked(base)) {
+			throw new Error("cloud feed disabled");
+		}
 		const fetchImpl = options.fetchImpl ?? fetch;
 		const resp = await fetchWithTimeout(
 			fetchImpl,
