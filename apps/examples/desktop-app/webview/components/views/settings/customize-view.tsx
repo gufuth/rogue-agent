@@ -2,13 +2,10 @@
 
 import { Store } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { fetchComposioStatus } from "@/lib/composio";
 import { desktopClient } from "@/lib/desktop-client";
 import { cn } from "@/lib/utils";
 import { PageFrame, PageHeader } from "../page-layout";
-import { ComposioConnectorsView } from "./composio-connectors-view";
 import {
 	CustomizationSectionView,
 	invalidateExtensionInventoryCache,
@@ -25,14 +22,12 @@ import { McpServersContent } from "./mcp-view";
 type CustomizeTab =
 	| "skills"
 	| "mcp"
-	| "integrations"
 	| "plugins"
 	| "rules"
 	| "hooks"
 	| "tools";
 
 const CUSTOMIZE_TABS: { id: CustomizeTab; label: string }[] = [
-	{ id: "integrations", label: "Connectors" },
 	{ id: "tools", label: "Tools" },
 	{ id: "plugins", label: "Plugins" },
 	{ id: "skills", label: "Skills" },
@@ -64,36 +59,19 @@ export function CustomizeView({
 	onOpenMarketplace?: (filter?: "connector") => void;
 	onOpenModelProviders?: () => void;
 }) {
-	// Connectors is always the first tab; when the account cannot use them
-	// the tab itself explains why and offers sign-in.
-	const [tab, setTab] = useState<CustomizeTab>("integrations");
+	// No Connectors tab: they need a Cline account, which Rogue Agent does not
+	// have, and the tab would only offer "Sign in to Cline".
+	const [tab, setTab] = useState<CustomizeTab>("tools");
 	const [counts, setCounts] = useState<TabCounts>({});
 
 	const refreshCounts = useCallback(async () => {
-		const [inventory, composioStatus] = await Promise.all([
-			desktopClient
-				.invoke<HubInventoryResponse>("list_user_instruction_configs")
-				.catch(() => null),
-			fetchComposioStatus().catch(() => null),
-		]);
-		const connectedIntegrations = composioStatus?.configured
-			? composioStatus.integrations.filter(
-					(integration) => integration.status === "connected",
-				).length
-			: undefined;
-		if (!inventory) {
-			if (connectedIntegrations !== undefined) {
-				setCounts((previous) => ({
-					...previous,
-					integrations: connectedIntegrations,
-				}));
-			}
-			return;
-		}
+		const inventory = await desktopClient
+			.invoke<HubInventoryResponse>("list_user_instruction_configs")
+			.catch(() => null);
+		if (!inventory) return;
 		setCounts({
 			skills: asCount(inventory.skills) + asCount(inventory.workflows),
 			mcp: asCount(inventory.mcp?.servers),
-			integrations: connectedIntegrations,
 			plugins: asCount(inventory.plugins),
 			rules: asCount(inventory.rules),
 			hooks: asCount(inventory.hooks),
@@ -160,7 +138,6 @@ export function CustomizeView({
 							variant="ghost"
 						>
 							{customizeTab.label}
-							{customizeTab.id === "integrations" ? <Badge>Beta</Badge> : null}
 							{typeof count === "number" ? (
 								<span
 									className={cn(
@@ -194,12 +171,6 @@ export function CustomizeView({
 					chrome="embedded"
 					marketplaceVariant="installed"
 					onInventoryChanged={handleInventoryChanged}
-				/>
-			) : tab === "integrations" ? (
-				<ComposioConnectorsView
-					appendOnScroll
-					onChanged={handleInventoryChanged}
-					variant="installed"
 				/>
 			) : tab === "plugins" ? (
 				<CustomizationSectionView

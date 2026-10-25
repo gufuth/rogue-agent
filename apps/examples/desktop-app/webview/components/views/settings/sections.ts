@@ -38,9 +38,13 @@ export type SettingsSection =
 	| (typeof ALL_SETTINGS_SECTIONS)[number]
 	| (typeof ALL_CUSTOMIZATION_SECTIONS)[number];
 
-// Temporarily hidden from the sidebar. The views and routes still exist —
-// remove a section from this set to surface it again.
-const HIDDEN_SECTIONS: ReadonlySet<SettingsSection> = new Set(["Channels"]);
+// Hidden from the sidebar. The views and routes still exist — remove a section
+// from this set to surface it again. "Account" is the Cline account page
+// (sign-in, credits, billing); Rogue Agent has no Cline account.
+const HIDDEN_SECTIONS: ReadonlySet<SettingsSection> = new Set([
+	"Channels",
+	"Account",
+]);
 
 export const SETTINGS_SECTIONS = ALL_SETTINGS_SECTIONS.filter(
 	(section) => !HIDDEN_SECTIONS.has(section),

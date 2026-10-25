@@ -90,6 +90,8 @@ import { resolveClineDir, resolveMcpSettingsPath } from "@cline/shared/storage";
 import packageJson from "../package.json";
 import { CLINE_ACCOUNT_NOT_AUTHENTICATED_RESULT } from "../webview/lib/cline-account-state";
 import { MAX_RECORDED_AUDIO_BYTES } from "../webview/lib/voice-input-limits";
+import { withoutClineAccountProviders } from "./rogue-providers";
+import { telemetryView } from "./rogue-telemetry-view";
 import { resolveDesktopTelemetryUser } from "./client-context";
 import { resolveFreshClineAuthToken } from "./cline-auth";
 import {
@@ -2902,7 +2904,9 @@ export async function handleCommand(
 	if (command === "list_provider_catalog") {
 		const manager = new ProviderSettingsManager();
 		await ensureCustomProvidersLoaded(manager);
-		return await listLocalProviders(manager, { isClinePassEnabled: true });
+		return withoutClineAccountProviders(
+			await listLocalProviders(manager, { isClinePassEnabled: true }),
+		);
 	}
 	if (command === "list_transcription_models") {
 		const manager = new ProviderSettingsManager();
@@ -3210,21 +3214,21 @@ export async function handleCommand(
 
 	// ── Global settings ────────────────────────────────────────────────
 	if (command === "get_global_settings") {
-		return readGlobalSettings();
+		return telemetryView(readGlobalSettings());
 	}
 	if (command === "set_telemetry_opt_out") {
 		if (typeof args?.telemetry_opt_out !== "boolean") {
 			throw new Error("telemetry_opt_out must be a boolean");
 		}
 		setTelemetryOptOutGlobally(args.telemetry_opt_out);
-		return readGlobalSettings();
+		return telemetryView(readGlobalSettings());
 	}
 	if (command === "set_auto_update_enabled") {
 		if (typeof args?.auto_update_enabled !== "boolean") {
 			throw new Error("auto_update_enabled must be a boolean");
 		}
 		setAutoUpdateEnabledGlobally(args.auto_update_enabled);
-		return readGlobalSettings();
+		return telemetryView(readGlobalSettings());
 	}
 	if (command === "export_diagnostics") {
 		const sessionIds = Array.isArray(args?.sessionIds)

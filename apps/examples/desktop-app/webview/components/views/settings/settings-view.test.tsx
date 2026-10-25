@@ -112,3 +112,38 @@ describe("SettingsView font size", () => {
 		expect(increaseButton?.disabled).toBe(true);
 	});
 });
+
+describe("SettingsView telemetry and updates", () => {
+	const render = async () => {
+		await act(async () => {
+			root.render(
+				<SettingsView
+					onExportDiagnostics={vi.fn()}
+					onNavigateSection={vi.fn()}
+					section="General"
+				/>,
+			);
+		});
+	};
+	const telemetrySwitch = () =>
+		container.querySelector<HTMLButtonElement>('[aria-label="Telemetry"]');
+
+	it("shows telemetry off and unavailable when the sidecar says nothing can be sent", async () => {
+		invoke.mockResolvedValue({
+			telemetryOptOut: true,
+			telemetryAvailable: false,
+			autoUpdateEnabled: true,
+		});
+		await render();
+		expect(container.textContent).toContain("sends no error or usage reports");
+		const sw = telemetrySwitch();
+		expect(sw).not.toBeNull();
+		expect((sw as HTMLInputElement).checked).toBe(false);
+		expect(sw?.disabled).toBe(true);
+	});
+
+	it("no longer offers the inert CLI auto-update switch", async () => {
+		await render();
+		expect(container.textContent).not.toContain("Keep CLI up to date");
+	});
+});
