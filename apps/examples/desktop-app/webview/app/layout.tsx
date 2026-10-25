@@ -8,7 +8,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
 	title: "Rogue Agent",
-	description: "Build software with Cline.",
+	description: "Build software with Rogue Agent.",
 	icons: {
 		icon: [
 			{

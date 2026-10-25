@@ -636,7 +636,7 @@ export function SettingsView({
 		) : activeNav === "Account" ? (
 			<AccountView />
 		) : activeNav === "About" ? (
-			<AboutContent onOpenConnectors={() => onNavigateSection("Customize")} />
+			<AboutContent />
 		) : activeNav === "General" ? (
 			<GeneralSettingsContent onExportDiagnostics={onExportDiagnostics} />
 		) : (

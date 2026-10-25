@@ -1,16 +1,9 @@
-import {
-	GitBranchPlus,
-	GitPullRequest,
-	type LucideIcon,
-	Network,
-	Users,
-} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
 /**
  * "What's new" catch-up highlights.
  *
- * Cline Desktop ships every couple of days, so individual releases are not
- * announced in-app; the About page always has the full changelog. Every so
+ * Individual releases are not announced in-app. Every so
  * often, once enough notable features have accumulated, we publish a catch-up
  * here and the app shows it once, as a dialog on the next launch.
  *
@@ -42,40 +35,10 @@ export type WhatsNewRelease =
 	| { id: string; title: string; highlights: WhatsNewHighlight[] }
 	| { id: string; title: string; spotlight: "connectors" };
 
-export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [
-	{
-		id: "2026-10-connectors",
-		title: "Connect Cline to your apps",
-		spotlight: "connectors",
-	},
-	{
-		id: "2026-09-remote-and-parallel",
-		title: "Work anywhere, in parallel",
-		highlights: [
-			{
-				title: "SSH remotes",
-				description:
-					"The app stays on your laptop while Cline works on any machine you can SSH into.",
-				icon: Network,
-			},
-			{
-				title: "Worktrees",
-				description:
-					"Each task gets its own branch under ~/.cline/worktrees, so parallel work never collides.",
-				icon: GitBranchPlus,
-			},
-			{
-				title: "Pull request status",
-				description:
-					"Your branch's PR, merge state, and CI checks, right in the composer.",
-				icon: GitPullRequest,
-			},
-			{
-				title: "Parallel sub-agents",
-				description:
-					"Delegate several tasks in one session and they run at the same time.",
-				icon: Users,
-			},
-		],
-	},
-];
+/**
+ * Rogue Agent ships no catch-up dialogs yet. The upstream entries (connector
+ * promos, SSH remotes) described Cline features and cloud services, so the list
+ * is empty on purpose: no dialog shows on launch and Settings > About has no
+ * "What's new" row. Add an entry here to bring the dialog back.
+ */
+export const WHATS_NEW_RELEASES: WhatsNewRelease[] = [];
