@@ -52,6 +52,9 @@ type AgentHeaderProps = {
 	canDeleteSession?: boolean;
 	deletingSession?: boolean;
 	onOpenDiff?: () => void;
+	/** Rogue Agent: opens the per-edit Changes panel (list, diff, undo). */
+	onOpenChanges?: () => void;
+	changesOpen?: boolean;
 	showSessionActions?: boolean;
 	status?: ChatSessionStatus;
 	/** Rogue Agent: live spend vs daily cap, shown in the header. */
@@ -81,6 +84,8 @@ function AgentHeaderImpl({
 	canDeleteSession,
 	deletingSession,
 	onOpenDiff,
+	onOpenChanges,
+	changesOpen = false,
 	showSessionActions = true,
 	status,
 	spendMeter,
@@ -147,6 +152,21 @@ function AgentHeaderImpl({
 							onOpenAgentSession={onOpenAgentSession}
 							onOpenChange={onAgentsOpenChange}
 						/>
+						{onOpenChanges && (
+							<Button
+								aria-label="Changes made by the agent, with undo"
+								aria-pressed={changesOpen}
+								className="flex items-center gap-1 rounded-md px-2 py-1 text-xs"
+								id="changes-toggle"
+								onClick={() => onOpenChanges()}
+								size="sm"
+								title="Review and undo the agent's file changes"
+								type="button"
+								variant={changesOpen ? "default" : "secondary"}
+							>
+								Changes
+							</Button>
+						)}
 						{additions !== 0 && (
 							<Button
 								aria-label={`Open diff: ${additions} additions, ${deletions} deletions`}

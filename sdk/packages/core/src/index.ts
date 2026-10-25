@@ -890,6 +890,8 @@ export {
 export type { SessionManifest } from "./session/models/session-manifest";
 export type { SessionRow } from "./session/models/session-row";
 export * from "./session/search";
+// Rogue Agent: per-edit journal, atomic writes and undo (see RECOVERY_NOTES.md)
+export * from "./services/file-journal";
 export type {
 	CreateRootSessionWithArtifactsInput,
 	RootSessionArtifacts,

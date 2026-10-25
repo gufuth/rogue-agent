@@ -9,6 +9,7 @@ import * as path from "node:path";
 import type { AgentToolContext } from "@cline/shared";
 import type { EditFileInput } from "../schemas";
 import type { EditorExecutor } from "../types";
+import { writeFileRecorded } from "../../../services/file-journal/recorded-write";
 import {
 	detectLineEnding,
 	normalizeLineEndings,
@@ -142,10 +143,15 @@ async function createFile(
 	filePath: string,
 	fileText: string,
 	encoding: BufferEncoding,
+	context?: AgentToolContext,
 ): Promise<string> {
 	await fs.mkdir(path.dirname(filePath), { recursive: true });
-	await fs.writeFile(filePath, normalizeNewFileLineEndings(fileText), {
+	await writeFileRecorded({
+		path: filePath,
+		content: normalizeNewFileLineEndings(fileText),
 		encoding,
+		context,
+		tool: "editor",
 	});
 	return `File created successfully at: ${filePath}`;
 }
@@ -165,6 +171,7 @@ async function replaceInFile(
 	newStr: string | null | undefined,
 	encoding: BufferEncoding,
 	maxDiffLines: number,
+	context?: AgentToolContext,
 ): Promise<string> {
 	const content = await fs.readFile(filePath, encoding);
 	const eol = detectLineEnding(content);
@@ -185,7 +192,13 @@ async function replaceInFile(
 	// Replacer function so "$"-sequences in new_text ($&, $', $`, $$, $n)
 	// are inserted literally instead of being expanded by String.replace.
 	const updated = content.replace(normalizedOldStr, () => normalizedNewStr);
-	await fs.writeFile(filePath, updated, { encoding });
+	await writeFileRecorded({
+		path: filePath,
+		content: updated,
+		encoding,
+		context,
+		tool: "editor",
+	});
 
 	const diff = createLineDiff(content, updated, maxDiffLines);
 	return `Edited ${filePath}\n${diff}`;
@@ -196,6 +209,7 @@ async function insertInFile(
 	insertLineOneBased: number,
 	newStr: string,
 	encoding: BufferEncoding,
+	context?: AgentToolContext,
 ): Promise<string> {
 	const content = await fs.readFile(filePath, encoding);
 	const eol = detectLineEnding(content);
@@ -210,7 +224,13 @@ async function insertInFile(
 
 	const insertLine = insertLineOneBased - 1;
 	lines.splice(insertLine, 0, ...newStr.split(/\r\n|\n/));
-	await fs.writeFile(filePath, lines.join(eol), { encoding });
+	await writeFileRecorded({
+		path: filePath,
+		content: lines.join(eol),
+		encoding,
+		context,
+		tool: "editor",
+	});
 
 	return `Inserted content at line ${insertLineOneBased} in ${filePath}.`;
 }
@@ -230,7 +250,7 @@ export function createEditorExecutor(
 	return async (
 		input: EditFileInput,
 		cwd: string,
-		_context: AgentToolContext,
+		context: AgentToolContext,
 	): Promise<string> => {
 		const filePath = resolveFilePath(cwd, input.path, restrictToCwd);
 
@@ -240,11 +260,12 @@ export function createEditorExecutor(
 				input.insert_line, // One-based index
 				input.new_text,
 				encoding,
+				context,
 			);
 		}
 
 		if (!(await fileExists(filePath))) {
-			return createFile(filePath, input.new_text, encoding);
+			return createFile(filePath, input.new_text, encoding, context);
 		}
 		if (input.old_text == null) {
 			// Models that fill optional params with null hit this repeatedly and
@@ -263,6 +284,7 @@ export function createEditorExecutor(
 			input.new_text,
 			encoding,
 			maxDiffLines,
+			context,
 		);
 	};
 }

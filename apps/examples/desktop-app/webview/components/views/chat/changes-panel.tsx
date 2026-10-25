@@ -1,0 +1,395 @@
+"use client";
+
+import { AgentChangesPanel } from "@cline/ui";
+import { ToolFileDiff } from "@cline/ui/components/agent-chat/tool-diff";
+import { AlertTriangle, ChevronDown, ChevronRight, Undo2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+	canUndo,
+	changeWarning,
+	createFileChangesClient,
+	describeRevert,
+	describeRevertAll,
+	displayPath,
+	type FileChangeContent,
+	type FileChangeView,
+	isActiveChange,
+	needsForceToUndo,
+	opLabel,
+	statusLabel,
+} from "@/lib/file-changes";
+
+type ChangesPanelProps = {
+	sessionId: string;
+	cwd?: string;
+	onClose: () => void;
+	/** Injectable for tests; defaults to the sidecar. */
+	client?: ReturnType<typeof createFileChangesClient>;
+};
+
+type Notice = { tone: "ok" | "warn"; text: string } | null;
+
+/**
+ * Every file change the agent made in this session, newest first, with a diff,
+ * "Undo this change" and "Undo all changes in this task". Works in any folder:
+ * the earlier content comes from the app's own journal, not from Git.
+ */
+export function ChangesPanel({
+	sessionId,
+	cwd,
+	onClose,
+	client: injected,
+}: ChangesPanelProps) {
+	const client = useMemo(
+		() => injected ?? createFileChangesClient(),
+		[injected],
+	);
+	const [changes, setChanges] = useState<FileChangeView[]>([]);
+	const [enabled, setEnabled] = useState(true);
+	const [loading, setLoading] = useState(true);
+	const [busy, setBusy] = useState(false);
+	const [notice, setNotice] = useState<Notice>(null);
+	const [confirmAll, setConfirmAll] = useState(false);
+
+	const refresh = useCallback(async () => {
+		try {
+			const res = await client.list(sessionId);
+			setEnabled(res?.enabled !== false);
+			setChanges(Array.isArray(res?.changes) ? res.changes : []);
+		} catch (error) {
+			setNotice({
+				tone: "warn",
+				text: `Could not load changes: ${error instanceof Error ? error.message : String(error)}`,
+			});
+		} finally {
+			setLoading(false);
+		}
+	}, [client, sessionId]);
+
+	useEffect(() => {
+		setLoading(true);
+		void refresh();
+		const timer = window.setInterval(() => void refresh(), 4000);
+		return () => window.clearInterval(timer);
+	}, [refresh]);
+
+	const ordered = useMemo(
+		() => [...changes].sort((a, b) => b.seq - a.seq),
+		[changes],
+	);
+	const activeCount = changes.filter(isActiveChange).length;
+	const uncertainCount = changes.filter((c) => c.status === "uncertain").length;
+	const fileCount = new Set(changes.map((c) => c.path)).size;
+
+	const undoAll = async (force: boolean) => {
+		setBusy(true);
+		try {
+			const res = await client.revertAll(sessionId, force);
+			const text = describeRevertAll(res);
+			if (res.result === "conflict" && !force) {
+				setConfirmAll(true);
+				setNotice({
+					tone: "warn",
+					text: `${text.message} Undo anyway to replace those newer edits; they will be saved in the app's recovery folder first.`,
+				});
+			} else {
+				setConfirmAll(false);
+				setNotice({ tone: text.ok ? "ok" : "warn", text: text.message });
+			}
+		} catch (error) {
+			setNotice({
+				tone: "warn",
+				text: `Undo all failed: ${error instanceof Error ? error.message : String(error)}`,
+			});
+		} finally {
+			setBusy(false);
+			await refresh();
+		}
+	};
+
+	return (
+		<AgentChangesPanel
+			title="Changes in this task"
+			fileCount={fileCount}
+			onClose={onClose}
+			renderScroll={(content) => (
+				<ScrollArea className="min-h-0 flex-1">{content}</ScrollArea>
+			)}
+			notice={
+				<div className="flex flex-col gap-2" data-testid="changes-notice">
+					<div className="flex flex-wrap items-center gap-2">
+						<span>
+							{activeCount} active change{activeCount === 1 ? "" : "s"}
+							{uncertainCount > 0
+								? `, ${uncertainCount} interrupted (check below)`
+								: ""}
+						</span>
+						<Button
+							disabled={busy || activeCount === 0}
+							onClick={() => void undoAll(false)}
+							size="sm"
+							type="button"
+							variant="secondary"
+						>
+							<Undo2 className="h-3.5 w-3.5" />
+							Undo all changes in this task
+						</Button>
+						{confirmAll && (
+							<Button
+								disabled={busy}
+								onClick={() => void undoAll(true)}
+								size="sm"
+								type="button"
+								variant="destructive"
+							>
+								Undo anyway
+							</Button>
+						)}
+					</div>
+					{notice && (
+						<p
+							className={
+								notice.tone === "warn"
+									? "text-amber-600 dark:text-amber-400"
+									: "text-muted-foreground"
+							}
+							role="status"
+						>
+							{notice.text}
+						</p>
+					)}
+					<p className="text-muted-foreground">
+						Covers files changed by the agent's edit tools. Changes made by
+						shell commands, installs or other programs are not tracked.
+					</p>
+				</div>
+			}
+			emptyMessage={
+				loading
+					? "Loading changes..."
+					: !enabled
+						? "Change tracking is off in this build."
+						: changes.length === 0
+							? "The agent has not changed any files in this session yet."
+							: undefined
+			}
+		>
+			<ul className="flex flex-col">
+				{ordered.map((change) => (
+					<ChangeRow
+						busy={busy}
+						change={change}
+						client={client}
+						cwd={cwd}
+						key={change.id}
+						onChanged={async (text) => {
+							setNotice(text);
+							await refresh();
+						}}
+						sessionId={sessionId}
+						setBusy={setBusy}
+					/>
+				))}
+			</ul>
+		</AgentChangesPanel>
+	);
+}
+
+function ChangeRow({
+	change,
+	cwd,
+	sessionId,
+	client,
+	busy,
+	setBusy,
+	onChanged,
+}: {
+	change: FileChangeView;
+	cwd?: string;
+	sessionId: string;
+	client: ReturnType<typeof createFileChangesClient>;
+	busy: boolean;
+	setBusy: (busy: boolean) => void;
+	onChanged: (notice: Notice) => Promise<void>;
+}) {
+	const [open, setOpen] = useState(false);
+	const [content, setContent] = useState<FileChangeContent | null>(null);
+	const [confirmForce, setConfirmForce] = useState(false);
+	const warning = changeWarning(change);
+	const label = displayPath(change.path, cwd);
+
+	useEffect(() => {
+		if (!open || content) return;
+		let cancelled = false;
+		client
+			.content(sessionId, change.id)
+			.then((res) => {
+				if (!cancelled) setContent(res);
+			})
+			.catch(() => {
+				if (!cancelled) setContent({ result: "not_found" });
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [open, content, client, sessionId, change.id]);
+
+	const undo = async (force: boolean) => {
+		if (!force && needsForceToUndo(change)) {
+			setConfirmForce(true);
+			return;
+		}
+		setBusy(true);
+		try {
+			const res = await client.revert(sessionId, change.id, force);
+			if (res.result === "conflict" && !force) {
+				setConfirmForce(true);
+				return;
+			}
+			setConfirmForce(false);
+			const text = describeRevert(res);
+			await onChanged({ tone: text.ok ? "ok" : "warn", text: `${label}: ${text.message}` });
+		} catch (error) {
+			await onChanged({
+				tone: "warn",
+				text: `${label}: undo failed: ${error instanceof Error ? error.message : String(error)}`,
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	return (
+		<li
+			className="border-b border-border px-4 py-2 text-xs"
+			data-change-id={change.id}
+			data-status={change.status}
+		>
+			<div className="flex items-center gap-2">
+				<button
+					aria-expanded={open}
+					aria-label={`${open ? "Hide" : "Show"} diff for ${label}`}
+					className="flex min-w-0 flex-1 items-center gap-1 text-left"
+					onClick={() => setOpen((v) => !v)}
+					type="button"
+				>
+					{open ? (
+						<ChevronDown className="h-3.5 w-3.5 shrink-0" />
+					) : (
+						<ChevronRight className="h-3.5 w-3.5 shrink-0" />
+					)}
+					<span className="shrink-0 font-medium">{opLabel(change.op)}</span>
+					<span className="truncate font-mono" title={change.path}>
+						{label}
+					</span>
+				</button>
+				<span
+					className={
+						change.status === "uncertain"
+							? "shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-700 dark:text-amber-300"
+							: "shrink-0 rounded bg-secondary px-1.5 py-0.5 text-muted-foreground"
+					}
+				>
+					{statusLabel(change)}
+				</span>
+				{isActiveChange(change) && (
+					<Button
+						disabled={busy || !canUndo(change)}
+						onClick={() => void undo(false)}
+						size="sm"
+						title={warning ?? "Restore the file as it was before this change"}
+						type="button"
+						variant="ghost"
+					>
+						<Undo2 className="h-3.5 w-3.5" />
+						Undo this change
+					</Button>
+				)}
+			</div>
+			{warning && (
+				<p className="mt-1 flex items-start gap-1 text-amber-600 dark:text-amber-400">
+					<AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+					{warning}
+				</p>
+			)}
+			{confirmForce && (
+				<div className="mt-1 flex flex-wrap items-center gap-2">
+					<span>
+						Replace the newer edits in this file? They will be saved in the
+						app's recovery folder first.
+					</span>
+					<Button
+						disabled={busy}
+						onClick={() => void undo(true)}
+						size="sm"
+						type="button"
+						variant="destructive"
+					>
+						Undo anyway
+					</Button>
+					<Button
+						onClick={() => setConfirmForce(false)}
+						size="sm"
+						type="button"
+						variant="ghost"
+					>
+						Keep my edits
+					</Button>
+				</div>
+			)}
+			{change.status === "failed" && change.error && (
+				<p className="mt-1 text-muted-foreground">Error: {change.error}</p>
+			)}
+			{open && <ChangeDiff change={change} content={content} label={label} />}
+		</li>
+	);
+}
+
+function ChangeDiff({
+	change,
+	content,
+	label,
+}: {
+	change: FileChangeView;
+	content: FileChangeContent | null;
+	label: string;
+}) {
+	if (!content) {
+		return <p className="mt-2 text-muted-foreground">Loading diff...</p>;
+	}
+	if (content.result !== "ok") {
+		return <p className="mt-2 text-muted-foreground">No diff available.</p>;
+	}
+	if (content.binary) {
+		return (
+			<p className="mt-2 text-muted-foreground">
+				Binary file: {change.beforeSize} bytes before, {change.afterSize} after.
+			</p>
+		);
+	}
+	if (content.before === null && change.op !== "create") {
+		return (
+			<p className="mt-2 text-muted-foreground">
+				The earlier version was not saved, so no diff is shown.
+			</p>
+		);
+	}
+	return (
+		<div className="mt-2">
+			{content.truncated && (
+				<p className="mb-1 text-muted-foreground">
+					Large file: the diff shows the first 512 KB only.
+				</p>
+			)}
+			<ToolFileDiff
+				background="var(--background)"
+				className="cline-chat-selectable"
+				newText={content.after ?? ""}
+				oldText={change.op === "create" ? undefined : (content.before ?? "")}
+				path={label}
+			/>
+		</div>
+	);
+}

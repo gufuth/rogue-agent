@@ -6,11 +6,13 @@
  * wrapper form used by older prompts.
  */
 
+import { randomBytes } from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { AgentToolContext } from "@cline/shared";
 import type { ApplyPatchInput } from "../schemas";
 import type { ApplyPatchExecutor } from "../types";
+import { writeFileRecorded } from "../../../services/file-journal/recorded-write";
 import {
 	BASH_WRAPPERS,
 	DiffError,
@@ -318,14 +320,28 @@ async function applyChanges(
 	cwd: string,
 	encoding: BufferEncoding,
 	restrictToCwd: boolean,
+	context?: AgentToolContext,
 ): Promise<string[]> {
 	const touched: string[] = [];
+	const record = (
+		target: string,
+		content: string | null,
+		extra: { mkdirp?: boolean; groupId?: string } = {},
+	) =>
+		writeFileRecorded({
+			path: target,
+			content,
+			encoding,
+			context,
+			tool: "apply_patch",
+			...extra,
+		});
 
 	for (const [filePath, change] of Object.entries(changes)) {
 		const sourceAbsPath = resolveFilePath(cwd, filePath, restrictToCwd);
 		switch (change.type) {
 			case PatchActionType.DELETE:
-				await fs.rm(sourceAbsPath, { force: true });
+				await record(sourceAbsPath, null);
 				touched.push(`${filePath}: [deleted]`);
 				break;
 			case PatchActionType.ADD:
@@ -333,7 +349,7 @@ async function applyChanges(
 					throw new DiffError(`Cannot create ${filePath} with no content`);
 				}
 				await fs.mkdir(path.dirname(sourceAbsPath), { recursive: true });
-				await fs.writeFile(sourceAbsPath, change.newContent, { encoding });
+				await record(sourceAbsPath, change.newContent);
 				touched.push(filePath);
 				break;
 			case PatchActionType.UPDATE: {
@@ -350,11 +366,13 @@ async function applyChanges(
 						restrictToCwd,
 					);
 					await fs.mkdir(path.dirname(moveAbsPath), { recursive: true });
-					await fs.writeFile(moveAbsPath, change.newContent, { encoding });
-					await fs.rm(sourceAbsPath, { force: true });
+					// A move is two journal entries (write + delete) sharing a group.
+					const groupId = `move-${randomBytes(4).toString("hex")}`;
+					await record(moveAbsPath, change.newContent, { groupId });
+					await record(sourceAbsPath, null, { groupId });
 					touched.push(`${filePath} -> ${change.movePath}`);
 				} else {
-					await fs.writeFile(sourceAbsPath, change.newContent, { encoding });
+					await record(sourceAbsPath, change.newContent);
 					touched.push(filePath);
 				}
 				break;
@@ -404,13 +422,19 @@ export function createApplyPatchExecutor(
 	return async (
 		input: ApplyPatchInput,
 		cwd: string,
-		_context: AgentToolContext,
+		context: AgentToolContext,
 	): Promise<string> => {
 		const { changes, fuzz } = await computePatchChanges(input.input, cwd, {
 			encoding,
 			restrictToCwd,
 		});
-		const touched = await applyChanges(changes, cwd, encoding, restrictToCwd);
+		const touched = await applyChanges(
+			changes,
+			cwd,
+			encoding,
+			restrictToCwd,
+			context,
+		);
 
 		const responseLines = [
 			"Successfully applied patch to the following files:",

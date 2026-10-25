@@ -168,6 +168,7 @@ import {
 import { getPullRequestStatus } from "./pull-request";
 import { capturePullRequestEvent } from "./pull-request-telemetry";
 import { resolveDesktopRemoteHelper } from "./remote-helper";
+import { FILE_CHANGE_COMMANDS, handleFileChangeCommand } from "./file-changes";
 import { appendRoutingEvent, readRoutingEvents } from "./routing-store";
 import { listSessionAgents } from "./session-data/agents";
 import { readSessionHooks } from "./session-data/artifacts";
@@ -1895,6 +1896,11 @@ export async function handleCommand(
 	if (command === "routing_event_append") {
 		appendRoutingEvent(args?.sessionId, args?.event);
 		return { ok: true };
+	}
+
+	// ── Per-edit changes: list, diff, undo (Rogue Agent recovery) ────
+	if (FILE_CHANGE_COMMANDS.has(command)) {
+		return await handleFileChangeCommand(command, args);
 	}
 
 	// ── SSH remote environments ──────────────────────────────────────

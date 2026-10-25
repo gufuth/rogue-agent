@@ -200,6 +200,14 @@ const OnboardingView = dynamic(
 	},
 );
 
+const ChangesPanel = dynamic(
+	() =>
+		import("@/components/views/chat/changes-panel").then(
+			(module) => module.ChangesPanel,
+		),
+	{ loading: viewLoading, ssr: false },
+);
+
 const DiffView = dynamic(
 	() =>
 		import("@/components/views/chat/diff-view").then(
@@ -1244,6 +1252,8 @@ function ChatThreadPane({
 		writeWorkInToWindow(next);
 	}, []);
 	const [showDiffView, setShowDiffView] = useState(false);
+	// Rogue Agent: per-edit Changes panel with undo (journal-backed).
+	const [showChangesView, setShowChangesView] = useState(false);
 	const [deletingSession, setDeletingSession] = useState(false);
 	const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 	const [renamingSession, setRenamingSession] = useState(false);
@@ -2144,6 +2154,7 @@ function ChatThreadPane({
 			setPromptInput("");
 			setPendingAttachments([]);
 			setShowDiffView(false);
+			setShowChangesView(false);
 			void reset();
 		} catch (error) {
 			const description =
@@ -2222,6 +2233,7 @@ function ChatThreadPane({
 			if (target === "cloud") {
 				setPendingAttachments([]);
 				setShowDiffView(false);
+				setShowChangesView(false);
 			}
 		},
 		[
@@ -2387,6 +2399,7 @@ function ChatThreadPane({
 	);
 	const handleOpenDiff = useCallback(() => {
 		if (summary.additions + summary.deletions > 0) {
+			setShowChangesView(false);
 			setShowDiffView(true);
 		}
 	}, [summary.additions, summary.deletions]);
@@ -2507,6 +2520,7 @@ function ChatThreadPane({
 	useEffect(() => {
 		if (!hasDiffChanges) {
 			setShowDiffView(false);
+			setShowChangesView(false);
 		}
 	}, [hasDiffChanges]);
 
@@ -2664,6 +2678,15 @@ function ChatThreadPane({
 								onDeleteSession={requestDeleteSession}
 								onNewThread={onNewThread}
 								onOpenDiff={handleOpenDiff}
+								onOpenChanges={
+									isCloudSession || !displayedSessionId
+										? undefined
+										: () => {
+												setShowDiffView(false);
+												setShowChangesView((open) => !open);
+											}
+								}
+								changesOpen={showChangesView}
 								onRenameTitle={handleRenameTitle}
 								renamingTitle={renamingSession}
 								spendMeter={spendMeter}
@@ -2681,6 +2704,13 @@ function ChatThreadPane({
 						displayedMessages.length === 0 ? (
 							// Keep opening an existing cloud session visually continuous.
 							<CloudProvisioningPane phase="Opening session..." />
+						) : showChangesView && !isCloudSession && displayedSessionId ? (
+							<ChangesPanel
+								cwd={config.cwd || config.workspaceRoot}
+								key={displayedSessionId}
+								onClose={() => setShowChangesView(false)}
+								sessionId={displayedSessionId}
+							/>
 						) : showDiffView && !isCloudSession ? (
 							<DiffView
 								cwd={config.cwd || config.workspaceRoot}
