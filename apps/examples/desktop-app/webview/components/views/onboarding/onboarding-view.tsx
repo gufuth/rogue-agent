@@ -27,10 +27,10 @@ import { GitHubConnectStep } from "@/components/views/onboarding/onboarding-gith
 import { useAccount } from "@/contexts/account-context";
 import { OAUTH_MANAGED_PROVIDERS } from "@/hooks/chat-session/constants";
 import { useClineSignIn } from "@/hooks/use-cline-sign-in";
-import { isFeatureEnabled, useFeatureFlags } from "@/hooks/use-feature-flags";
 import { useOAuthUserCode } from "@/hooks/use-oauth-user-code";
 import { isClineAccountNotAuthenticatedResult } from "@/lib/cline-account-state";
 import { desktopClient, openExternalUrl } from "@/lib/desktop-client";
+import { markOnboardingCompleted } from "@/lib/onboarding";
 import {
 	readModelSelectionStorageFromWindow,
 	writeModelSelectionStorageToWindow,
@@ -1111,11 +1111,6 @@ export function OnboardingView({
 	const [connection, setConnection] = useState<OnboardingConnection | null>(
 		null,
 	);
-	const { flags } = useFeatureFlags();
-	const githubStepEnabled = isFeatureEnabled(
-		flags,
-		GITHUB_ONBOARDING_FEATURE_FLAG,
-	);
 
 	return (
 		<div className="relative h-full w-full overflow-y-auto bg-background">
@@ -1141,13 +1136,11 @@ export function OnboardingView({
 						onBack={() => setStep("welcome")}
 						onConnected={(nextConnection) => {
 							setConnection(nextConnection);
-							// The GitHub integration lives on the Cline account, so the
-							// step only applies when one is connected
-							setStep(
-								nextConnection.kind === "cline" && githubStepEnabled
-									? "github"
-									: "import",
-							);
+							// Rogue Agent: a saved key is the finish line. Persist it now so a
+							// restart never asks for the key again, and skip the Cline GitHub
+							// step and the Claude Code history import.
+							markOnboardingCompleted();
+							setStep("done");
 						}}
 						onSkip={onComplete}
 					/>
