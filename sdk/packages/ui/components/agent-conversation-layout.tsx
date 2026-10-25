@@ -105,7 +105,7 @@ export function AgentConversationLayout({
 									"mx-auto flex w-full max-w-240 flex-col px-6 max-[720px]:px-4",
 									welcomeSetup
 										? "min-h-full justify-end py-8"
-										: "pb-32 pt-[clamp(8rem,26vh,17rem)] max-[720px]:pb-20 max-[720px]:pt-16",
+										: "pb-16 pt-[clamp(1rem,calc(22vh-2rem),17rem)] max-[720px]:pb-12 max-[720px]:pt-10",
 								)
 							: "contents"
 					}

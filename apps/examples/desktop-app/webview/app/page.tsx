@@ -22,6 +22,7 @@ import {
 	ContinueWithAnotherModel,
 	RoutingBanner,
 	RoutingDiagnostics,
+	RoutingFooterRow,
 	SpendMeter,
 } from "@/components/routing-panel";
 import { SessionCommandBar } from "@/components/session-command-bar";
@@ -63,6 +64,7 @@ import { getInitialChatConfig } from "@/hooks/chat-session/constants";
 import type { ProcessContext } from "@/hooks/chat-session/types";
 import { checkForUpdateAndNotify, useAppUpdate } from "@/hooks/use-app-update";
 import { useChatSession } from "@/hooks/use-chat-session";
+import { useJournalDiffSummary } from "@/hooks/use-journal-diff-summary";
 import { usePendingAttachments } from "@/hooks/use-pending-attachments";
 import { usePromptDraft } from "@/hooks/use-prompt-draft";
 import { useRoutingEngine } from "@/hooks/use-routing-engine";
@@ -2390,12 +2392,18 @@ function ChatThreadPane({
 			: (visibleHistorySession?.prompt ?? firstUserMessage),
 	});
 	const hasDiffChanges = summary.additions + summary.deletions > 0;
+	// The chip follows the edit journal, so it drops after an undo. Sessions
+	// the journal knows nothing about keep the tool-call based figure.
+	const journalDiff = useJournalDiffSummary(
+		hideDeletedSessionUi ? null : sessionId,
+		!isCloudSession,
+	);
 	const headerDiff = useMemo(
 		() => ({
-			additions: summary.additions,
-			deletions: summary.deletions,
+			additions: journalDiff.summary?.additions ?? summary.additions,
+			deletions: journalDiff.summary?.deletions ?? summary.deletions,
 		}),
-		[summary.additions, summary.deletions],
+		[journalDiff.summary, summary.additions, summary.deletions],
 	);
 	const handleOpenDiff = useCallback(() => {
 		if (summary.additions + summary.deletions > 0) {
@@ -2588,15 +2596,22 @@ function ChatThreadPane({
 				onRetry={() => void routing.retryNow()}
 				onTakeOver={(profileId) => void routing.takeOver(profileId)}
 			/>
-			<ContinueWithAnotherModel
-				onContinue={() => void routing.continueWithAnotherModel()}
-				visible={routing.canContinueElsewhere && !routing.banner}
-			/>
-			<RoutingDiagnostics
-				currentModel={config.model}
-				currentProvider={config.provider}
-				events={routing.events}
-			/>
+			<RoutingFooterRow
+				hasContent={
+					routing.events.length > 0 ||
+					(routing.canContinueElsewhere && !routing.banner)
+				}
+			>
+				<RoutingDiagnostics
+					currentModel={config.model}
+					currentProvider={config.provider}
+					events={routing.events}
+				/>
+				<ContinueWithAnotherModel
+					onContinue={() => void routing.continueWithAnotherModel()}
+					visible={routing.canContinueElsewhere && !routing.banner}
+				/>
+			</RoutingFooterRow>
 			<ChatInputBar
 				readOnly={isCloudSessionExpired}
 				attachments={attachmentList}
@@ -2708,6 +2723,7 @@ function ChatThreadPane({
 							<ChangesPanel
 								cwd={config.cwd || config.workspaceRoot}
 								key={displayedSessionId}
+								onChanged={() => void journalDiff.refresh()}
 								onClose={() => setShowChangesView(false)}
 								sessionId={displayedSessionId}
 							/>

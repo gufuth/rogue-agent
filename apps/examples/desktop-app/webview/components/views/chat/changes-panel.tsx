@@ -3,7 +3,7 @@
 import { AgentChangesPanel } from "@cline/ui";
 import { ToolFileDiff } from "@cline/ui/components/agent-chat/tool-diff";
 import { AlertTriangle, ChevronDown, ChevronRight, Undo2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -25,6 +25,8 @@ type ChangesPanelProps = {
 	sessionId: string;
 	cwd?: string;
 	onClose: () => void;
+	/** Called after every reload that follows an undo, so the header chip can follow. */
+	onChanged?: () => void;
 	/** Injectable for tests; defaults to the sidecar. */
 	client?: ReturnType<typeof createFileChangesClient>;
 };
@@ -40,6 +42,7 @@ export function ChangesPanel({
 	sessionId,
 	cwd,
 	onClose,
+	onChanged,
 	client: injected,
 }: ChangesPanelProps) {
 	const client = useMemo(
@@ -106,6 +109,7 @@ export function ChangesPanel({
 		} finally {
 			setBusy(false);
 			await refresh();
+			onChanged?.();
 		}
 	};
 
@@ -187,6 +191,7 @@ export function ChangesPanel({
 						onChanged={async (text) => {
 							setNotice(text);
 							await refresh();
+							onChanged?.();
 						}}
 						sessionId={sessionId}
 						setBusy={setBusy}
@@ -217,7 +222,16 @@ function ChangeRow({
 	const [open, setOpen] = useState(false);
 	const [content, setContent] = useState<FileChangeContent | null>(null);
 	const [confirmForce, setConfirmForce] = useState(false);
+	const confirmRef = useRef<HTMLDivElement>(null);
 	const warning = changeWarning(change);
+
+	// On a short window the confirm buttons appear below the visible part of
+	// the list. Bring them into view so they are never out of sight.
+	useEffect(() => {
+		if (confirmForce) {
+			confirmRef.current?.scrollIntoView?.({ block: "nearest" });
+		}
+	}, [confirmForce]);
 	const label = displayPath(change.path, cwd);
 
 	useEffect(() => {
@@ -315,7 +329,11 @@ function ChangeRow({
 				</p>
 			)}
 			{confirmForce && (
-				<div className="mt-1 flex flex-wrap items-center gap-2">
+				<div
+					className="mt-1 flex flex-wrap items-center gap-2"
+					data-testid="confirm-undo-row"
+					ref={confirmRef}
+				>
 					<span>
 						Replace the newer edits in this file? They will be saved in the
 						app's recovery folder first.
@@ -356,6 +374,15 @@ function ChangeDiff({
 	content: FileChangeContent | null;
 	label: string;
 }) {
+	// An undone change no longer matches the file: do not keep showing its
+	// lines as if they were still there.
+	if (change.status === "reverted") {
+		return (
+			<p className="mt-2 text-muted-foreground" data-testid="undone-note">
+				This change was undone. The file no longer has these edits.
+			</p>
+		);
+	}
 	if (!content) {
 		return <p className="mt-2 text-muted-foreground">Loading diff...</p>;
 	}

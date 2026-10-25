@@ -1,0 +1,54 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	type ChangeDeltaCache,
+	type JournalDiffSummary,
+	loadJournalDiffSummary,
+} from "@/lib/journal-diff-summary";
+import { createFileChangesClient } from "@/lib/file-changes";
+
+const POLL_MS = 4000;
+
+/**
+ * "+N -M" for the header chip, from the edit journal (see
+ * lib/journal-diff-summary). `null` means the journal has nothing for this
+ * session, and the caller keeps showing its tool-call based figure.
+ * `refresh()` re-reads at once (called after an undo).
+ */
+export function useJournalDiffSummary(
+	sessionId: string | null | undefined,
+	enabled: boolean,
+	injected?: ReturnType<typeof createFileChangesClient>,
+) {
+	const client = useMemo(
+		() => injected ?? createFileChangesClient(),
+		[injected],
+	);
+	const [summary, setSummary] = useState<JournalDiffSummary | null>(null);
+	const cache = useRef<ChangeDeltaCache>(new Map());
+	const current = useRef<string | null | undefined>(sessionId);
+	current.current = sessionId;
+
+	const refresh = useCallback(async () => {
+		const id = sessionId;
+		if (!id || !enabled) return;
+		try {
+			const next = await loadJournalDiffSummary(client, id, cache.current);
+			if (current.current === id) setSummary(next);
+		} catch {
+			// Keep the last figure; the next poll tries again.
+		}
+	}, [client, enabled, sessionId]);
+
+	useEffect(() => {
+		cache.current = new Map();
+		setSummary(null);
+		if (!sessionId || !enabled) return;
+		void refresh();
+		const timer = window.setInterval(() => void refresh(), POLL_MS);
+		return () => window.clearInterval(timer);
+	}, [sessionId, enabled, refresh]);
+
+	return { summary, refresh };
+}

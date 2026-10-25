@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import type { RoutingBanner as RoutingBannerState } from "@/hooks/use-routing-engine";
 import type { ModelProfileId } from "@/lib/model-profiles";
@@ -115,18 +116,42 @@ export function ContinueWithAnotherModel({
 	onContinue: () => void;
 }) {
 	if (!visible) return null;
+	// Outlined so it reads as a button, and small so it can share a line with
+	// the routing details instead of taking a row of its own (RoutingFooterRow).
 	return (
-		<div className="mx-auto mb-1 flex w-full max-w-3xl justify-end px-3">
-			<Button
-				data-testid="continue-another-model"
-				onClick={onContinue}
-				size="sm"
-				title="Hands this task, with its history, to the next model. Use it if the answer was a refusal or went nowhere."
-				type="button"
-				variant="ghost"
-			>
-				Continue with another model
-			</Button>
+		<Button
+			className="ml-auto h-7 shrink-0 px-2.5 text-xs"
+			data-testid="continue-another-model"
+			onClick={onContinue}
+			size="sm"
+			title="Hands this task, with its history, to the next model. Use it if the answer was a refusal or went nowhere."
+			type="button"
+			variant="outline"
+		>
+			Continue with another model
+		</Button>
+	);
+}
+
+/**
+ * One line above the composer that holds the routing details disclosure and
+ * the "Continue with another model" button, so the pair costs one row of
+ * height, not two. Renders nothing when both children are empty.
+ */
+export function RoutingFooterRow({
+	children,
+	hasContent,
+}: {
+	children: ReactNode;
+	hasContent: boolean;
+}) {
+	if (!hasContent) return null;
+	return (
+		<div
+			className="mx-auto mb-1 flex w-full max-w-3xl flex-wrap items-start justify-between gap-x-3 gap-y-1 px-3"
+			data-testid="routing-footer-row"
+		>
+			{children}
 		</div>
 	);
 }
@@ -148,7 +173,7 @@ export function RoutingDiagnostics({
 	if (events.length === 0) return null;
 	return (
 		<details
-			className="mx-auto mb-2 w-full max-w-3xl px-1 text-xs text-muted-foreground"
+			className="min-w-0 flex-1 basis-60 py-1 text-xs text-muted-foreground"
 			data-testid="routing-diagnostics"
 		>
 			<summary className="cursor-pointer select-none">

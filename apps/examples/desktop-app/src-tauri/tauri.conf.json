@@ -22,6 +22,8 @@
 				"title": "Rogue Agent",
 				"width": 1500,
 				"height": 980,
+				"minWidth": 720,
+				"minHeight": 480,
 				"resizable": true,
 				"titleBarStyle": "Overlay",
 				"hiddenTitle": true,

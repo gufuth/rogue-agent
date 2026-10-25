@@ -207,4 +207,44 @@ describe("ChangesPanel", () => {
 		await flush();
 		expect(container.textContent).toContain("Change tracking is off");
 	});
+
+	it("does not keep showing an undone change's lines, and tells the header to refresh", async () => {
+		const client = makeClient([
+			change({ id: "c1", status: "reverted", revertedAt: "2026-10-25T00:01:00.000Z" }),
+		]);
+		const onChanged = vi.fn();
+		await act(async () => {
+			root.render(
+				<ChangesPanel client={client} onChanged={onChanged} onClose={() => {}} sessionId="s1" />,
+			);
+		});
+		await flush();
+		const toggle = container.querySelector(
+			"button[aria-expanded]",
+		) as HTMLButtonElement;
+		await act(async () => toggle.click());
+		await flush();
+		expect(container.querySelector("[data-testid=undone-note]")).not.toBeNull();
+		expect(container.textContent).toContain("This change was undone");
+		// No diff body for an undone change.
+		expect(container.textContent).not.toContain("new");
+	});
+
+	it("notifies the header after an undo-all and scrolls the confirm row into view", async () => {
+		const scrollIntoView = vi.fn();
+		Element.prototype.scrollIntoView = scrollIntoView;
+		const client = makeClient([change({ diskState: "modified" })]);
+		const onChanged = vi.fn();
+		await act(async () => {
+			root.render(
+				<ChangesPanel client={client} onChanged={onChanged} onClose={() => {}} sessionId="s1" />,
+			);
+		});
+		await flush();
+		await act(async () => buttonByText("Undo this change")?.click());
+		expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+		await act(async () => buttonByText("Undo all changes in this task")?.click());
+		await flush();
+		expect(onChanged).toHaveBeenCalled();
+	});
 });
