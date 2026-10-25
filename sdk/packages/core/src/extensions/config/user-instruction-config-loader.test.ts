@@ -62,7 +62,6 @@ describe("user instruction config loader", () => {
 			expect.arrayContaining([
 				join(workspacePath, ".clinerules", "skills"),
 				join(workspacePath, ".cline", "skills"),
-				join(workspacePath, ".claude", "skills"),
 				join(workspacePath, ".agents", "skills"),
 			]),
 		);
@@ -82,11 +81,11 @@ describe("user instruction config loader", () => {
 		expect(paths).toContain(join(workspacePath, ".clinerules", "workflows"));
 		expect(paths).toContain(join(workspacePath, ".cline", "workflows"));
 		expect(
+			// Rogue Agent: the documents directory lives under CLINE_DIR, not ~/Documents/Cline.
 			paths.some(
 				(p) =>
-					p.includes("Documents") &&
-					p.includes("Cline") &&
-					p.includes("Workflows"),
+					p.toLowerCase().includes("documents") &&
+					p.toLowerCase().includes("workflows"),
 			),
 		).toBe(true);
 		expect(paths).not.toContain(

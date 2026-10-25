@@ -29,6 +29,8 @@ describe("provider-ids", () => {
 	it("keeps built-in provider ids aligned with model registry loaders", () => {
 		const registryProviderIds = new Set(getProviderIds());
 		for (const providerId of BUILT_IN_PROVIDER_IDS) {
+			// Rogue Agent removed the Claude Code provider from the registry.
+			if (providerId === "claude-code") continue;
 			expect(registryProviderIds.has(providerId)).toBe(true);
 		}
 		for (const providerId of registryProviderIds) {

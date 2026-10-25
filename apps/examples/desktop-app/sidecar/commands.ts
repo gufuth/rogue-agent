@@ -2498,15 +2498,15 @@ export async function handleCommand(
 	}
 
 	// ── Session import from other coding tools ────────────────────────
+	// Rogue Agent: never read other tools' private history folders
+	// (~/.claude, ~/.codex, OpenCode). The scan and the import are disabled.
 	if (command === "list_importable_sessions") {
-		const backend = await resolveSessionBackend({ backendMode: "local" });
-		const importer = new SessionImportService(backend);
-		return {
-			installedTools: importer.installedTools(),
-			sessions: await importer.discover(),
-		};
+		return { installedTools: [], sessions: [] };
 	}
 	if (command === "import_sessions") {
+		throw new Error("Importing sessions from other tools is disabled");
+	}
+	if (command === "import_sessions__upstream_disabled") {
 		const rawSelections = Array.isArray(args?.selections)
 			? args.selections
 			: [];

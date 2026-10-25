@@ -412,42 +412,6 @@ function firstGeneratedModelId(providerId: string): string {
 	);
 }
 
-function pickAnthropicModel(match: (id: string) => boolean): ModelInfo {
-	const entry = Object.entries(generatedModels("anthropic")).find(([id]) =>
-		match(id),
-	);
-	if (entry) {
-		return entry[1];
-	}
-	return {
-		id: "sonnet",
-		name: "Claude Sonnet",
-		capabilities: ["streaming", "reasoning"],
-	};
-}
-
-function buildClaudeCodeModels(): Record<string, ModelInfo> {
-	function toClaudeCodeModel(id: "opus" | "sonnet" | "haiku"): ModelInfo {
-		const source =
-			id === "opus"
-				? pickAnthropicModel((modelId) => modelId.includes("opus"))
-				: id === "haiku"
-					? pickAnthropicModel((modelId) => modelId.includes("haiku"))
-					: pickAnthropicModel((modelId) => modelId.includes("sonnet"));
-		return {
-			...source,
-			id,
-			name: `Claude ${id.charAt(0).toUpperCase()}${id.slice(1)}`,
-		};
-	}
-
-	return {
-		opus: toClaudeCodeModel("opus"),
-		sonnet: toClaudeCodeModel("sonnet"),
-		haiku: toClaudeCodeModel("haiku"),
-	};
-}
-
 function buildOpenAICodexModels(): Record<string, ModelInfo> {
 	return filterOpenAICodexModels(generatedModels("openai-native"));
 }
@@ -1209,40 +1173,6 @@ const BUILTIN_SPEC_OVERRIDES: BuiltinSpecOverride[] = [
 		modelsProviderId: "anthropic",
 		defaults: { baseUrl: "https://api.anthropic.com/v1" },
 		metadata: ANTHROPIC_ROUTING_METADATA,
-	},
-	{
-		id: "claude-code",
-		name: "Claude Code",
-		description: "Use Claude Code SDK with Claude Pro/Max subscription",
-		family: "claude-code",
-		// provider-tools: the Claude Code CLI executes its own native tools
-		// (Read/Write/Bash/...) inside the spawned agent session and cannot
-		// bridge externally-executed AI SDK tools. Without this capability the
-		// gateway sends Cline's tool definitions (which the provider drops)
-		// while the CLI's own tools stay enabled with no approval plumbing —
-		// every write is refused and no prompt can appear (#13146).
-		// local-auth: the spawned CLI authenticates from its own credential
-		// store (the Claude Pro/Max subscription login), so no API key is
-		// read from provider settings. Without this capability configure UIs
-		// ask for a key and readiness checks refuse a keyless entry.
-		capabilities: ["reasoning", "provider-tools", "local-auth"],
-		defaultModelId: "sonnet",
-		modelsFactory: buildClaudeCodeModels,
-		docsUrl: "https://code.claude.com/docs/en/setup",
-		defaults: { baseUrl: "" },
-		configFields: [],
-		// Claude Code is typically authenticated with a Pro/Max subscription,
-		// where any dollar figure would be an API-rate estimate rather than a
-		// real charge. The CLI does report a cost when it runs on API-key
-		// billing, but the provider cannot tell the two apart from here, so
-		// prefer not showing a number over showing a misleading one.
-		metadata: {
-			usageCostDisplay: "subscription",
-			// The `local-auth` credentials live wherever this executable keeps
-			// them, so hosts probe it (and point at `docsUrl`) before offering
-			// the provider. See `resolveProviderLocalCli`.
-			localCliCommand: "claude",
-		},
 	},
 	{
 		id: "gemini",
