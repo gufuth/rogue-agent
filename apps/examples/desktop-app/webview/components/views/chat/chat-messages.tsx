@@ -29,6 +29,7 @@ import type {
 	ChatSessionStatus,
 } from "@/lib/chat-schema";
 import { formatRunError } from "@/lib/run-error";
+import { RunErrorText } from "./run-error-text";
 import type { SessionImportTool } from "@/lib/session-import";
 import { cn } from "@/lib/utils";
 import { ImportedSessionNotice } from "./imported-session-notice";
@@ -821,7 +822,7 @@ function ChatMessagesImpl({
 								{shouldShowErrorBanner ? (
 									<div className="cline-chat-selectable mt-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
 										{lastErrorMessage?.content !== error ? (
-											<p>{error}</p>
+											<RunErrorText text={error ?? ""} />
 										) : null}
 										{errorAction ? (
 											<Button

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatRunError } from "./run-error";
+import { describeRunFailure, formatRunError } from "./run-error";
 
 describe("formatRunError", () => {
 	it.each([
@@ -38,4 +38,40 @@ it("uses neutral guidance when restored errors have no auth metadata", () => {
 	expect(text).toContain("your provider's authentication method");
 	expect(text).not.toContain("Settings");
 	expect(formatRunError(text, "claude-code")).toBe(text);
+});
+
+describe("describeRunFailure", () => {
+  const raw =
+    "The run failed: TypeError: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch() (ECONNRESET)";
+
+  it("turns the dropped-connection developer text into one plain sentence", () => {
+    const out = describeRunFailure(raw);
+    expect(out.message).toContain("connection to the model provider dropped");
+    expect(out.message).toContain("send the message again");
+    expect(out.message).not.toMatch(/verbose|fetch\(\)|TypeError|ECONNRESET/);
+    expect(out.details).toContain("pass `verbose: true`");
+    expect(out.details?.startsWith("The run failed")).toBe(false);
+  });
+
+  it.each([
+    ["The run failed: 429 Too Many Requests", "limiting requests"],
+    ["The run failed: 402 Payment Required", "out of credit"],
+    ["The run failed: 503 Service Unavailable", "problem on its side"],
+    ["The run failed: request timed out after 60000ms", "took too long"],
+    ["The run failed: TypeError: x is not a function", "inside the app"],
+  ])("explains %s", (text, fragment) => {
+    const out = describeRunFailure(text);
+    expect(out.message).toContain(fragment);
+    expect(out.details).toBeDefined();
+  });
+
+  it("leaves ordinary and credential messages alone", () => {
+    expect(describeRunFailure("The run failed: Request failed")).toEqual({
+      message: "The run failed: Request failed",
+    });
+    const cred = formatRunError("API key expired", "openrouter", {
+      providerId: "openrouter",
+    });
+    expect(describeRunFailure(cred).details).toBeUndefined();
+  });
 });

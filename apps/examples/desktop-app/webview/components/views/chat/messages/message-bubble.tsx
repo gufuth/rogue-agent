@@ -24,9 +24,11 @@ import type {
 	ChatMessageImage,
 	ChatMessageMedia,
 } from "@/lib/chat-schema";
+import { describeRunFailure, HUB_INTERRUPTED_MESSAGE_KIND } from "@/lib/run-error";
 import { cn } from "@/lib/utils";
 import { MemoizedMarkdown } from "../../../ui/markdown";
 import { formatChatMessageContent } from "../message-content";
+import { RunErrorText } from "../run-error-text";
 import { isSystemSteeringMessage } from "./group-messages";
 import { MessageImageCarousel } from "./image-carousel";
 import { ReasoningBlock } from "./reasoning-block";
@@ -174,6 +176,11 @@ export const MessageBubble = memo(function MessageBubble({
 		message.meta?.providerAuth,
 		message.meta?.messageKind,
 	);
+	// Developer-style failures read as one plain sentence, raw text under Details.
+	const failureText =
+		isError &&
+		message.meta?.messageKind !== HUB_INTERRUPTED_MESSAGE_KIND &&
+		describeRunFailure(displayContent).details !== undefined;
 	const credentialAction =
 		isError &&
 		onFixCredentials &&
@@ -256,7 +263,11 @@ export const MessageBubble = memo(function MessageBubble({
 
 				{message.media?.length ? <MessageMedia media={message.media} /> : null}
 
-				{displayContent ? (
+				{displayContent && failureText ? (
+					<div className="min-w-0 max-w-full wrap-break-word">
+						<RunErrorText text={displayContent} />
+					</div>
+				) : displayContent ? (
 					<div className="min-w-0 max-w-full wrap-break-word">
 						<MemoizedMarkdown
 							content={displayContent}
