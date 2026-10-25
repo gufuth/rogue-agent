@@ -59,6 +59,8 @@ type Params = {
 	sessionId: string | null;
 	status: ChatSessionStatus;
 	error: string | null;
+	/** How the latest turn ended, e.g. "mistake_limit". */
+	lastFinishReason?: string | null;
 	messages: readonly ChatMessage[];
 	config: ChatSessionConfig;
 	totalCostUsd: number;
@@ -91,7 +93,15 @@ function makeEngine(getSettings: () => RoutingSettings) {
 }
 
 export function useRoutingEngine(params: Params) {
-	const { sessionId, status, error, messages, config, totalCostUsd } = params;
+	const {
+		sessionId,
+		status,
+		error,
+		lastFinishReason,
+		messages,
+		config,
+		totalCostUsd,
+	} = params;
 	const settings = useSyncExternalStore(
 		routingSettingsStore.subscribe,
 		routingSettingsStore.get,
@@ -171,7 +181,18 @@ export function useRoutingEngine(params: Params) {
 		void log.hydrate(sessionId).then((loaded) => {
 			if (!live) return;
 			if (!loaded.some((e) => e.type === "session-routed")) {
-				controller.recordRouted(sessionId, currentRef.current);
+				// Logged as the application default unless the session opened on
+				// a model the user picked before the first message.
+				const appDefault = getModelProfile(
+					settingsRef.current.appDefaultProfileId,
+				);
+				const isDefault =
+					appDefault?.openRouterModelId === currentRef.current.modelId;
+				controller.recordRouted(
+					sessionId,
+					currentRef.current,
+					isDefault ? "app_default" : "user_selected",
+				);
 			}
 			setEvents(log.events(sessionId));
 		});
@@ -241,6 +262,7 @@ export function useRoutingEngine(params: Params) {
 			profileId: ModelProfileId,
 			reason: RoutingReason = "manual",
 			initiator: "user" | "auto" = "user",
+			note?: string,
 		) => {
 			const p = paramsRef.current;
 			const profile = getModelProfile(profileId);
@@ -307,7 +329,7 @@ export function useRoutingEngine(params: Params) {
 			};
 			setBanner({
 				kind: "info",
-				headline: `Continuing with ${profile.displayName}.`,
+				headline: `Continuing with ${profile.displayName}.${note ? ` ${note}` : ""}`,
 				retry: null,
 				candidates: [],
 			});
@@ -419,6 +441,40 @@ export function useRoutingEngine(params: Params) {
 		takeOver,
 	]);
 
+	// Mistake limit: the run ended after repeated recoverable mistakes. Offer
+	// another model (or switch, only if automatic takeover is on).
+	const mistakeFlaggedRef = useRef<string | null>(null);
+	useEffect(() => {
+		if (!enabled || !sessionId || lastFinishReason !== "mistake_limit") return;
+		const key = `${sessionId}:${lastUser?.id ?? ""}`;
+		if (mistakeFlaggedRef.current === key) return;
+		mistakeFlaggedRef.current = key;
+		const detail = "The model stopped after repeated mistakes.";
+		const decision = controller.handleStall({
+			sessionId,
+			current: currentRef.current,
+			detail,
+		});
+		refreshEvents();
+		setBanner({
+			kind: "stall",
+			headline: `${detail} ${decision.notice}`,
+			retry: null,
+			candidates: decision.mode === "none" ? [] : decision.candidates,
+		});
+		if (decision.mode === "auto") {
+			void takeOver(decision.target.profileId, "poor_progress", "auto");
+		}
+	}, [
+		controller,
+		enabled,
+		lastFinishReason,
+		lastUser?.id,
+		refreshEvents,
+		sessionId,
+		takeOver,
+	]);
+
 	// Stop: nothing may restart this task (retry, fallback or takeover).
 	useEffect(() => {
 		if (!sessionId) return;
@@ -492,6 +548,79 @@ export function useRoutingEngine(params: Params) {
 		});
 	}, [controller, refreshEvents]);
 
+	/**
+	 * One click: continue the task with the next model (Qwen, then DeepSeek,
+	 * from Kimi), skipping any already tried for this request. There is no
+	 * keyword check on the reply, so the app says it cannot be sure the model
+	 * declined. Works after Stop too: it is an explicit user action.
+	 */
+	const continueWithAnotherModel = useCallback(async () => {
+		const p = paramsRef.current;
+		if (!p.sessionId) return false;
+		const decision = controller.handleDecline({
+			sessionId: p.sessionId,
+			current: currentRef.current,
+			signal: null,
+		});
+		refreshEvents();
+		const target =
+			decision.mode === "none" ? undefined : decision.candidates[0];
+		if (!target) {
+			setBanner({
+				kind: "declined",
+				headline: decision.notice,
+				retry: null,
+				candidates: [],
+			});
+			return false;
+		}
+		return takeOver(
+			target.profileId,
+			"model_declined",
+			"user",
+			"The app cannot tell whether the last answer was a refusal; it switched because you asked.",
+		);
+	}, [controller, refreshEvents, takeOver]);
+
+	/**
+	 * Picker change mid-session: record who changed the model and when. Called
+	 * only from the picker handlers, never for takeovers (those log themselves).
+	 */
+	const noteUserModelSelection = useCallback(
+		(nextProvider: string, nextModel: string) => {
+			const p = paramsRef.current;
+			const previous = currentRef.current;
+			if (
+				!p.sessionId ||
+				(previous.providerId === nextProvider && previous.modelId === nextModel)
+			) {
+				return;
+			}
+			controller.recordUserSwitch(p.sessionId, previous, {
+				providerId: nextProvider,
+				modelId: nextModel,
+				profileId:
+					nextProvider === OPENROUTER_PROVIDER_ID
+						? (profileForOpenRouterModelId(nextModel)?.profileId ?? null)
+						: null,
+			});
+			refreshEvents();
+		},
+		[controller, refreshEvents],
+	);
+
+	const lastIsAssistant = useMemo(() => {
+		for (let i = messages.length - 1; i >= 0; i--) {
+			const role = messages[i]?.role;
+			if (role === "assistant") return true;
+			if (role === "user") return false;
+		}
+		return false;
+	}, [messages]);
+	/** Show the takeover button on a finished answer, never while a turn runs. */
+	const canContinueElsewhere =
+		enabled && Boolean(sessionId) && lastIsAssistant && !BUSY.has(status);
+
 	const dailyLimit = settings.dailySpendLimitUsd;
 	const spendBlocked =
 		dailyLimit !== null && spend !== null && spend.todayUsd >= dailyLimit;
@@ -510,6 +639,9 @@ export function useRoutingEngine(params: Params) {
 		takeOver,
 		retryNow,
 		offerContinue,
+		continueWithAnotherModel,
+		canContinueElsewhere,
+		noteUserModelSelection,
 		current,
 	};
 }

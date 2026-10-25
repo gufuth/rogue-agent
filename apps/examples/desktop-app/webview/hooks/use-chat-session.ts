@@ -606,6 +606,8 @@ export function useChatSession(environmentId: string) {
 	const [messages, setMessages] = useState<ChatMessage[]>([]);
 	const [rawTranscript, setRawTranscript] = useState("");
 	const [error, setError] = useState<string | null>(null);
+	// How the latest turn ended (e.g. "mistake_limit"); cleared when a new turn starts.
+	const [lastFinishReason, setLastFinishReason] = useState<string | null>(null);
 	const [toolCalls, setToolCalls] = useState(0);
 	const [tokensIn, setTokensIn] = useState(0);
 	const [tokensOut, setTokensOut] = useState(0);
@@ -2776,6 +2778,7 @@ export function useChatSession(environmentId: string) {
 			if (!trimmed && attachedFiles.length === 0) return true;
 
 			setError(null);
+			setLastFinishReason(null);
 			setIsHydratingSession(false);
 			abortedRef.current = false;
 			clearAbortFallbackTimeout();
@@ -3195,6 +3198,7 @@ export function useChatSession(environmentId: string) {
 					turnEpochRef.current !== turnEpochAtDispatch;
 
 				const result = payload.result as ChatApiResult | undefined;
+				setLastFinishReason(result?.finishReason ?? null);
 				applyPromptsInQueue(payload.promptsInQueue);
 				if (settleAbortedSend()) return true;
 				// On a failed run the runtime reports the error string in
@@ -4328,6 +4332,7 @@ export function useChatSession(environmentId: string) {
 		messages,
 		rawTranscript,
 		error,
+		lastFinishReason,
 		summary,
 		fileDiffs,
 		promptsInQueue: isCloudSessionExpired ? [] : promptsInQueue,

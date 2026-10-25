@@ -186,7 +186,22 @@ export function createRoutingController(options: {
 				previous: null,
 				next: model,
 				reason,
-				initiator: reason === "manual" ? "user" : "system",
+				initiator:
+					reason === "manual" || reason === "user_selected" ? "user" : "system",
+			});
+		},
+
+		/**
+		 * The user picked a different model in the picker mid-session. The
+		 * running history is untouched; only later turns use the new model.
+		 */
+		recordUserSwitch(sessionId: string, previous: ModelRef, next: ModelRef) {
+			return emit(sessionId, "model-switched", {
+				previous,
+				next,
+				reason: "user_selected",
+				initiator: "user",
+				notice: `You switched from ${previous.modelId} to ${next.modelId}.`,
 			});
 		},
 

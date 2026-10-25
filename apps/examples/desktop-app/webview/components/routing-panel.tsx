@@ -102,6 +102,35 @@ export function RoutingBanner({
 }
 
 /**
+ * One-click takeover under a finished answer. Always available (no keyword
+ * check on the reply), so a refusal the app cannot detect can still be handed
+ * to the next model. Order from Kimi: Qwen, then DeepSeek.
+ */
+export function ContinueWithAnotherModel({
+	visible,
+	onContinue,
+}: {
+	visible: boolean;
+	onContinue: () => void;
+}) {
+	if (!visible) return null;
+	return (
+		<div className="mx-auto mb-1 flex w-full max-w-3xl justify-end px-3">
+			<Button
+				data-testid="continue-another-model"
+				onClick={onContinue}
+				size="sm"
+				title="Hands this task, with its history, to the next model. Use it if the answer was a refusal or went nowhere."
+				type="button"
+				variant="ghost"
+			>
+				Continue with another model
+			</Button>
+		</div>
+	);
+}
+
+/**
  * Diagnostics: every routing event for this session, newest last. Shows the
  * current model and provider, retry/switch events with reason and initiator,
  * and cost labelled estimated or confirmed.

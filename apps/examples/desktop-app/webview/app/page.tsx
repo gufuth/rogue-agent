@@ -19,6 +19,7 @@ import { AgentHeader } from "@/components/agent-header";
 import { AgentSidebar } from "@/components/agent-sidebar";
 import { HubUpdateRequiredDialog } from "@/components/hub-update-required-dialog";
 import {
+	ContinueWithAnotherModel,
 	RoutingBanner,
 	RoutingDiagnostics,
 	SpendMeter,
@@ -1208,11 +1209,13 @@ function ChatThreadPane({
 		reset,
 		abort,
 		hydrateSession,
+		lastFinishReason,
 	} = useChatSession(environmentId);
 	const routing = useRoutingEngine({
 		sessionId,
 		status,
 		error,
+		lastFinishReason,
 		messages,
 		config,
 		totalCostUsd: summary.totalCostUsd,
@@ -2318,11 +2321,12 @@ function ChatThreadPane({
 					// Ignore localStorage persistence failures.
 				}
 			}
+			routing.noteUserModelSelection(config.provider, nextModel);
 			setConfig((prev) =>
 				prev.model === nextModel ? prev : { ...prev, model: nextModel },
 			);
 		},
-		[config.executionTarget, setConfig],
+		[config.executionTarget, config.provider, routing, setConfig],
 	);
 	const handleModeToggle = useCallback(
 		() =>
@@ -2333,7 +2337,8 @@ function ChatThreadPane({
 		[setConfig],
 	);
 	const handleProviderChange = useCallback(
-		(nextProvider: string) =>
+		(nextProvider: string) => {
+			routing.noteUserModelSelection(nextProvider, config.model);
 			setConfig((prev) => {
 				const selected = providerCredentials[nextProvider];
 				const nextApiKey = selected?.apiKey ?? "";
@@ -2350,8 +2355,9 @@ function ChatThreadPane({
 					apiKey: nextApiKey,
 					providerAuth: selected?.auth,
 				};
-			}),
-		[providerCredentials, setConfig],
+			});
+		},
+		[config.model, providerCredentials, routing, setConfig],
 	);
 	const handleSendPrompt = useCallback(
 		(prompt: string) => void handleSend(prompt),
@@ -2567,6 +2573,10 @@ function ChatThreadPane({
 				onDismiss={routing.dismissBanner}
 				onRetry={() => void routing.retryNow()}
 				onTakeOver={(profileId) => void routing.takeOver(profileId)}
+			/>
+			<ContinueWithAnotherModel
+				onContinue={() => void routing.continueWithAnotherModel()}
+				visible={routing.canContinueElsewhere && !routing.banner}
 			/>
 			<RoutingDiagnostics
 				currentModel={config.model}

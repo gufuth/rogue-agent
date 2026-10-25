@@ -900,3 +900,36 @@ describe("routing log", () => {
 		expect(merged.map((e) => e.id)).toEqual([a.id]);
 	});
 });
+
+describe("manual model switches are logged", () => {
+	it("recordUserSwitch stores previous/next/reason/initiator and survives a restart", async () => {
+		const { controller, log, store } = rig();
+		controller.beginRequest("s1", "Fix the bug");
+		controller.recordRouted("s1", KIMI);
+		controller.recordUserSwitch("s1", KIMI, QWEN);
+		await log.flush();
+		const reloaded = createRoutingLog({ store });
+		const events = await reloaded.hydrate("s1");
+		expect(events.map((e) => e.type)).toEqual([
+			"session-routed",
+			"model-switched",
+		]);
+		expect(events[0]).toMatchObject({
+			reason: "app_default",
+			initiator: "system",
+		});
+		expect(events[1]).toMatchObject({
+			reason: "user_selected",
+			initiator: "user",
+			previous: { modelId: KIMI.modelId },
+			next: { modelId: QWEN.modelId },
+		});
+		expect(events[1]?.requestId).toBeTruthy();
+	});
+
+	it("a user-selected initial model is attributed to the user", () => {
+		const { controller } = rig();
+		const event = controller.recordRouted("s2", QWEN, "user_selected");
+		expect(event.initiator).toBe("user");
+	});
+});

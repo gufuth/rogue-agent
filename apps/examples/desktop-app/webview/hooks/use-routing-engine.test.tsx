@@ -53,6 +53,8 @@ type Probe = {
 		status?: ChatSessionStatus;
 		error?: string | null;
 		cost?: number;
+		finishReason?: string | null;
+		assistantReply?: boolean;
 	}) => void;
 };
 
@@ -71,10 +73,13 @@ function Harness({
 	const [status, setStatus] = useState<ChatSessionStatus>("running");
 	const [error, setError] = useState<string | null>(null);
 	const [cost, setCost] = useState(0);
+	const [finishReason, setFinishReason] = useState<string | null>(null);
+	const [assistantReply, setAssistantReply] = useState(false);
 	const engine = useRoutingEngine({
 		sessionId: "sess-1",
 		status,
 		error,
+		lastFinishReason: finishReason,
 		messages: [
 			{
 				id: "u1",
@@ -83,6 +88,17 @@ function Harness({
 				content: "Add a retry button",
 				createdAt: 1,
 			},
+			...(assistantReply
+				? [
+						{
+							id: "a1",
+							sessionId: "sess-1",
+							role: "assistant" as const,
+							content: "I can't help with that.",
+							createdAt: 2,
+						},
+					]
+				: []),
 		],
 		config,
 		totalCostUsd: cost,
@@ -99,6 +115,9 @@ function Harness({
 			if (next.status !== undefined) setStatus(next.status);
 			if (next.error !== undefined) setError(next.error);
 			if (next.cost !== undefined) setCost(next.cost);
+			if (next.finishReason !== undefined) setFinishReason(next.finishReason);
+			if (next.assistantReply !== undefined)
+				setAssistantReply(next.assistantReply);
 		},
 	};
 	return null;
@@ -197,6 +216,89 @@ describe("routing engine hook", () => {
 		expect(probe.engine.banner?.kind).toBe("spend");
 		expect(probe.engine.spendBlocked).toBe(true);
 		expect(probe.engine.spend?.todayUsd).toBeCloseTo(20.5);
+	});
+
+	it("logs the initial model as the application default, by the system", async () => {
+		await mount();
+		const routed = probe.engine.events.find((e) => e.type === "session-routed");
+		expect(routed).toMatchObject({
+			reason: "app_default",
+			initiator: "system",
+			next: { modelId: "moonshotai/kimi-k2.5" },
+		});
+	});
+
+	it("a manual picker switch creates a user_selected event with previous and next", async () => {
+		await mount();
+		await act(async () => {
+			probe.engine.noteUserModelSelection("openrouter", "qwen/qwen3-coder");
+		});
+		const switched = probe.engine.events.find((e) => e.type === "model-switched");
+		expect(switched).toMatchObject({
+			reason: "user_selected",
+			initiator: "user",
+			previous: { modelId: "moonshotai/kimi-k2.5" },
+			next: { modelId: "qwen/qwen3-coder", profileId: "qwen-coder" },
+		});
+		expect(switched?.requestId).toMatch(/^req_/);
+		expect(Number.isNaN(Date.parse(switched?.at ?? ""))).toBe(false);
+	});
+
+	it("picking the model already in use records nothing", async () => {
+		await mount();
+		await act(async () => {
+			probe.engine.noteUserModelSelection(
+				"openrouter",
+				"moonshotai/kimi-k2.5",
+			);
+		});
+		expect(
+			probe.engine.events.some((e) => e.type === "model-switched"),
+		).toBe(false);
+	});
+
+	it("a mistake-limit finish offers Qwen first and does not switch by itself", async () => {
+		const { sendPrompt } = await mount();
+		await act(async () => {
+			probe.set({ status: "completed", finishReason: "mistake_limit" });
+		});
+		expect(probe.engine.banner?.kind).toBe("stall");
+		expect(probe.engine.banner?.candidates.map((c) => c.profileId)).toEqual([
+			"qwen-coder",
+			"deepseek-reasoning",
+		]);
+		expect(probe.config.model).toBe("moonshotai/kimi-k2.5");
+		expect(sendPrompt).not.toHaveBeenCalled();
+	});
+
+	it("Continue with another model hands the task to Qwen with an uncertainty note", async () => {
+		const { sendPrompt } = await mount();
+		await act(async () => {
+			probe.set({ status: "completed", assistantReply: true });
+		});
+		expect(probe.engine.canContinueElsewhere).toBe(true);
+		await act(async () => {
+			await probe.engine.continueWithAnotherModel();
+		});
+		expect(probe.config.model).toBe("qwen/qwen3-coder");
+		expect(sendPrompt).toHaveBeenCalledTimes(1);
+		expect(probe.engine.banner?.headline).toMatch(/cannot tell/);
+		expect(
+			probe.engine.events.some(
+				(e) =>
+					e.type === "takeover" &&
+					e.reason === "model_declined" &&
+					e.initiator === "user",
+			),
+		).toBe(true);
+	});
+
+	it("the takeover button is hidden while a turn is running", async () => {
+		await mount();
+		await act(async () => {
+			probe.set({ status: "running", assistantReply: true });
+		});
+		expect(probe.engine.canContinueElsewhere).toBe(false);
 	});
 
 	it("puts provider preferences into the session config, and only for OpenRouter", async () => {

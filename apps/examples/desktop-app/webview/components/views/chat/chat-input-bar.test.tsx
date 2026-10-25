@@ -4,7 +4,6 @@ import { act, type MouseEvent as ReactMouseEvent } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceProvider } from "@/contexts/workspace-context";
-import { getInitialChatConfig } from "@/hooks/chat-session/constants";
 import { usePromptDraft } from "@/hooks/use-prompt-draft";
 import type { ChatSessionStatus } from "@/lib/chat-schema";
 import {
@@ -2578,7 +2577,7 @@ describe("ChatInputBar", () => {
 
 		it.each([
 			"catalog refresh",
-			"new chat",
+			"remount",
 		])("preserves an explicit pick through a %s with an incomplete catalog", async (transition) => {
 			mockBundledCatalog();
 			loadProviderModelsMock.mockResolvedValue([flash, kimi]);
@@ -2610,16 +2609,14 @@ describe("ChatInputBar", () => {
 				onModelChange,
 			});
 			onModelChange.mockClear();
-			if (transition === "new chat") {
-				// New chat remounts the pane and seeds its config from storage.
-				// The app stays open, but this picker has to load live models again.
+			if (transition === "remount") {
+				// Reopening the session remounts the pane with the session's own
+				// config (a pick belongs to its session; a brand-new chat starts on
+				// the application default instead). The app stays open, but this
+				// picker has to load live models again.
 				await act(async () => root.unmount());
 				root = createRoot(container);
-				const initial = getInitialChatConfig();
-				expect(initial).toMatchObject({
-					provider: "cline-pass",
-					model: kimi.id,
-				});
+				const initial = { provider: "cline-pass", model: kimi.id };
 				let resolveModels!: (models: ProviderModel[]) => void;
 				loadProviderModelsMock.mockReturnValue(
 					new Promise<ProviderModel[]>((resolve) => {
@@ -2642,7 +2639,7 @@ describe("ChatInputBar", () => {
 			expect(onModelChange).not.toHaveBeenCalled();
 			expect(
 				container.querySelector('[aria-label^="Model:"]')?.textContent,
-			).toContain(transition === "new chat" ? kimi.name : kimi.id);
+			).toContain(transition === "remount" ? kimi.name : kimi.id);
 		});
 
 		it("restores a remembered live model when switching back before live models load", async () => {
