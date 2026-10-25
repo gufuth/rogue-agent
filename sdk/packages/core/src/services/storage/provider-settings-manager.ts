@@ -30,6 +30,11 @@ import {
 	registerConfiguredProvidersFromSettings,
 } from "../providers/local-provider-registry";
 import { migrateLegacyProviderSettings } from "./provider-settings-legacy-migration";
+import {
+	mapStoredSecrets,
+	protectSecret,
+	unprotectSecret,
+} from "./secret-store";
 
 function nowIso(): string {
 	return new Date().toISOString();
@@ -167,6 +172,8 @@ export class ProviderSettingsManager {
 		try {
 			const raw = readFileSync(this.filePath, "utf8");
 			const parsed = JSON.parse(raw) as unknown;
+			// Rogue Agent: decrypt DPAPI-protected credential fields.
+			mapStoredSecrets(parsed, unprotectSecret);
 			const result = StoredProviderSettingsSchema.safeParse(parsed);
 			if (result.success) {
 				registerConfiguredProvidersFromSettings(result.data);
@@ -195,7 +202,10 @@ export class ProviderSettingsManager {
 		// as empty settings — indistinguishable from being logged out.
 		const tempPath = `${this.filePath}.${process.pid}.tmp`;
 		try {
-			writeFileSync(tempPath, `${JSON.stringify(normalized, null, 2)}\n`, {
+			// Rogue Agent: encrypt credential fields on a copy; callers keep plaintext state.
+			const onDisk = structuredClone(normalized);
+			mapStoredSecrets(onDisk, protectSecret);
+			writeFileSync(tempPath, `${JSON.stringify(onDisk, null, 2)}\n`, {
 				encoding: "utf8",
 				mode: 0o600,
 			});
