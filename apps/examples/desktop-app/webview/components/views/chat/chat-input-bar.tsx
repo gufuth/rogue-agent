@@ -55,6 +55,12 @@ import {
 	isSupportedImageAttachment,
 } from "@/lib/image-attachments";
 import {
+	getDefaultProfile,
+	OPENROUTER_PROVIDER_ID,
+	recordUserSelection,
+	shouldShowReasoningControl,
+} from "@/lib/model-profiles";
+import {
 	readModelSelectionStorageFromWindow,
 	readReasoningSelectionStorageFromWindow,
 	writeModelSelectionStorageToWindow,
@@ -2105,11 +2111,17 @@ const ModelSelector = memo(function ModelSelector({
 			onModelSupportsReasoningChange(null);
 			return;
 		}
+		const catalogSupportsReasoning = hasReasoningCapability(
+			providerReasoningModels,
+			normalizedProvider,
+			model,
+		);
+		// Registry profiles only get a reasoning control once it is verified.
 		onModelSupportsReasoningChange(
-			hasReasoningCapability(
-				providerReasoningModels,
+			shouldShowReasoningControl(
 				normalizedProvider,
 				model,
+				catalogSupportsReasoning,
 			),
 		);
 	}, [
@@ -2135,14 +2147,22 @@ const ModelSelector = memo(function ModelSelector({
 			const providerOptionIds = new Set(
 				pickerDataForProvider(value).options.map((option) => option.value),
 			);
+			// Switching to OpenRouter with nothing remembered lands on the
+			// default profile (Kimi), not the first catalog entry.
+			const profileDefaultModel =
+				value === OPENROUTER_PROVIDER_ID && !rememberedModel
+					? getDefaultProfile().openRouterModelId
+					: undefined;
 			const nextModel =
-				rememberedModel &&
+				profileDefaultModel ??
+				(rememberedModel &&
 				(providerOptionIds.has(rememberedModel) ||
 					!providerModelIds.includes(rememberedModel))
 					? rememberedModel
 					: (providerModelIds.find((id) => providerOptionIds.has(id)) ??
-						providerModelIds[0]);
+						providerModelIds[0]));
 			rememberSelection(value, nextModel);
+			if (persistSelection && nextModel) recordUserSelection(value, nextModel);
 			if (nextModel && nextModel !== model) {
 				onModelChange(nextModel);
 			}
@@ -2155,6 +2175,7 @@ const ModelSelector = memo(function ModelSelector({
 			onOpenModelSettings,
 			onProviderChange,
 			pickerDataForProvider,
+			persistSelection,
 			rememberSelection,
 			visibleProviderModels,
 		],
@@ -2162,9 +2183,10 @@ const ModelSelector = memo(function ModelSelector({
 	const handleModelSelect = useCallback(
 		(value: string) => {
 			rememberSelection(resolvedProvider, value);
+			if (persistSelection) recordUserSelection(resolvedProvider, value);
 			onModelChange(value);
 		},
-		[onModelChange, rememberSelection, resolvedProvider],
+		[onModelChange, persistSelection, rememberSelection, resolvedProvider],
 	);
 	// The picker only lists providers with saved settings, so it is also the
 	// natural place to reach the rest of the catalog.

@@ -12,6 +12,7 @@ import {
 	writeExecutionTargetToWindow,
 	writeModelSelectionStorageToWindow,
 } from "@/lib/model-selection";
+import { recordUserSelection } from "@/lib/model-profiles";
 import { startsNewThread } from "@/lib/work-in-selection";
 import { writeWorkspaceSelectionToWindow } from "@/lib/workspace-paths";
 import {
@@ -431,6 +432,22 @@ afterEach(async () => {
 	container.remove();
 	vi.restoreAllMocks();
 });
+
+// Fresh sessions now default to OpenRouter. Tests about Cline OAuth guidance
+// opt back into the cline provider explicitly.
+async function useClineProviderForTest() {
+	await act(async () => root.unmount());
+	window.localStorage.setItem(
+		MODEL_SELECTION_STORAGE_KEY,
+		JSON.stringify({
+			lastProvider: "cline",
+			lastModelByProvider: { cline: "anthropic/claude-sonnet-5.5" },
+		}),
+	);
+	subscribeMock.mockClear();
+	root = createRoot(container);
+	await act(async () => root.render(<HookHarness />));
+}
 
 describe("useChatSession", () => {
 	it("keeps a remounted pane's newer draft when the original session start rejects", async () => {
@@ -5166,6 +5183,7 @@ describe("useChatSession", () => {
 	});
 
 	it("explains a failed turn with the latest core error log", async () => {
+		await useClineProviderForTest();
 		invokeMock.mockImplementation(
 			async (command: string, args?: Record<string, unknown>) => {
 				if (command === "get_process_context") {
@@ -5566,6 +5584,7 @@ describe("useChatSession", () => {
 	});
 
 	it("shows one failure bubble when chat_done lands without detail before the send RPC reports the error", async () => {
+		await useClineProviderForTest();
 		// The OAuth refresh throwing before the turn begins: the hub's
 		// run.failed (no text) reaches the webview as a detail-less chat_done,
 		// then the send RPC resolves with the actual error. This used to leave
@@ -5853,6 +5872,7 @@ describe("useChatSession", () => {
 	});
 
 	it("gives a fresh session that fails to start over credentials the same guidance and fix action", async () => {
+		await useClineProviderForTest();
 		// A fresh session applies the OAuth credentials in start, so the
 		// rejected refresh surfaces there as a thrown start RPC rather than as
 		// a failed turn.
@@ -6498,6 +6518,8 @@ describe("useChatSession", () => {
 
 	it("keeps remote environments on Local even when Cloud is remembered", async () => {
 		await act(async () => root.unmount());
+		// An explicit picker choice (not the setup default) must be honored.
+		recordUserSelection("openrouter", "local-model", window.localStorage);
 		window.localStorage.setItem(
 			MODEL_SELECTION_STORAGE_KEY,
 			JSON.stringify({

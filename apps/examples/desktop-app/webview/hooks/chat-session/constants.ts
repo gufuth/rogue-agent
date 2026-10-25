@@ -1,6 +1,12 @@
 import { CLINE_DEFAULT_MODEL_ID } from "@cline/shared/browser";
 import type { ChatSessionConfig } from "@/lib/chat-schema";
 import {
+	getDefaultProfile,
+	OPENROUTER_PROVIDER_ID,
+	readSessionRouting,
+	resolveNewSessionModel,
+} from "@/lib/model-profiles";
+import {
 	type ExecutionTarget,
 	readExecutionTargetFromWindow,
 	readModelSelectionStorageFromWindow,
@@ -27,8 +33,9 @@ export const DEFAULT_CHAT_CONFIG: ChatSessionConfig = {
 	workspaceRoot: "",
 	cwd: "",
 	environmentId: LOCAL_WORKSPACE_ENVIRONMENT_ID,
-	provider: "cline",
-	model: CLINE_DEFAULT_MODEL_ID,
+	// New sessions start on OpenRouter with the Kimi profile (model directive).
+	provider: OPENROUTER_PROVIDER_ID,
+	model: getDefaultProfile().openRouterModelId,
 	apiKey: process.env.CLINE_API_KEY || "",
 	mode: "act",
 	systemPrompt: undefined,
@@ -47,20 +54,13 @@ export function getInitialChatConfig(
 ): ChatSessionConfig {
 	const selection = readModelSelectionStorageFromWindow();
 	const workspaceSelection = readWorkspaceSelectionFromWindow(environmentId);
-	const rememberedProvider = normalizeProviderId(selection.lastProvider);
-	const rememberedModelForProvider = rememberedProvider
-		? (selection.lastModelByProvider[rememberedProvider] ??
-			selection.lastModelByProvider[selection.lastProvider.trim()])
-		: undefined;
-	const rememberedModelForDefaultProvider =
-		selection.lastModelByProvider[DEFAULT_CHAT_CONFIG.provider];
-	const provider = rememberedProvider || DEFAULT_CHAT_CONFIG.provider;
-	const model =
-		rememberedModelForProvider ||
-		(provider === DEFAULT_CHAT_CONFIG.provider
-			? rememberedModelForDefaultProvider
-			: undefined) ||
-		DEFAULT_CHAT_CONFIG.model;
+	const resolved = resolveNewSessionModel({
+		routing: readSessionRouting(),
+		lastProvider: normalizeProviderId(selection.lastProvider),
+		lastModelByProvider: selection.lastModelByProvider,
+	});
+	const provider = resolved.provider;
+	const model = resolved.model;
 
 	const local: ChatSessionConfig = {
 		...DEFAULT_CHAT_CONFIG,
@@ -82,12 +82,11 @@ export function getInitialChatConfig(
 	return {
 		...local,
 		executionTarget: "cloud",
-		provider: DEFAULT_CHAT_CONFIG.provider,
+		// Cloud sessions run on the Cline service catalog, not OpenRouter.
+		provider: "cline",
 		model:
 			readModelSelectionStorageFromWindow("cloud").lastModelByProvider.cline ||
-			(provider === DEFAULT_CHAT_CONFIG.provider
-				? model
-				: DEFAULT_CHAT_CONFIG.model),
+			CLINE_DEFAULT_MODEL_ID,
 		workspaceRoot: "",
 		cwd: "",
 	};

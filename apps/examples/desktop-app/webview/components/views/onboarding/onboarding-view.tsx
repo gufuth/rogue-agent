@@ -31,6 +31,7 @@ import { useOAuthUserCode } from "@/hooks/use-oauth-user-code";
 import { isClineAccountNotAuthenticatedResult } from "@/lib/cline-account-state";
 import { desktopClient, openExternalUrl } from "@/lib/desktop-client";
 import { markOnboardingCompleted } from "@/lib/onboarding";
+import { getDefaultProfile, OPENROUTER_PROVIDER_ID } from "@/lib/model-profiles";
 import {
 	readModelSelectionStorageFromWindow,
 	writeModelSelectionStorageToWindow,
@@ -150,12 +151,17 @@ function rememberProviderSelection(provider: {
 	defaultModelId?: string;
 }): void {
 	const selection = readModelSelectionStorageFromWindow();
+	// OpenRouter setup lands on the default profile (Kimi), not the catalog default.
+	const setupModelId =
+		provider.id === OPENROUTER_PROVIDER_ID
+			? getDefaultProfile().openRouterModelId
+			: provider.defaultModelId;
 	writeModelSelectionStorageToWindow({
 		lastProvider: provider.id,
-		lastModelByProvider: provider.defaultModelId
+		lastModelByProvider: setupModelId
 			? {
 					...selection.lastModelByProvider,
-					[provider.id]: provider.defaultModelId,
+					[provider.id]: setupModelId,
 				}
 			: selection.lastModelByProvider,
 	});

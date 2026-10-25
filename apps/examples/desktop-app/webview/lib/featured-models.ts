@@ -1,6 +1,7 @@
 "use client";
 
 import type { SearchComboboxOption, SearchComboboxSection } from "@cline/ui";
+import { MODEL_PROFILES, OPENROUTER_PROVIDER_ID } from "@/lib/model-profiles";
 import type {
 	ProviderModel,
 	ProviderModelFeaturedTier,
@@ -135,6 +136,33 @@ export function buildModelPickerData(
 					id: "free",
 					label: "Free",
 				},
+			],
+		};
+	}
+
+	if (providerId === OPENROUTER_PROVIDER_ID) {
+		// The three registry profiles lead, labeled by role. Every other
+		// OpenRouter model stays reachable below. Profile rows are always shown,
+		// even if a partial catalog omits them: the id sent is the exact one.
+		const profileIds = new Set<string>(
+			MODEL_PROFILES.map((profile) => profile.openRouterModelId),
+		);
+		const profileOptions: SearchComboboxOption[] = MODEL_PROFILES.map(
+			(profile) => ({
+				description: profile.role,
+				label: profile.displayName,
+				section: "profiles",
+				value: profile.openRouterModelId,
+			}),
+		);
+		const rest = flatOptions(
+			models.filter((model) => !profileIds.has(model.id)),
+		).map((option) => ({ ...option, section: "all" }));
+		return {
+			options: [...profileOptions, ...rest],
+			sections: [
+				{ id: "profiles", label: "Rogue Agent profiles" },
+				{ id: "all", label: "All OpenRouter models" },
 			],
 		};
 	}
