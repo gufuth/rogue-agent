@@ -1524,20 +1524,20 @@ fn set_tray_status(
     Ok(())
 }
 
-/// Independent Agent product change: keep all Cline-compatible state (sessions,
+/// Rogue Agent product change: keep all Cline-compatible state (sessions,
 /// settings, MCP config, hub data) inside this app's own folder instead of the
 /// shared `~/.cline`, so it never reads or writes an ordinary Cline install.
 /// Inherited overrides are cleared on purpose: a stray `CLINE_DATA_DIR` from the
 /// user's shell would otherwise silently point us back at another product's data.
-/// `INDEPENDENT_AGENT_HOME` is the supported override.
+/// `ROGUE_AGENT_HOME` is the supported override.
 fn isolate_app_data() {
-    let base = std::env::var_os("INDEPENDENT_AGENT_HOME")
+    let base = std::env::var_os("ROGUE_AGENT_HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .or_else(|| {
             std::env::var_os("LOCALAPPDATA")
                 .filter(|value| !value.is_empty())
-                .map(|dir| PathBuf::from(dir).join("IndependentAgent"))
+                .map(|dir| PathBuf::from(dir).join("RogueAgent"))
         })
         .or_else(|| {
             std::env::var_os("HOME")

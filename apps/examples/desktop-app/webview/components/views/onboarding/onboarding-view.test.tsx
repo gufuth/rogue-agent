@@ -125,7 +125,7 @@ describe("sortProvidersForApiKeySetup", () => {
 	});
 });
 
-// Cline-account flows are disabled in Independent Agent (SHOW_CLINE_ACCOUNT_SETUP=false); their tests are skipped, not deleted.
+// Cline-account flows are disabled in Rogue Agent (SHOW_CLINE_ACCOUNT_SETUP=false); their tests are skipped, not deleted.
 describe("OnboardingView", () => {
 	let container: HTMLDivElement;
 	let root: Root;

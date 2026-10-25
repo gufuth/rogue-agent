@@ -52,7 +52,7 @@ import {
 } from "@/lib/session-import";
 import { cn } from "@/lib/utils";
 
-// Independent Agent connects with the user own provider key (OpenRouter first).
+// Rogue Agent connects with the user own provider key (OpenRouter first).
 const SHOW_CLINE_ACCOUNT_SETUP = false;
 const DEFAULT_PROVIDER_ID = "openrouter";
 
@@ -516,7 +516,7 @@ function ConnectStep({
 					<ArrowLeft className="size-4" />
 				</IconButton>
 				<h1 className="mt-6 text-2xl font-semibold tracking-tight text-foreground">
-					Set up Independent Agent
+					Set up Rogue Agent
 				</h1>
 				<p className="mt-4 text-sm text-muted-foreground">
 					Connect a model provider. OpenRouter is the default. You can add more

@@ -1,8 +1,8 @@
 {
 	"$schema": "https://schema.tauri.app/config/2",
-	"productName": "Independent Agent",
+	"productName": "Rogue Agent",
 	"version": "0.0.48",
-	"identifier": "dev.independentagent.desktop",
+	"identifier": "dev.rogueagent.desktop",
 	"build": {
 		"beforeDevCommand": "bun run build:runtime && bun run dev:web",
 		"devUrl": "http://localhost:3125",
@@ -19,7 +19,7 @@
 		"windows": [
 			{
 				"label": "main",
-				"title": "Independent Agent",
+				"title": "Rogue Agent",
 				"width": 1500,
 				"height": 980,
 				"resizable": true,
@@ -36,8 +36,8 @@
 		"active": true,
 		"targets": "all",
 		"category": "DeveloperTool",
-		"shortDescription": "Independent Agent, a desktop coding agent",
-		"longDescription": "Independent Agent is a desktop coding agent derived from Cline. It reads your code, edits files, runs commands, and works through tasks with you in any project on your machine.",
+		"shortDescription": "Rogue Agent, a desktop coding agent",
+		"longDescription": "Rogue Agent is a desktop coding agent derived from Cline. It reads your code, edits files, runs commands, and works through tasks with you in any project on your machine.",
 		"externalBin": ["bin/cline-cli"],
 		"resources": [
 			"icons/app/*.png",
