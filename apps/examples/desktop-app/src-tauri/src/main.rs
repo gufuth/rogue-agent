@@ -1524,11 +1524,59 @@ fn set_tray_status(
     Ok(())
 }
 
+/// Independent Agent product change: keep all Cline-compatible state (sessions,
+/// settings, MCP config, hub data) inside this app's own folder instead of the
+/// shared `~/.cline`, so it never reads or writes an ordinary Cline install.
+/// Inherited overrides are cleared on purpose: a stray `CLINE_DATA_DIR` from the
+/// user's shell would otherwise silently point us back at another product's data.
+/// `INDEPENDENT_AGENT_HOME` is the supported override.
+fn isolate_app_data() {
+    let base = std::env::var_os("INDEPENDENT_AGENT_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("LOCALAPPDATA")
+                .filter(|value| !value.is_empty())
+                .map(|dir| PathBuf::from(dir).join("IndependentAgent"))
+        })
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .or_else(|| std::env::var_os("USERPROFILE"))
+                .map(|dir| PathBuf::from(dir).join(".independent-agent"))
+        });
+    let Some(base) = base else {
+        eprintln!("[isolation] no home directory found; refusing to fall back to ~/.cline");
+        std::process::exit(1);
+    };
+    let cline_dir = base.join("cline");
+    if let Err(error) = fs::create_dir_all(&cline_dir) {
+        eprintln!(
+            "[isolation] cannot create {}: {error}",
+            cline_dir.display()
+        );
+        std::process::exit(1);
+    }
+    for name in [
+        "CLINE_DATA_DIR",
+        "CLINE_SESSION_DATA_DIR",
+        "CLINE_KANBAN_DATA_DIR",
+        "CLINE_MCP_SETTINGS_PATH",
+        "CLINE_TEAM_DATA_DIR",
+        "CLINE_CONNECTOR_DATA_DIR",
+    ] {
+        std::env::remove_var(name);
+    }
+    std::env::set_var("CLINE_DIR", &cline_dir);
+}
+
 fn main() {
     // Must stay first: WebKitGTK reads the environment while initializing,
     // and the variable has to be in place before any thread exists.
     #[cfg(target_os = "linux")]
     linux_webview::configure_environment();
+
+    // Before any child process (hub, backend) is spawned, so they inherit it.
+    isolate_app_data();
 
     let desktop_backend = Arc::new(DesktopBackendState::default());
     let launch_cwd = std::env::current_dir()
