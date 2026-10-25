@@ -7,7 +7,7 @@ import { HUB_THEME_BOOTSTRAP_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 export const metadata: Metadata = {
-	title: "Cline",
+	title: "Independent Agent",
 	description: "Build software with Cline.",
 	icons: {
 		icon: [
