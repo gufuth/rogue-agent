@@ -3,6 +3,7 @@ import {
 	type ToolSummary,
 } from "@cline/ui/components/agent-chat/tool-summary";
 import type { ChatMessage } from "@/lib/chat-schema";
+import { toolOutputFailure } from "@/lib/tool-failure";
 
 /**
  * Thin presentation layer between the desktop chat transcript and the shared
@@ -105,11 +106,23 @@ export function extractSubmitSummaryText(payload: ToolPayload | null): string {
 }
 
 export function parseToolPayload(raw: string): ToolPayload | null {
+	let payload: ToolPayload;
 	try {
-		return JSON.parse(raw) as ToolPayload;
+		payload = JSON.parse(raw) as ToolPayload;
 	} catch {
 		return null;
 	}
+	// Payloads stored before failures were detected keep `isError: false` next
+	// to a result that says `success: false`; read those as failures too.
+	if (
+		payload &&
+		typeof payload === "object" &&
+		!payload.isError &&
+		toolOutputFailure(payload.result)
+	) {
+		return { ...payload, isError: true };
+	}
+	return payload;
 }
 
 export type ToolPresentation = {

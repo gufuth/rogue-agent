@@ -12,6 +12,7 @@ import type {
 import { isGitHubRepositoryUrl } from "@/lib/cloud-repositories";
 import { normalizeProviderId } from "@/lib/provider-id";
 import type { SessionHistoryStatus } from "@/lib/session-history";
+import { toolOutputFailure } from "@/lib/tool-failure";
 import { OAUTH_MANAGED_PROVIDERS } from "./constants";
 
 type RpcMessageLike = {
@@ -144,7 +145,10 @@ export function buildToolPayloadString(options: {
 	output: unknown;
 	error?: string;
 }): string {
-	const { toolName, input, output, error } = options;
+	const { toolName, input, output } = options;
+	// A tool can report its own failure inside `output` ({ success: false,
+	// error }) without a top-level `error`; that must still read as a failure.
+	const error = options.error || toolOutputFailure(output);
 	return JSON.stringify({
 		toolName,
 		input,

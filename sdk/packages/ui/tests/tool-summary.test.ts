@@ -310,6 +310,24 @@ describe("editor summaries", () => {
 		expect(summary.label).toBe("Editing file a.ts");
 	});
 
+	it("a failed edit is labelled as failed and carries no +N -N", () => {
+		const summary = buildToolSummary({
+			toolName: "editor",
+			input: {
+				path: "src/util.ts",
+				old_text: "const b = 2;",
+				new_text: "const b = 3;",
+			},
+			result: "No replacement performed: text not found in src/util.ts.",
+			isError: true,
+		});
+		expect(summary.label).toBe("Edit failed util.ts");
+		expect(summary.diff).toBeUndefined();
+		expect(summary.items).toEqual([]);
+		expect(summary.aggregate).toBeUndefined();
+		expect(summary.errorText).toContain("text not found");
+	});
+
 	it("falls back to +N:/-N: counts from the result", () => {
 		const summary = buildToolSummary({
 			toolName: "editor",
@@ -322,6 +340,26 @@ describe("editor summaries", () => {
 });
 
 describe("apply_patch summaries", () => {
+	it("a failed patch is labelled as failed and carries no counts", () => {
+		const summary = buildToolSummary({
+			toolName: "apply_patch",
+			input: {
+				input: [
+					"*** Begin Patch",
+					"*** Update File: src/one.ts",
+					"-old line",
+					"+new line",
+					"*** End Patch",
+				].join("\n"),
+			},
+			result: "Failed to apply patch: context not found",
+			isError: true,
+		});
+		expect(summary.label).toBe("Patch failed one.ts");
+		expect(summary.diff).toBeUndefined();
+		expect(summary.items).toEqual([]);
+	});
+
 	const patch = [
 		"*** Begin Patch",
 		"*** Update File: src/one.ts",

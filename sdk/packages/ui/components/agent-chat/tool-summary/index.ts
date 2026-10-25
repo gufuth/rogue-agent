@@ -579,6 +579,29 @@ export function buildToolSummary(
 		}
 	}
 
+	if (toolName === "apply_patch" && isError) {
+		// A failed patch changed nothing: no "Edited" label, no +N -N from the
+		// patch text the model proposed.
+		const failedInfo = parseApplyPatchInput(input);
+		const failedSingle =
+			failedInfo?.files.length === 1 ? failedInfo.files[0] : null;
+		return {
+			...base,
+			...labeled(
+				failedSingle
+					? [
+							{ text: "Patch failed " },
+							{ text: displayFileName(failedSingle.path), code: true },
+						]
+					: [{ text: "Patch failed" }],
+			),
+			aggregate: undefined,
+			details: failedInfo
+				? failedInfo.files.map((file) => formatPath(file.path, opts.pathStyle))
+				: [],
+		};
+	}
+
 	if (toolName === "apply_patch") {
 		const info = parseApplyPatchInput(input);
 		if (info) {
@@ -681,6 +704,23 @@ export function buildToolSummary(
 						: typeof inputRecord?.new_text === "string"
 							? "create"
 							: "edit";
+		if (isError) {
+			// A failed edit changed nothing on disk, so the label and counts must
+			// not claim it did. The error text renders in the expanded panel.
+			return {
+				...base,
+				...labeled(
+					path
+						? [
+								{ text: "Edit failed " },
+								{ text: displayFileName(path), code: true },
+							]
+						: [{ text: "Edit failed" }],
+				),
+				aggregate: undefined,
+				details: path ? [formatPath(path, opts.pathStyle)] : [],
+			};
+		}
 		const verb = inProgress
 			? command === "create"
 				? "Creating file"

@@ -1263,11 +1263,11 @@ export function useChatSession(environmentId: string) {
 						id: makeId("tool"),
 						sessionId: targetSessionId,
 						role: "tool",
-						content: JSON.stringify({
+						content: buildToolPayloadString({
 							toolName: call.name,
 							input: call.input,
-							result: call.error ? call.error : call.output,
-							isError: Boolean(call.error),
+							output: call.output,
+							error: call.error,
 						}),
 						createdAt: turnStartedAt + next.length,
 						meta: { toolName: call.name, hookEventName: "tool_call_end" },
