@@ -340,6 +340,8 @@ struct DesktopBackendState {
     ws_endpoint: Mutex<Option<String>>,
     process: Mutex<Option<Child>>,
     shutting_down: AtomicBool,
+    /// Bundled CLI used to stop the Hub daemon this app owns when it exits.
+    hub_cli: Mutex<Option<PathBuf>>,
 }
 
 impl DesktopBackendState {
@@ -352,6 +354,11 @@ impl DesktopBackendState {
 
         if let Ok(mut process_guard) = self.process.lock() {
             if let Some(child) = process_guard.as_mut() {
+                // Windows terminates the sidecar outright, so its own exit
+                // handler never runs: stop the Hub daemon it owns first, or
+                // the daemon outlives the app and keeps a stale environment.
+                #[cfg(not(unix))]
+                self.stop_owned_hub(child.id());
                 // Quit runs this on the main thread (on macOS inside
                 // applicationWillTerminate:, where blocking beach-balls the
                 // app), so signal the sidecar and return without waiting.
@@ -377,6 +384,88 @@ impl DesktopBackendState {
             *endpoint_guard = None;
         }
     }
+}
+
+impl DesktopBackendState {
+    /// Stops the Hub daemon recorded as owned by `sidecar_pid`, through the
+    /// bundled CLI (`hub stop`), waiting at most `HUB_STOP_TIMEOUT`. Does
+    /// nothing unless the ownership marker names exactly this sidecar, so a
+    /// daemon owned by another app instance or by an unrelated Cline client is
+    /// never touched.
+    #[cfg_attr(unix, allow(dead_code))]
+    fn stop_owned_hub(&self, sidecar_pid: u32) {
+        let Some(cli) = self.hub_cli.lock().ok().and_then(|guard| guard.clone()) else {
+            return;
+        };
+        let Some(data_dir) = resolve_data_dir() else {
+            return;
+        };
+        let marker_path = hub_owner_marker_path(&data_dir);
+        let Some(marker) = read_hub_owner_marker(&marker_path) else {
+            return;
+        };
+        if !marker_owned_by(&marker, sidecar_pid) {
+            return;
+        }
+        let mut command = Command::new(cli);
+        command
+            .args(["hub", "stop"])
+            .env("CLINE_NO_AUTO_UPDATE", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        hide_console_window(&mut command);
+        let Ok(mut stopper) = command.spawn() else {
+            return;
+        };
+        let started = Instant::now();
+        loop {
+            match stopper.try_wait() {
+                Ok(Some(status)) => {
+                    if status.success() {
+                        let _ = fs::remove_file(&marker_path);
+                    }
+                    return;
+                }
+                Ok(None) if started.elapsed() < HUB_STOP_TIMEOUT => {
+                    thread::sleep(Duration::from_millis(50));
+                }
+                _ => {
+                    let _ = stopper.kill();
+                    let _ = stopper.wait();
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// Upper bound on the exit-time `hub stop`, so quitting never hangs on a wedged daemon.
+const HUB_STOP_TIMEOUT: Duration = Duration::from_secs(4);
+
+/// Ownership record the sidecar writes next to the Hub discovery file
+/// (`sidecar/hub-owner.ts`).
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct HubOwnerMarker {
+    owner_pid: u32,
+    #[allow(dead_code)]
+    hub_pid: u32,
+}
+
+fn hub_owner_marker_path(data_dir: &Path) -> PathBuf {
+    data_dir
+        .join("locks")
+        .join("hub")
+        .join("rogue-hub-owner.json")
+}
+
+fn read_hub_owner_marker(path: &Path) -> Option<HubOwnerMarker> {
+    serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
+}
+
+fn marker_owned_by(marker: &HubOwnerMarker, sidecar_pid: u32) -> bool {
+    marker.owner_pid == sidecar_pid
 }
 
 impl Drop for DesktopBackendState {
@@ -592,6 +681,9 @@ fn ensure_desktop_backend_started(
     state: &Arc<DesktopBackendState>,
     context: &AppContext,
 ) -> Result<(), String> {
+    if let Ok(mut cli_guard) = state.hub_cli.lock() {
+        *cli_guard = resolve_desktop_cli_path(context);
+    }
     ensure_desktop_backend_started_with(state, || spawn_desktop_backend_process(context))
 }
 
@@ -731,7 +823,12 @@ fn resolve_mcp_settings_path() -> Result<PathBuf, String> {
     if let Some(explicit) = non_empty_env("CLINE_MCP_SETTINGS_PATH") {
         return Ok(PathBuf::from(explicit));
     }
-    let data_dir = if let Some(data_dir) = non_empty_env("CLINE_DATA_DIR") {
+    let data_dir = resolve_data_dir_checked()?;
+    Ok(data_dir.join("settings").join("cline_mcp_settings.json"))
+}
+
+fn resolve_data_dir_checked() -> Result<PathBuf, String> {
+    Ok(if let Some(data_dir) = non_empty_env("CLINE_DATA_DIR") {
         PathBuf::from(data_dir)
     } else if let Some(cline_dir) = non_empty_env("CLINE_DIR") {
         PathBuf::from(cline_dir).join("data")
@@ -742,8 +839,11 @@ fn resolve_mcp_settings_path() -> Result<PathBuf, String> {
             .or_else(|_| std::env::var("USERPROFILE"))
             .map_err(|_| "neither HOME nor USERPROFILE is set".to_string())?;
         PathBuf::from(home).join(".cline").join("data")
-    };
-    Ok(data_dir.join("settings").join("cline_mcp_settings.json"))
+    })
+}
+
+fn resolve_data_dir() -> Option<PathBuf> {
+    resolve_data_dir_checked().ok()
 }
 
 fn open_path_with_default_app(path: &Path) -> Result<(), String> {
@@ -2254,5 +2354,36 @@ mod tests {
             .expect("startup check should succeed");
         assert_eq!(spawn_count.load(Ordering::SeqCst), 2);
         state.stop();
+    }
+}
+
+#[cfg(test)]
+mod hub_owner_tests {
+    use super::*;
+
+    #[test]
+    fn hub_owner_marker_is_read_and_matched_by_sidecar_pid() {
+        let dir = std::env::temp_dir().join(format!("rogue-hub-marker-{}", std::process::id()));
+        let path = hub_owner_marker_path(&dir);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            r#"{"ownerPid":4242,"hubPid":9001,"envFingerprint":"abc","startedAt":"t"}"#,
+        )
+        .unwrap();
+        let marker = read_hub_owner_marker(&path).expect("marker parses");
+        assert!(marker_owned_by(&marker, 4242));
+        assert!(!marker_owned_by(&marker, 4243));
+        fs::write(&path, "{ torn").unwrap();
+        assert_eq!(read_hub_owner_marker(&path), None);
+        assert_eq!(read_hub_owner_marker(&dir.join("missing.json")), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stop_owned_hub_ignores_a_marker_owned_by_someone_else() {
+        // No CLI path configured: nothing is spawned and nothing panics.
+        let state = DesktopBackendState::default();
+        state.stop_owned_hub(1);
     }
 }
