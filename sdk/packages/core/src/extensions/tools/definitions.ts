@@ -23,6 +23,7 @@ import {
 	MAX_READ_OUTPUT_CHARS,
 	MAX_SEARCH_OUTPUT_CHARS,
 } from "./executors/output-limits";
+import { WEB_TOOL_DESCRIPTION_RULE } from "./executors/web-safety";
 import {
 	coalesceOrphanReadRanges,
 	formatError,
@@ -52,6 +53,8 @@ import {
 	type SearchCodebaseInput,
 	SearchCodebaseInputSchema,
 	SearchCodebaseUnionInputSchema,
+	type SearchWebInput,
+	SearchWebInputSchema,
 	type SkillsInput,
 	SkillsInputSchema,
 	type StructuredCommandInput,
@@ -71,6 +74,7 @@ import type {
 	ToolOperationResult,
 	VerifySubmitExecutor,
 	WebFetchExecutor,
+	WebSearchExecutor,
 } from "./types";
 
 // =============================================================================
@@ -564,7 +568,10 @@ export function createWebFetchTool(
 		description:
 			"Fetch content from URLs and analyze them using the provided prompts. " +
 			"Use for retrieving documentation, API references, or any web content. " +
-			"Each request includes a URL and a prompt describing what information to extract. Fetch independent URLs together in one call, and call this tool in the same response as other independent tool calls.",
+			"Each request includes a URL and a prompt describing what information to extract. Fetch independent URLs together in one call, and call this tool in the same response as other independent tool calls. " +
+			"Only public http/https pages are fetched (localhost, private networks and cloud metadata addresses are blocked). " +
+			"Each result lists the source URL, fetch time and a content hash; cite those URLs in your answer. " +
+			WEB_TOOL_DESCRIPTION_RULE,
 		inputSchema: zodToJsonSchema(FetchWebContentInputSchema),
 		timeoutMs: timeoutMs * 2,
 		retryable: true,
@@ -599,6 +606,49 @@ export function createWebFetchTool(
 					},
 				),
 			);
+		},
+	});
+}
+
+/**
+ * Create the search_web tool
+ *
+ * Searches the public web through a key-free provider (see executors/web-search.ts).
+ */
+export function createWebSearchTool(
+	executor: WebSearchExecutor,
+	config: Pick<DefaultToolsConfig, "webFetchTimeoutMs"> = {},
+): AgentTool<SearchWebInput, ToolOperationResult> {
+	const timeoutMs = config.webFetchTimeoutMs ?? 30000;
+
+	return createTool<SearchWebInput, ToolOperationResult>({
+		name: "search_web",
+		description:
+			"Search the public web and get back titles, URLs and snippets. " +
+			"A search result is only a pointer: open the page with fetch_web_content before relying on it, and cite the URLs you used. " +
+			"Use for finding documentation, error messages, release notes and current facts. " +
+			WEB_TOOL_DESCRIPTION_RULE,
+		inputSchema: zodToJsonSchema(SearchWebInputSchema),
+		timeoutMs: timeoutMs * 2,
+		retryable: false,
+		maxRetries: 0,
+		execute: async (input, context) => {
+			const validated = validateWithZod(SearchWebInputSchema, input);
+			try {
+				const result = await withTimeout(
+					executor(validated.query, validated.max_results, context),
+					timeoutMs,
+					`Web search timed out after ${timeoutMs}ms`,
+				);
+				return { query: validated.query, result, success: true };
+			} catch (error) {
+				return {
+					query: validated.query,
+					result: "",
+					error: `Error searching the web: ${formatError(error)}`,
+					success: false,
+				};
+			}
 		},
 	});
 }
@@ -949,6 +999,9 @@ export function createDefaultTools(
 	// Add fetch_web_content tool if enabled and executor provided
 	if (enableWebFetch && executors.webFetch) {
 		tools.push(createWebFetchTool(executors.webFetch, config));
+	}
+	if (enableWebFetch && executors.webSearch) {
+		tools.push(createWebSearchTool(executors.webSearch, config));
 	}
 
 	// Add editor tool if enabled and executor provided,

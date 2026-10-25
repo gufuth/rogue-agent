@@ -98,6 +98,20 @@ export type WebFetchExecutor = (
 ) => Promise<string>;
 
 /**
+ * Executor for searching the public web
+ *
+ * @param query - Search query
+ * @param maxResults - Maximum results to return (executor applies its default)
+ * @param context - Tool execution context
+ * @returns Formatted result list (title, URL, snippet)
+ */
+export type WebSearchExecutor = (
+	query: string,
+	maxResults: number | undefined,
+	context: AgentToolContext,
+) => Promise<string>;
+
+/**
  * Executor for editing files
  *
  * @param input - Editor command input
@@ -206,6 +220,8 @@ export interface ToolExecutors {
 	bash?: ShellExecutor;
 	/** Web content fetching implementation */
 	webFetch?: WebFetchExecutor;
+	/** Web search implementation (search_web tool; enabled with enableWebFetch) */
+	webSearch?: WebSearchExecutor;
 	/** Filesystem editor implementation */
 	editor?: EditorExecutor;
 	/** Apply patch implementation */
@@ -230,6 +246,7 @@ export type DefaultToolName =
 	| "search_codebase"
 	| "run_commands"
 	| "fetch_web_content"
+	| "search_web"
 	| "apply_patch"
 	| "editor"
 	| "skills"
@@ -267,7 +284,7 @@ export interface DefaultToolsConfig {
 	enableBash?: boolean;
 
 	/**
-	 * Enable the fetch_web_content tool
+	 * Enable the fetch_web_content and search_web tools
 	 * @default true
 	 */
 	enableWebFetch?: boolean;

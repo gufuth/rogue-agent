@@ -78,6 +78,12 @@ const BASE_TOOL_CATALOG: readonly RuntimeToolCatalogEntry[] = [
 		headlessToolNames: ["fetch_web_content"],
 	},
 	{
+		id: "search_web",
+		description:
+			"Search the web with a key-free provider (DuckDuckGo HTML by default) and return titles, URLs and snippets.",
+		headlessToolNames: ["search_web"],
+	},
+	{
 		id: "skills",
 		description:
 			"Execute a configured skill within the main conversation when a matching skill exists for the task.",
@@ -131,6 +137,7 @@ const TOOL_NAME_TO_FLAG: Partial<
 	search_codebase: "enableSearch",
 	run_commands: "enableBash",
 	fetch_web_content: "enableWebFetch",
+	search_web: "enableWebFetch",
 	apply_patch: "enableApplyPatch",
 	editor: "enableEditor",
 	skills: "enableSkills",

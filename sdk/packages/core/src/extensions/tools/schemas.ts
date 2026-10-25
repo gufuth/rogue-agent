@@ -189,6 +189,20 @@ export const FetchWebContentInputSchema = z.object({
 });
 
 /**
+ * Schema for search_web tool input
+ */
+export const SearchWebInputSchema = z.object({
+	query: z.string().min(2).max(500).describe("The web search query"),
+	max_results: z
+		.number()
+		.int()
+		.min(1)
+		.max(20)
+		.optional()
+		.describe("Maximum number of results to return (default 8)"),
+});
+
+/**
  * Schema for editor tool input
  */
 export const EditFileInputSchema = z
@@ -328,6 +342,7 @@ export type WebFetchRequest = z.infer<typeof WebFetchRequestSchema>;
 /**
  * Input for the fetch_web_content tool
  */
+export type SearchWebInput = z.infer<typeof SearchWebInputSchema>;
 export type FetchWebContentInput = z.infer<typeof FetchWebContentInputSchema>;
 
 /**

@@ -22,6 +22,11 @@ import {
 	createWebFetchExecutor,
 	type WebFetchExecutorOptions,
 } from "./web-fetch";
+import { WebSourceLedger } from "./web-safety";
+import {
+	createWebSearchExecutor,
+	type WebSearchExecutorOptions,
+} from "./web-search";
 
 // Re-export individual executors and their options types
 export {
@@ -52,6 +57,11 @@ export {
 	createWebFetchExecutor,
 	type WebFetchExecutorOptions,
 } from "./web-fetch";
+export { WebSourceLedger } from "./web-safety";
+export {
+	createWebSearchExecutor,
+	type WebSearchExecutorOptions,
+} from "./web-search";
 
 /**
  * Options for creating default executors
@@ -61,6 +71,7 @@ export interface DefaultExecutorsOptions {
 	search?: SearchExecutorOptions;
 	bash?: ShellExecutorOptions;
 	webFetch?: WebFetchExecutorOptions;
+	webSearch?: WebSearchExecutorOptions;
 	applyPatch?: ApplyPatchExecutorOptions;
 	editor?: EditorExecutorOptions;
 }
@@ -97,11 +108,23 @@ export function createDefaultShellExecutor(options: ShellExecutorOptions = {}) {
 export function createDefaultExecutors(
 	options: DefaultExecutorsOptions = {},
 ): ToolExecutors {
+	// One ledger shared by fetch and search so a session has one source list.
+	const sourceLedger =
+		options.webFetch?.sourceLedger ??
+		options.webSearch?.sourceLedger ??
+		new WebSourceLedger();
 	return {
 		readFile: createFileReadExecutor(options.fileRead),
 		search: createSearchExecutor(options.search),
 		bash: createDefaultShellExecutor(options.bash),
-		webFetch: createWebFetchExecutor(options.webFetch),
+		webFetch: createWebFetchExecutor({
+			...options.webFetch,
+			sourceLedger: options.webFetch?.sourceLedger ?? sourceLedger,
+		}),
+		webSearch: createWebSearchExecutor({
+			...options.webSearch,
+			sourceLedger: options.webSearch?.sourceLedger ?? sourceLedger,
+		}),
 		applyPatch: createApplyPatchExecutor(options.applyPatch),
 		editor: createEditorExecutor(options.editor),
 	};
