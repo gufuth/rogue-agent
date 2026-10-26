@@ -5,6 +5,7 @@ import {
 	type ProviderAuthInfo,
 } from "@cline/shared/browser";
 import { AttachmentDropZone } from "@cline/ui";
+import { normalizeTitle } from "@/components/utils";
 import { Loader2, LoaderCircle } from "lucide-react";
 import dynamic from "next/dynamic";
 import {
@@ -306,12 +307,18 @@ function CloudProvisioningPane({ phase }: { phase: string }) {
 	);
 }
 
-function toThreadTitle(options: { title?: string; prompt?: string }): string {
-	const preferredTitle = options.title?.trim();
+function toThreadTitle(options: {
+	title?: string;
+	prompt?: string;
+}): string {
+	// Through the display formatter, so a stored title or prompt that still
+	// carries a (possibly cut-off) user_input wrapper never shows its tags
+	// (LIVE_APP_TESTS_6 bug 14).
+	const preferredTitle = normalizeTitle(options.title);
 	if (preferredTitle) {
 		return preferredTitle.slice(0, 70);
 	}
-	const line = options.prompt?.trim().split("\n")[0]?.trim();
+	const line = normalizeTitle(options.prompt).split("\n")[0]?.trim();
 	if (line) return line.slice(0, 70);
 	return "New session";
 }
