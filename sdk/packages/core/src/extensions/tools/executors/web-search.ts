@@ -9,6 +9,12 @@
  *    an HTML page meant for browsers, not a documented API, so its markup can
  *    change and it can answer with a bot challenge when used heavily. Rogue
  *    Agent does not try to get around a challenge; it reports it.
+ *    When DuckDuckGo answers with a bot check or an HTTP refusal, the search is
+ *    tried once on Brave Search's public HTML results page
+ *    (https://search.brave.com/search), also key-free. That is an automatic
+ *    fallback to a different, ordinary results page. It is not a way around a
+ *    challenge: if Brave also answers with a challenge, the tool stops and says
+ *    so. Turn the fallback off with `ROGUE_WEB_SEARCH_FALLBACK=off`.
  *  - `searxng`: a SearXNG instance the user runs or trusts, JSON output.
  *    Configure with `ROGUE_SEARXNG_URL` (or the `searxngUrl` option). That
  *    address is the user's own setting, so it is exempt from the private
@@ -53,6 +59,8 @@ export interface WebSearchExecutorOptions {
 	/** @default 1_000_000 */
 	maxResponseBytes?: number;
 	userAgent?: string;
+	/** Try Brave's public results page when DuckDuckGo refuses. Default true; env ROGUE_WEB_SEARCH_FALLBACK=off disables. */
+	fallback?: boolean;
 	sourceLedger?: WebSourceLedger;
 	resolver?: HostResolver;
 	fetchImpl?: typeof fetch;
@@ -60,6 +68,7 @@ export interface WebSearchExecutorOptions {
 }
 
 const DDG_ENDPOINT = "https://html.duckduckgo.com/html/";
+const BRAVE_ENDPOINT = "https://search.brave.com/search";
 
 function stripTags(html: string): string {
 	return decodeHtmlEntities(html.replace(/<[^>]+>/g, ""))
@@ -121,6 +130,51 @@ export function parseDuckDuckGoHtml(html: string): WebSearchResultItem[] {
 	return out;
 }
 
+/** Pull title/url/snippet out of Brave Search's public HTML results page. */
+export function parseBraveHtml(html: string): WebSearchResultItem[] {
+	const out: WebSearchResultItem[] = [];
+	const starts: number[] = [];
+	const startRe = /<div[^>]*class="snippet\b[^"]*"[^>]*data-type="web"[^>]*>/gi;
+	for (const m of html.matchAll(startRe)) starts.push(m.index as number);
+	for (let i = 0; i < starts.length; i++) {
+		const block = html.slice(starts[i] as number, starts[i + 1] ?? html.length);
+		const a = /<a[^>]*href="(https?:\/\/[^"]+)"/i.exec(block);
+		if (!a) continue;
+		let url: string;
+		try {
+			url = new URL(decodeHtmlEntities(a[1] as string)).toString();
+		} catch {
+			continue;
+		}
+		const title =
+			/<div[^>]*class="[^"]*\bsearch-snippet-title\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(
+				block,
+			) ?? /<div[^>]*class="title\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(block);
+		const snip = /<div[^>]*class="content\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(
+			block,
+		);
+		out.push({
+			title: title ? stripTags(title[1] as string) : "",
+			url,
+			snippet: snip ? stripTags(snip[1] as string) : "",
+		});
+	}
+	return out;
+}
+
+/** Plain, actionable text for when every key-free route refused. No bypass is attempted. */
+export function searchBlockedMessage(
+	why: string,
+	fallbackTried: boolean,
+): string {
+	return [
+		"Web search is blocked right now.",
+		`${why.trim()}${fallbackTried ? "" : " The Brave fallback is switched off."}`.trim(),
+		"Rogue Agent does not try to get past a bot check.",
+		"What you can do: (1) ask the user for the page address and use fetch_web_content on it; (2) wait a few minutes and search again; (3) ask the user to set up a SearXNG server they trust: set ROGUE_WEB_SEARCH_PROVIDER=searxng and ROGUE_SEARXNG_URL=<its address> (see CONFIG_GUIDE.md).",
+	].join(" ");
+}
+
 function looksLikeBotChallenge(html: string): boolean {
 	return /anomaly|captcha|unusual traffic|challenge-form|verify you are (a )?human/i.test(
 		html,
@@ -165,6 +219,9 @@ export function createWebSearchExecutor(
 	const defaultMax = options.maxResults ?? 8;
 	const maxBytes = options.maxResponseBytes ?? 1_000_000;
 	const userAgent = options.userAgent ?? DEFAULT_WEB_USER_AGENT;
+	const fallbackOn =
+		options.fallback ??
+		env.ROGUE_WEB_SEARCH_FALLBACK?.trim().toLowerCase() !== "off";
 	const ledger = options.sourceLedger ?? new WebSourceLedger();
 	const now = options.now ?? (() => new Date());
 
@@ -214,12 +271,12 @@ export function createWebSearchExecutor(
 				context.signal?.removeEventListener("abort", onAbort);
 			}
 		} else {
-			providerLabel = "DuckDuckGo HTML endpoint (no key)";
-			const target = new URL(DDG_ENDPOINT);
-			target.searchParams.set("q", q);
-			let result: Awaited<ReturnType<typeof guardedFetch>>;
-			try {
-				result = await guardedFetch(target.toString(), {
+			const fetchPage = async (endpoint: string) => {
+				const target = new URL(endpoint);
+				target.searchParams.set("q", q);
+				if (endpoint === BRAVE_ENDPOINT)
+					target.searchParams.set("source", "web");
+				const result = await guardedFetch(target.toString(), {
 					timeoutMs,
 					maxBytes,
 					maxRedirects: 2,
@@ -228,21 +285,45 @@ export function createWebSearchExecutor(
 					resolver: options.resolver,
 					fetchImpl: options.fetchImpl,
 				});
-			} catch (error) {
-				if (error instanceof WebSafetyError && error.code === "http_error") {
-					throw new Error(
-						`Search provider refused the request (${error.message}). It may be rate limiting; wait and retry, or set ROGUE_WEB_SEARCH_PROVIDER=searxng with ROGUE_SEARXNG_URL.`,
-					);
+				return decodeBody(result.bytes, result.contentType);
+			};
+			// null = this route refused or showed a bot check (reason added to `why`).
+			let why = "";
+			const tryRoute = async (
+				endpoint: string,
+				parse: (html: string) => WebSearchResultItem[],
+				name: string,
+			): Promise<WebSearchResultItem[] | null> => {
+				try {
+					const html = await fetchPage(endpoint);
+					const found = parse(html);
+					if (found.length === 0 && looksLikeBotChallenge(html)) {
+						why += `${name} showed a bot check. `;
+						return null;
+					}
+					return found;
+				} catch (error) {
+					if (error instanceof WebSafetyError && error.code === "http_error") {
+						why += `${name} refused the request (${error.message}). `;
+						return null;
+					}
+					throw error;
 				}
-				throw error;
+			};
+			let found = await tryRoute(
+				DDG_ENDPOINT,
+				parseDuckDuckGoHtml,
+				"DuckDuckGo",
+			);
+			providerLabel = "DuckDuckGo HTML endpoint (no key)";
+			if (found === null && fallbackOn) {
+				found = await tryRoute(BRAVE_ENDPOINT, parseBraveHtml, "Brave Search");
+				providerLabel =
+					"Brave Search HTML page (no key; DuckDuckGo refused first)";
 			}
-			const html = decodeBody(result.bytes, result.contentType);
-			items = parseDuckDuckGoHtml(html);
-			if (items.length === 0 && looksLikeBotChallenge(html)) {
-				throw new Error(
-					"Search provider returned a bot check instead of results. Not bypassed. Wait and retry later, ask the user for a URL, or configure a SearXNG instance (ROGUE_WEB_SEARCH_PROVIDER=searxng, ROGUE_SEARXNG_URL).",
-				);
-			}
+			if (found === null)
+				throw new Error(searchBlockedMessage(why, fallbackOn));
+			items = found;
 		}
 
 		const fetchedAt = now().toISOString();
