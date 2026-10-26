@@ -105,7 +105,7 @@ export function AgentConversationLayout({
 									"mx-auto flex w-full max-w-240 flex-col px-6 max-[720px]:px-4",
 									welcomeSetup
 										? "min-h-full justify-end py-8"
-										: "pb-16 pt-[clamp(1rem,calc(22vh-2rem),17rem)] max-[720px]:pb-12 max-[720px]:pt-10",
+										: "pb-16 pt-[clamp(1rem,calc(22vh-2rem),17rem)] max-[720px]:pb-12 max-[720px]:pt-10 [@media(max-height:620px)]:pb-6! [@media(max-height:620px)]:pt-4!",
 								)
 							: "contents"
 					}
@@ -125,7 +125,9 @@ export function AgentConversationLayout({
 					{welcome ? welcomeSetup : null}
 					<div
 						className={clsx(
-							welcome ? "mt-4 w-full" : "z-20 shrink-0 px-6 pb-6",
+							welcome
+								? "mt-4 w-full"
+								: "z-20 shrink-0 px-6 pb-6 [@media(max-height:560px)]:pb-3",
 							welcome && hideWelcomeComposer && "hidden",
 						)}
 						key="persistent-composer"

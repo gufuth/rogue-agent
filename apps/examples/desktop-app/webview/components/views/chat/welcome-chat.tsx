@@ -462,9 +462,13 @@ export function WelcomeScreen({
 			welcomeHeader={
 				<div className="cline-view-enter">
 					<h1 className="sr-only">What would you like to build?</h1>
-					<AgentWelcomeHero />
+					{/* The mascot is decoration; on a short window the toolbar below
+					    it matters more, so it gives up its 220px. */}
+					<div className="[@media(max-height:620px)]:hidden">
+						<AgentWelcomeHero />
+					</div>
 
-					<div className="mt-11 flex min-w-0 items-center gap-2">
+					<div className="mt-11 flex min-w-0 items-center gap-2 [@media(max-height:620px)]:mt-0">
 						{environmentSelector}
 						<WelcomeWorkspaceControls
 							cloudBranch={cloudBranch}

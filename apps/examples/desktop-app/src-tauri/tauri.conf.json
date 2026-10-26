@@ -23,7 +23,7 @@
 				"width": 1500,
 				"height": 980,
 				"minWidth": 720,
-				"minHeight": 480,
+				"minHeight": 560,
 				"resizable": true,
 				"titleBarStyle": "Overlay",
 				"hiddenTitle": true,
