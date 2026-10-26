@@ -251,6 +251,7 @@ export function createRoutingController(options: {
 
 			const retry =
 				classified.transient ||
+				classified.kind === "provider_routing" ||
 				classified.kind === "auth" ||
 				classified.kind === "insufficient_credit"
 					? decideRetry({

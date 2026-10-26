@@ -89,6 +89,28 @@ export function decideRetry(ctx: RetryContext): RetryDecision {
 			actionable: true,
 		};
 	}
+	// The routing 404 (no provider fits the provider settings) is not
+	// transient and never retried automatically, but the user can change the
+	// settings and send again from the banner like any other failure
+	// (LIVE_APP_TESTS_7 new bug 4). Each press is the user's, so it is not
+	// capped by MAX_APP_RETRIES.
+	if (error.kind === "provider_routing") {
+		if (ctx.toolsInFlight) {
+			return {
+				action: "stop",
+				message:
+					"A tool call may have been interrupted. Check the workspace before continuing so nothing runs twice.",
+				actionable: true,
+			};
+		}
+		return {
+			action: "retry",
+			delayMs: 0,
+			sameModel: true,
+			automatic: false,
+			message: `${describeErrorKind(error.kind)}${already} Change the provider settings in Settings > Routing if needed, then press "${RETRY_BUTTON_LABEL}", or continue with another model.`,
+		};
+	}
 	if (!error.transient) {
 		return {
 			action: "stop",

@@ -82,6 +82,40 @@ describe("controller (bugs 4, 5, 6, 7, 11, 12)", () => {
 		expect(plan.takeover.mode).toBe("offer");
 	});
 
+	it("LIVE_APP_TESTS_7 new bug 4: the routing 404 banner offers Try again, never on its own", () => {
+		const { controller, log } = rig();
+		const plan = controller.handleFailure({
+			sessionId: "s",
+			current: KIMI,
+			error: { message: ROUTING_404, status: 404 },
+			toolsInFlight: false,
+		});
+		expect(plan.retry?.action).toBe("retry");
+		expect(plan.retry?.action === "retry" && plan.retry.automatic).toBe(false);
+		expect(plan.headline).toContain("Try again");
+		expect(plan.headline).toContain("Settings > Routing");
+		expect(log.events("s").some((e) => e.type === "retry-offered")).toBe(true);
+		// Still offered with automatic retry turned on: never resent by itself.
+		const auto = decideRetry({
+			error: classifyRoutingError({ message: ROUTING_404, status: 404 }),
+			appAttempts: 3,
+			cancelled: false,
+			toolsInFlight: false,
+			autoRetryEnabled: true,
+		});
+		expect(auto.action === "retry" && auto.automatic).toBe(false);
+		// Stop still wins.
+		expect(
+			decideRetry({
+				error: classifyRoutingError({ message: ROUTING_404, status: 404 }),
+				appAttempts: 0,
+				cancelled: true,
+				toolsInFlight: false,
+				autoRetryEnabled: false,
+			}).action,
+		).toBe("stop");
+	});
+
 	it("bug 7: an in-stream provider error offers both retry and another model", () => {
 		const { controller } = rig();
 		const plan = controller.handleFailure({
