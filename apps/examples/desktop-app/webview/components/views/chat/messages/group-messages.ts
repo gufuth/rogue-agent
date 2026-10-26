@@ -1,5 +1,6 @@
 import type { AgentMessageRole } from "@cline/ui/components/agent-chat";
 import type { ChatMessage } from "@/lib/chat-schema";
+import { appNotePromptKind } from "@/lib/routing/handoff";
 import { parseToolPayload } from "./tool-summaries";
 
 export type ChatRenderItem =
@@ -46,6 +47,44 @@ export function isSystemSteeringMessage(message: ChatMessage): boolean {
 		message.meta?.userRunSpan === 0 &&
 		message.content.trimStart().startsWith("[SYSTEM]")
 	);
+}
+
+/**
+ * The app's own notes that travel as user turns (a handoff note to the next
+ * model, the retry resend after a temporary provider error). The person did
+ * not write them, so they render as one-line system notes, never open a new
+ * turn, and never anchor the scroll or the outline (LIVE_APP_TESTS_7 new
+ * bugs 5 and 7).
+ */
+export function appNoteKind(message: ChatMessage): "handoff" | "retry" | null {
+	if (message.role !== "user") return null;
+	return appNotePromptKind(message.content);
+}
+
+/** Steering notes and app notes: user-role rows the person did not write. */
+export function isMachineryUserMessage(message: ChatMessage): boolean {
+	return isSystemSteeringMessage(message) || appNoteKind(message) !== null;
+}
+
+/**
+ * Error rows a later answer recovered from: an assistant message with text
+ * comes after them before the next user turn. They are shown muted instead
+ * of as a red failure box once the automatic retry succeeded.
+ */
+export function recoveredErrorIds(messages: ChatMessage[]): Set<string> {
+	const recovered = new Set<string>();
+	let answeredLater = false;
+	for (let index = messages.length - 1; index >= 0; index--) {
+		const message = messages[index];
+		if (message.role === "assistant" && message.content.trim()) {
+			answeredLater = true;
+		} else if (message.role === "user" && !isMachineryUserMessage(message)) {
+			answeredLater = false;
+		} else if (message.role === "error" && answeredLater) {
+			recovered.add(message.id);
+		}
+	}
+	return recovered;
 }
 
 export function hasMessageReasoning(message: ChatMessage): boolean {
@@ -140,7 +179,7 @@ export type CollapseWorkOptions = {
 function isCollapsibleWorkItem(item: ChatRenderItem): boolean {
 	if (item.type === "tools") return true;
 	if (item.type !== "message") return false;
-	if (isSystemSteeringMessage(item.message)) return true;
+	if (isMachineryUserMessage(item.message)) return true;
 	return (
 		item.message.role === "assistant" &&
 		!item.message.images?.length &&
@@ -214,7 +253,7 @@ export function collapseCompletedWork(
 		if (
 			item.type === "message" &&
 			item.message.role === "user" &&
-			!isSystemSteeringMessage(item.message)
+			!isMachineryUserMessage(item.message)
 		) {
 			lastUserIndex = index;
 			break;

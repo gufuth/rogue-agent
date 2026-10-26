@@ -40,7 +40,8 @@ import {
 	collapseCompletedWork,
 	getThoughtDurationMilliseconds,
 	groupChatMessages,
-	isSystemSteeringMessage,
+	isMachineryUserMessage,
+	recoveredErrorIds,
 } from "./messages/group-messages";
 import { ChatImageLightbox } from "./messages/image-lightbox";
 import { MessageBubble } from "./messages/message-bubble";
@@ -237,13 +238,14 @@ function ChatMessagesImpl({
 			}),
 		[messages, collapseTrailingRun],
 	);
+	const recoveredErrors = useMemo(() => recoveredErrorIds(messages), [messages]);
 	const isRunActive =
 		status === "starting" || status === "running" || status === "stopping";
 	const lastUserItemIndex = renderItems.findLastIndex(
 		(item) =>
 			item.type === "message" &&
 			item.message.role === "user" &&
-			!isSystemSteeringMessage(item.message),
+			!isMachineryUserMessage(item.message),
 	);
 	// Mid-run the thinking indicator's replacement (the next tool or thinking
 	// row) joins the tight run group, so the indicator must sit at that same
@@ -605,6 +607,7 @@ function ChatMessagesImpl({
 												isStreaming={streamingMessageId === child.message.id}
 												key={child.message.id}
 												message={child.message}
+												recoveredError={recoveredErrors.has(child.message.id)}
 												onCopyMessage={handleCopyMessage}
 												onExpandImage={handleExpandImage}
 												wasCopied={copiedMessageId === child.message.id}
@@ -663,7 +666,7 @@ function ChatMessagesImpl({
 											messageId={message.id}
 											scrollAnchor={
 												message.role === "user" &&
-												!isSystemSteeringMessage(message)
+												!isMachineryUserMessage(message)
 											}
 										>
 											<MessageBubble
@@ -676,6 +679,7 @@ function ChatMessagesImpl({
 												isStreaming={streamingMessageId === message.id}
 												key={message.id}
 												message={message}
+												recoveredError={recoveredErrors.has(message.id)}
 												runCount={userRunCountByMessage.get(message)}
 												onExpandImage={handleExpandImage}
 												onCopyMessage={handleCopyMessage}

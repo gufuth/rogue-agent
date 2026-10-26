@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/tooltip";
 import type { ChatMessage } from "@/lib/chat-schema";
 import { formatChatMessageContent } from "./message-content";
-import { isSystemSteeringMessage } from "./messages/group-messages";
+import { isMachineryUserMessage } from "./messages/group-messages";
 
 export function TranscriptOutline({ messages }: { messages: ChatMessage[] }) {
 	const { scrollToMessage } = useMessageScroller();
@@ -41,7 +41,7 @@ export function TranscriptOutline({ messages }: { messages: ChatMessage[] }) {
 		() =>
 			messages.filter(
 				(message) =>
-					message.role === "user" && !isSystemSteeringMessage(message),
+					message.role === "user" && !isMachineryUserMessage(message),
 			),
 		[messages],
 	);

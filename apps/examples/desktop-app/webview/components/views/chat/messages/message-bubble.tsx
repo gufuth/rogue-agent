@@ -29,7 +29,7 @@ import { cn } from "@/lib/utils";
 import { MemoizedMarkdown } from "../../../ui/markdown";
 import { formatChatMessageContent } from "../message-content";
 import { RunErrorText } from "../run-error-text";
-import { isSystemSteeringMessage } from "./group-messages";
+import { appNoteKind, isSystemSteeringMessage } from "./group-messages";
 import { MessageImageCarousel } from "./image-carousel";
 import { ReasoningBlock } from "./reasoning-block";
 
@@ -116,6 +116,7 @@ export const MessageBubble = memo(function MessageBubble({
 	forkError,
 	isLastAssistantMessage = false,
 	followsWorkingRows = false,
+	recoveredError = false,
 	onFixCredentials,
 	reasoningContent,
 	reasoningRedacted,
@@ -151,6 +152,9 @@ export const MessageBubble = memo(function MessageBubble({
 	/** Pulls the bubble closer to the working rows (tool calls/run summary)
 	 * directly above it, which it answers. */
 	followsWorkingRows?: boolean;
+	/** An error row a later answer recovered from (the automatic retry
+	 * worked): shown as a muted note, not a red failure box. */
+	recoveredError?: boolean;
 	/** Opens the page where the credentials of a failed turn's provider can
 	 * be fixed (Settings → Account for Cline, Settings → Providers otherwise). */
 	onFixCredentials?: (target: "account" | "models") => void;
@@ -168,6 +172,45 @@ export const MessageBubble = memo(function MessageBubble({
 	// machinery (never a turn boundary, an answer, or a run-count increment).
 	if (isSystemSteeringMessage(message)) {
 		return null;
+	}
+	// The app's own notes sent as user turns (handoff note, retry resend) and
+	// failures a retry already recovered from read as one quiet system line,
+	// with the full text one click away (LIVE_APP_TESTS_7 new bugs 5 and 7).
+	const noteKind = appNoteKind(message);
+	if (noteKind || (isError && recoveredError)) {
+		const summary =
+			noteKind === "handoff"
+				? "Handoff note sent to the next model"
+				: noteKind === "retry"
+					? "Retried after a temporary provider error"
+					: "A provider error interrupted this run; the retry recovered";
+		const detailText = noteKind
+			? message.content
+			: formatChatMessageContent(
+					message.role,
+					message.content,
+					message.meta?.providerId,
+					message.meta?.providerAuth,
+					message.meta?.messageKind,
+				);
+		return (
+			<AgentMessage
+				className={cn("relative flex flex-col", followsWorkingRows && "-mt-2")}
+				data-app-note={noteKind ?? "recovered-error"}
+				from={noteKind ? "system" : "status"}
+			>
+				<MessageContent className="flex min-w-0 flex-col text-xs">
+					<details className="group">
+						<summary className="cursor-pointer select-none list-none text-muted-foreground hover:text-foreground">
+							{summary}
+						</summary>
+						<div className="cline-chat-selectable mt-1 whitespace-pre-wrap wrap-break-word text-muted-foreground">
+							{detailText}
+						</div>
+					</details>
+				</MessageContent>
+			</AgentMessage>
+		);
 	}
 	const displayContent = formatChatMessageContent(
 		message.role,

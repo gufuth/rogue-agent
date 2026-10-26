@@ -8,7 +8,13 @@ import {
 	formatThoughtLabel,
 	getThoughtDurationMilliseconds,
 	groupChatMessages,
+	isMachineryUserMessage,
+	recoveredErrorIds,
 } from "./group-messages";
+import {
+	HANDOFF_PROMPT_PREFIX,
+	RETRY_CONTINUATION_PROMPT,
+} from "@/lib/routing/handoff";
 
 function makeMessage(
 	overrides: Partial<ChatMessage> & { id: string },
@@ -740,5 +746,61 @@ describe("formatThoughtLabel", () => {
 		expect(formatThoughtLabel(0)).toBe("Thought for 0s");
 		expect(formatThoughtLabel(120)).toBe("Thought for 1s");
 		expect(formatThoughtLabel(2_600)).toBe("Thought for 3s");
+	});
+});
+
+describe("app notes and recovered errors (LIVE_APP_TESTS_7 new bugs 5 and 7)", () => {
+	const user = (id: string, content: string, createdAt = 1) =>
+		makeMessage({ id, role: "user", content, createdAt });
+
+	it("treats the retry resend and a handoff note as machinery, not the person", () => {
+		expect(isMachineryUserMessage(user("r", RETRY_CONTINUATION_PROMPT))).toBe(true);
+		expect(
+			isMachineryUserMessage(user("h", `${HANDOFF_PROMPT_PREFIX}model a.`)),
+		).toBe(true);
+		expect(isMachineryUserMessage(user("u", "Fix the build"))).toBe(false);
+	});
+
+	it("marks an error row recovered once a later answer follows it", () => {
+		const messages = [
+			user("u1", "Fix the build", 1),
+			makeMessage({ id: "e1", role: "error", content: "The run failed: x", createdAt: 2 }),
+			user("r1", RETRY_CONTINUATION_PROMPT, 3),
+			makeMessage({ id: "a1", content: "Done.", createdAt: 4 }),
+			user("u2", "Now the tests", 5),
+			makeMessage({ id: "e2", role: "error", content: "The run failed: y", createdAt: 6 }),
+		];
+		expect([...recoveredErrorIds(messages)]).toEqual(["e1"]);
+	});
+
+	it("does not mark an error recovered by an answer to a later user turn", () => {
+		const messages = [
+			makeMessage({ id: "e1", role: "error", content: "The run failed: x", createdAt: 1 }),
+			user("u2", "Try something else", 2),
+			makeMessage({ id: "a2", content: "Ok.", createdAt: 3 }),
+		];
+		expect(recoveredErrorIds(messages).size).toBe(0);
+	});
+
+	it("a retry note never ends the user turn when runs collapse", () => {
+		const items = groupChatMessages([
+			user("u1", "Fix the build", 1),
+			makeMessage({ id: "e1", role: "error", content: "The run failed: x", createdAt: 2 }),
+			user("r1", RETRY_CONTINUATION_PROMPT, 3),
+			makeMessage({ id: "a1", content: "Done.", createdAt: 4 }),
+		]);
+		const collapsed = collapseCompletedWork(items, { collapseTrailingRun: false });
+		const userRows = collapsed.filter(
+			(item) =>
+				item.type === "message" &&
+				item.message.role === "user" &&
+				!isMachineryUserMessage(item.message),
+		);
+		expect(userRows).toHaveLength(1);
+		expect(
+			collapsed.some(
+				(item) => item.type === "message" && item.message.id === "r1",
+			),
+		).toBe(true);
 	});
 });
