@@ -14,7 +14,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ClineLogo } from "@/components/cline-logo";
 import { ImportSessionsDialog } from "@/components/import-sessions-dialog";
-import { RogueMascot } from "@/components/rogue-mascot/rogue-mascot";
+import { RogueStage } from "@/components/rogue-mascot/rogue-stage";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import {
@@ -31,12 +31,15 @@ import { useClineSignIn } from "@/hooks/use-cline-sign-in";
 import { useOAuthUserCode } from "@/hooks/use-oauth-user-code";
 import { isClineAccountNotAuthenticatedResult } from "@/lib/cline-account-state";
 import { desktopClient, openExternalUrl } from "@/lib/desktop-client";
-import { markOnboardingCompleted } from "@/lib/onboarding";
-import { getDefaultProfile, OPENROUTER_PROVIDER_ID } from "@/lib/model-profiles";
+import {
+	getDefaultProfile,
+	OPENROUTER_PROVIDER_ID,
+} from "@/lib/model-profiles";
 import {
 	readModelSelectionStorageFromWindow,
 	writeModelSelectionStorageToWindow,
 } from "@/lib/model-selection";
+import { markOnboardingCompleted } from "@/lib/onboarding";
 import {
 	CLINE_DASHBOARD_URL,
 	getProviderApiKeyUrl,
@@ -309,15 +312,24 @@ function WelcomeStep({ onContinue }: { onContinue: () => void }) {
 	return (
 		<OnboardingContent surface="transparent">
 			<div className="flex flex-col items-center py-4 text-center">
+				{/* Medium Agent Stage: the black operative never sits bare on the
+				    dark onboarding surface. */}
 				<div className="flex w-full justify-center" data-onboarding-mascot>
-					<RogueMascot size={176} state="idle" />
+					<RogueStage
+						className="w-full max-w-sm"
+						mascotSize={128}
+						state="idle"
+						variant="panel"
+					/>
 				</div>
-				<h1 className="mt-5 text-4xl font-semibold text-foreground">Rogue Agent</h1>
+				<h1 className="mt-5 text-4xl font-semibold text-foreground">
+					Rogue Agent
+				</h1>
 				<p className="mt-2 text-lg text-foreground">Build software your way</p>
 				<p className="mt-6 text-md text-muted-foreground">
-					Rogue Agent is an AI coding agent. It reads your code, edits files, runs
-					commands, and works through tasks with you — in any project on your
-					machine.
+					Rogue Agent is an AI coding agent. It reads your code, edits files,
+					runs commands, and works through tasks with you — in any project on
+					your machine.
 				</p>
 				<Button
 					className="mt-8 w-full max-w-64"

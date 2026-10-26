@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { RogueMascot } from "@/components/rogue-mascot/rogue-mascot";
+import { RogueStage } from "@/components/rogue-mascot/rogue-stage";
 import { Badge } from "@/components/ui/badge";
 import { isBetaVersion, productNameForVersion } from "@/lib/app-channel";
 import { formatBuildLabel } from "@/lib/build-info";
@@ -55,27 +55,35 @@ function UpdateRow() {
 
 /**
  * The identity pair from the Build 14 brand package: the Alias R is the
- * signature (Windows icon, taskbar), the operative is its character.
+ * signature (Windows icon, taskbar), the operative is its character. An
+ * editorial composition on the pale Agent Stage, the same in light and dark,
+ * so neither black mark ever sits on a dark surface. Text on the Stage uses
+ * the Stage ink, not the app's theme colors.
  */
 function IdentityRow() {
 	return (
-		<div
-			className="flex flex-wrap items-center gap-6 border-b py-4"
-			data-testid="about-identity"
-		>
-			{/* biome-ignore lint/performance/noImgElement: static export, local brand file */}
-			<img
-				alt="Rogue Agent R mark"
-				className="size-14 shrink-0"
-				draggable={false}
-				height={56}
-				src="/rogue-agent/assets/mark/app-icon-blue.svg"
-				width={56}
-			/>
-			<RogueMascot size={112} state="idle" />
-			<p className="min-w-48 flex-1 text-base text-foreground">
-				Independent of everyone else. Accountable to you.
-			</p>
+		<div className="border-b py-4" data-testid="about-identity">
+			<RogueStage
+				after={
+					<p className="ra-about-stage__tagline">
+						Independent of everyone else. Accountable to you.
+					</p>
+				}
+				className="ra-about-stage"
+				mascotSize={128}
+				state="idle"
+				variant="hero"
+			>
+				{/* biome-ignore lint/performance/noImgElement: static export, local brand file */}
+				<img
+					alt="Rogue Agent R mark"
+					className="size-14 shrink-0"
+					draggable={false}
+					height={56}
+					src="/rogue-agent/assets/mark/app-icon-blue.svg"
+					width={56}
+				/>
+			</RogueStage>
 		</div>
 	);
 }
@@ -111,9 +119,8 @@ export function AboutContent() {
 						Built on open source
 					</p>
 					<p className="text-sm text-muted-foreground">
-						Rogue Agent is a Windows desktop coding agent. It runs on your
-						own OpenRouter key and keeps its settings and history in its own
-						folder.
+						Rogue Agent is a Windows desktop coding agent. It runs on your own
+						OpenRouter key and keeps its settings and history in its own folder.
 					</p>
 				</div>
 				<div className="flex flex-col gap-1 py-4" data-testid="about-licenses">

@@ -11,7 +11,7 @@ import { Cloud } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgendaTaskReviewDialog } from "@/components/agenda-task-review-dialog";
-import { RogueMascot } from "@/components/rogue-mascot/rogue-mascot";
+import { RogueStage } from "@/components/rogue-mascot/rogue-stage";
 import { useAccount } from "@/contexts/account-context";
 import { useWorkspace } from "@/contexts/workspace-context";
 import { isAgendaTaskExpired, useAgendaTasks } from "@/hooks/use-agenda-tasks";
@@ -463,52 +463,56 @@ export function WelcomeScreen({
 				<div className="cline-view-enter">
 					<h1 className="sr-only">What would you like to build?</h1>
 					{/* Rogue Agent operative, idle: nothing is running on the welcome
-					    screen. Sized by window height so a short window (down to
-					    the 560px minimum) keeps both the mascot and the toolbar. */}
+					    screen. It sits on the pale Agent Stage (same in light and
+					    dark), about a third of the hero, with the native controls
+					    beside it. Sized by window height so a short window (down
+					    to the 560px minimum) keeps both the mascot and the toolbar. */}
 					<div
-						className="flex justify-center"
+						className="ra-welcome-hero"
 						data-welcome-hero
 						data-welcome-hero-mascot="idle"
 					>
-						<RogueMascot
-							size="clamp(88px, calc(26vh - 48px), 176px)"
+						<RogueStage
+							className="[@media(max-height:620px)]:min-h-0 [@media(max-height:620px)]:py-4"
+							mascotSize="clamp(96px, calc(26vh - 40px), 176px)"
 							state="idle"
+							variant="hero"
 						/>
-					</div>
 
-					<div className="mt-8 flex min-w-0 items-center gap-2 [@media(max-height:620px)]:mt-3">
-						{environmentSelector}
-						<WelcomeWorkspaceControls
-							cloudBranch={cloudBranch}
-							cloudControlsHidden={showCloudOnboarding}
-							cloudEnabled={cloudAgentsEnabled}
-							currentBranch={gitBranch}
-							executionTarget={executionTarget}
-							onCloudBranchChange={onCloudBranchChange}
-							onListCloudBranches={listCloudBranches}
-							onListCloudRepositories={listCloudRepositories}
-							onListGitBranches={onListGitBranches}
-							onOpenExternalUrl={connectGitHub}
-							onPickWorkspaceDirectory={pickWorkspaceDirectory}
-							onRefreshWorkspaces={refreshWorkspaces}
-							onRepoUrlChange={onRepoUrlChange}
-							onSignIn={signIn}
-							onSelectChat={selectChat}
-							onSwitchGitBranch={onSwitchGitBranch}
-							onSwitchWorkspace={switchWorkspace}
-							repoUrl={repoUrl}
-							signedIn={signedIn}
-							signingIn={signingIn}
-							onWorkInChange={onWorkInChange}
-							workIn={workIn}
-							workspaceRoot={workspaceRoot}
-							workspaces={workspaces}
-						/>
-						{signInError ? (
-							<p className="mt-2 text-xs text-destructive">
-								Sign in failed: {signInError}
-							</p>
-						) : null}
+						<div className="flex min-w-0 flex-wrap items-center gap-2">
+							{environmentSelector}
+							<WelcomeWorkspaceControls
+								cloudBranch={cloudBranch}
+								cloudControlsHidden={showCloudOnboarding}
+								cloudEnabled={cloudAgentsEnabled}
+								currentBranch={gitBranch}
+								executionTarget={executionTarget}
+								onCloudBranchChange={onCloudBranchChange}
+								onListCloudBranches={listCloudBranches}
+								onListCloudRepositories={listCloudRepositories}
+								onListGitBranches={onListGitBranches}
+								onOpenExternalUrl={connectGitHub}
+								onPickWorkspaceDirectory={pickWorkspaceDirectory}
+								onRefreshWorkspaces={refreshWorkspaces}
+								onRepoUrlChange={onRepoUrlChange}
+								onSignIn={signIn}
+								onSelectChat={selectChat}
+								onSwitchGitBranch={onSwitchGitBranch}
+								onSwitchWorkspace={switchWorkspace}
+								repoUrl={repoUrl}
+								signedIn={signedIn}
+								signingIn={signingIn}
+								onWorkInChange={onWorkInChange}
+								workIn={workIn}
+								workspaceRoot={workspaceRoot}
+								workspaces={workspaces}
+							/>
+							{signInError ? (
+								<p className="mt-2 text-xs text-destructive">
+									Sign in failed: {signInError}
+								</p>
+							) : null}
+						</div>
 					</div>
 				</div>
 			}

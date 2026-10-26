@@ -28,8 +28,10 @@ export interface RogueStageProps {
 	 */
 	showErrorLabel?: boolean;
 	className?: string;
-	/** Extra Stage content (e.g. the Alias R on About). Text here uses ink. */
+	/** Stage content before the mascot (e.g. the Alias R on About). */
 	children?: ReactNode;
+	/** Stage content after the mascot (e.g. About's line). Text here uses ink. */
+	after?: ReactNode;
 }
 
 const DEFAULT_MASCOT_SIZE: Record<RogueStageVariant, number | string> = {
@@ -52,6 +54,7 @@ export function RogueStage({
 	showErrorLabel = false,
 	className,
 	children,
+	after,
 }: RogueStageProps) {
 	return (
 		<div
@@ -75,6 +78,7 @@ export function RogueStage({
 					Error
 				</span>
 			) : null}
+			{after}
 		</div>
 	);
 }
