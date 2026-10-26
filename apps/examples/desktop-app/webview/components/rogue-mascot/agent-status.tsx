@@ -83,7 +83,7 @@ function AgentStatusImpl({
 	// contrast in dark mode, so the title here stays in neutral body text.
 	return (
 		<RogueStatusModule
-			className="my-2"
+			className="mt-7 mb-2"
 			data-testid="agent-status"
 			state={state}
 		>
