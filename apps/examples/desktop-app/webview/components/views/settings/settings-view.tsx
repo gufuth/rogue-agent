@@ -813,7 +813,8 @@ function GeneralSettingsContent({
 						</p>
 						<p className="text-sm text-muted-foreground">
 							Tools wait for your OK before they run a command or change a file.
-							Applies to sessions you start after changing it.
+							A session that is already running keeps the setting it started
+							with. New sessions use the current setting.
 						</p>
 					</div>
 					<Switch

@@ -3,6 +3,7 @@
 import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { summarizeLatestTurn } from "@/components/rogue-mascot/latest-turn";
 import {
 	appendCappedCommandOutput,
 	MAX_LIVE_COMMAND_OUTPUT_CHARS,
@@ -12,7 +13,6 @@ import {
 	writeExecutionTargetToWindow,
 	writeModelSelectionStorageToWindow,
 } from "@/lib/model-selection";
-import { summarizeLatestTurn } from "@/components/rogue-mascot/latest-turn";
 import { deriveMascotState } from "@/lib/rogue-mascot-state";
 import { startsNewThread } from "@/lib/work-in-selection";
 import { writeWorkspaceSelectionToWindow } from "@/lib/workspace-paths";
@@ -5427,7 +5427,7 @@ describe("useChatSession", () => {
 		expect(current.status).toBe("cancelled");
 	});
 
-	it("starts new sessions with the Ask-before-tools choice and keeps it on sends", async () => {
+	it("starts new sessions with the current Ask-before-tools choice; a running one keeps its own", async () => {
 		const requests: Array<{
 			action?: string;
 			sessionId?: string;
@@ -5463,6 +5463,19 @@ describe("useChatSession", () => {
 			await act(async () => current.sendPrompt("Again"));
 			const sends = requests.filter((r) => r.action === "send");
 			expect(sends.at(-1)?.config?.autoApproveTools).toBe(false);
+			const firstSessionId = current.sessionId;
+
+			// A session started after the change picks up the current value,
+			// and keeps it on its own sends.
+			await act(async () => current.reset());
+			await act(async () => current.sendPrompt("New session"));
+			const nextStart = requests.filter((r) => r.action === "start").at(-1);
+			expect(current.sessionId).not.toBe(firstSessionId);
+			expect(nextStart?.config?.autoApproveTools).toBe(true);
+			expect(
+				requests.filter((r) => r.action === "send").at(-1)?.config
+					?.autoApproveTools,
+			).toBe(true);
 		} finally {
 			window.localStorage.removeItem("cline.code.ask-before-tools.v1");
 		}

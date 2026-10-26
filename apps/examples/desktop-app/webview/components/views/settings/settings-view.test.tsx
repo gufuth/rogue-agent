@@ -172,7 +172,7 @@ describe("SettingsView ask before running tools", () => {
 	it("is off by default and saves the choice for new sessions", async () => {
 		await render();
 		expect(container.textContent).toContain(
-			"Applies to sessions you start after changing it.",
+			"A session that is already running keeps the setting it started with. New sessions use the current setting.",
 		);
 		const sw = askSwitch();
 		expect(sw).not.toBeNull();
