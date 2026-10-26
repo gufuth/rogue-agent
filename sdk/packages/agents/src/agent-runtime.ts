@@ -51,6 +51,20 @@ import {
 	trimNonEmpty,
 } from "@cline/shared";
 import { nanoid } from "nanoid";
+import { findPlainTextToolCallInParts } from "./plain-text-tool-call";
+import {
+	REASONING_RUNAWAY_MS,
+	REASONING_RUNAWAY_TOKEN_THRESHOLD,
+	type ReasoningRunawayReport,
+	ReasoningRunawayWatch,
+} from "./reasoning-runaway";
+
+/** Rogue Agent: stream-loop callbacks that feed the reasoning-runaway watch. */
+interface ReasoningRunawayHooks {
+	reasoning(): void;
+	output(): void;
+	usage(): void;
+}
 
 /** A model request after turn preparation, ready to be issued (possibly more than once). */
 interface PreparedModelRequest {
@@ -74,6 +88,17 @@ const MAX_TOKENS_RECOVERY_LIMIT = 3;
 /** Nudge appended after an output-limit cut-off, asking for more concise output. */
 const MAX_TOKENS_RECOVERY_NUDGE =
 	"Your previous response was cut off because it reached the model's output-token limit before finishing. Keep responses concise: take one small step at a time, avoid long explanations, and write large files or command output in smaller chunks across multiple tool calls.";
+
+/**
+ * Rogue Agent: corrective follow-up after a turn that wrote a registered tool
+ * call as plain text instead of calling it. Sent at most once per run. The
+ * `[SYSTEM]` prefix plus `userRunSpan: 0` keep it out of the user's bubbles.
+ */
+export const PLAIN_TEXT_TOOL_CALL_NUDGE =
+	"[SYSTEM] Your last message contained a tool call as plain text. Call the tool properly or answer in words.";
+/** Run strip / transcript copy for that event. */
+export const PLAIN_TEXT_TOOL_CALL_NOTICE =
+	"The model wrote a tool call as text instead of running it.";
 
 /**
  * How many times to retry a model turn that failed with a transient,
@@ -602,6 +627,8 @@ export class AgentRuntime {
 	private maxTokensRecoveryCount = 0;
 	/** One automatic recovery attempt per run for max-tokens-truncated turns. */
 	private maxTokensRecoveryAttempted = false;
+	/** Rogue Agent: one corrective nudge per run for a tool call written as text. */
+	private plainTextToolCallNudged = false;
 	private initialization?: Promise<void>;
 	private abortController?: AbortController;
 	private modelSteerController?: AbortController;
@@ -814,6 +841,7 @@ export class AgentRuntime {
 		this.pendingHookContexts = [];
 		this.maxTokensRecoveryCount = 0;
 		this.maxTokensRecoveryAttempted = false;
+		this.plainTextToolCallNudged = false;
 
 		try {
 			await this.callBeforeRunHooks();
@@ -959,6 +987,14 @@ export class AgentRuntime {
 						iteration: this.state.iteration,
 						toolCallCount: 0,
 					});
+					if (
+						await this.recoverFromPlainTextToolCall(
+							finalAssistantMessage,
+							finishReason,
+						)
+					) {
+						continue;
+					}
 					const completionReminderMessages =
 						this.getCompletionReminderMessages();
 					if (completionReminderMessages.length > 0) {
@@ -1185,6 +1221,53 @@ export class AgentRuntime {
 			},
 		});
 		await this.addUserReminderMessage(MAX_TOKENS_RECOVERY_NUDGE);
+		return true;
+	}
+
+	/**
+	 * Rogue Agent: a turn that finished cleanly with no real tool call but whose
+	 * visible text is a registered tool call written out (open models leaking
+	 * their native markup). Say so, and send one corrective follow-up per run.
+	 * Never executes the text. Returns false when nothing matched or the one
+	 * nudge was already spent, so the run ends exactly as before.
+	 */
+	private async recoverFromPlainTextToolCall(
+		message: AgentMessage,
+		finishReason: AgentModelFinishReason,
+	): Promise<boolean> {
+		if (this.plainTextToolCallNudged) return false;
+		if (finishReason !== "stop" && finishReason !== "tool-calls") return false;
+		if (this.tools.size === 0) return false;
+		const match = findPlainTextToolCallInParts(
+			message.content,
+			this.tools.keys(),
+		);
+		if (!match) return false;
+		this.plainTextToolCallNudged = true;
+		this.config.logger?.log?.("Plain-text tool call detected", {
+			severity: "warn",
+			agentId: this.state.agentId,
+			runId: this.state.runId,
+			iteration: this.state.iteration,
+			toolName: match.toolName,
+			format: match.format,
+		});
+		await this.emit({
+			type: "status-notice",
+			snapshot: this.snapshot(),
+			message: PLAIN_TEXT_TOOL_CALL_NOTICE,
+			metadata: {
+				kind: "plain_text_tool_call",
+				reason: "plain_text_tool_call",
+				phase: "started",
+				iteration: this.state.iteration,
+				toolName: match.toolName,
+				format: match.format,
+			},
+		});
+		await this.addUserReminderMessage(PLAIN_TEXT_TOOL_CALL_NUDGE, {
+			displayRole: "system",
+		});
 		return true;
 	}
 
@@ -1794,10 +1877,99 @@ export class AgentRuntime {
 	 * Issue a prepared request and assemble the assistant turn from its stream.
 	 * Separate from preparation so a prepared request can be re-issued (e.g.
 	 * after a transient provider error) without re-running turn preparation.
+	 *
+	 * Rogue Agent: each request also gets a fresh reasoning-runaway watch. It
+	 * only reports (status notices); it never stops or retries the request.
 	 */
 	private async streamPreparedRequest(
 		prepared: PreparedModelRequest,
 		steerController: AbortController,
+	): Promise<{
+		message: AgentMessage;
+		finishReason: AgentModelFinishReason;
+		interrupted?: boolean;
+	}> {
+		const watch = new ReasoningRunawayWatch(Date.now());
+		const reasoningTokensBefore = this.state.usage.reasoningTokenCount ?? 0;
+		const check = () => {
+			const report = watch.check(Date.now());
+			if (report) this.emitReasoningRunawayNotice("started", report);
+		};
+		const hooks: ReasoningRunawayHooks = {
+			reasoning: () => {
+				watch.noteReasoning();
+				check();
+			},
+			output: () => {
+				if (watch.noteOutput()) this.emitReasoningRunawayNotice("finished");
+			},
+			usage: () => {
+				watch.noteReasoningTokens(
+					(this.state.usage.reasoningTokenCount ?? 0) - reasoningTokensBefore,
+				);
+				check();
+			},
+		};
+		const timer = setTimeout(check, REASONING_RUNAWAY_MS);
+		try {
+			return await this.streamPreparedRequestEvents(
+				prepared,
+				steerController,
+				hooks,
+			);
+		} finally {
+			clearTimeout(timer);
+			if (watch.finish()) this.emitReasoningRunawayNotice("finished");
+		}
+	}
+
+	/**
+	 * Rogue Agent: live "still thinking, no output yet" notice
+	 * (`kind: "reasoning_runaway"`). Token counts are the provider's own usage
+	 * for this request and are omitted when unknown.
+	 */
+	private emitReasoningRunawayNotice(
+		phase: "started" | "finished",
+		report?: ReasoningRunawayReport,
+	): void {
+		const metadata: Record<string, unknown> = {
+			kind: "reasoning_runaway",
+			reason: "reasoning_runaway",
+			phase,
+			iteration: this.state.iteration,
+			thresholdMs: REASONING_RUNAWAY_MS,
+			thresholdTokens: REASONING_RUNAWAY_TOKEN_THRESHOLD,
+		};
+		if (report) {
+			metadata.elapsedMs = report.elapsedMs;
+			if (report.reasoningTokens !== undefined) {
+				metadata.reasoningTokens = report.reasoningTokens;
+			}
+		}
+		if (phase === "started") {
+			this.config.logger?.log?.("Model still thinking with no output", {
+				severity: "warn",
+				agentId: this.state.agentId,
+				runId: this.state.runId,
+				iteration: this.state.iteration,
+				...(report ?? {}),
+			});
+		}
+		void this.emit({
+			type: "status-notice",
+			snapshot: this.snapshot(),
+			message:
+				phase === "started"
+					? "model still thinking with no output yet"
+					: "model output started",
+			metadata,
+		});
+	}
+
+	private async streamPreparedRequestEvents(
+		prepared: PreparedModelRequest,
+		steerController: AbortController,
+		runaway: ReasoningRunawayHooks,
 	): Promise<{
 		message: AgentMessage;
 		finishReason: AgentModelFinishReason;
@@ -1852,6 +2024,7 @@ export class AgentRuntime {
 			switch (event.type) {
 				case "text-delta": {
 					accumulatedText += event.text;
+					if (event.text.trim()) runaway.output();
 					const last = sequence.at(-1);
 					if (last?.type === "part" && last.part.type === "text") {
 						last.part.text += event.text;
@@ -1871,6 +2044,7 @@ export class AgentRuntime {
 					break;
 				}
 				case "media": {
+					runaway.output();
 					sequence.push({
 						type: "part",
 						part: {
@@ -1888,6 +2062,7 @@ export class AgentRuntime {
 				}
 				case "reasoning-delta": {
 					accumulatedReasoning += event.text;
+					runaway.reasoning();
 					const last = sequence.at(-1);
 					if (last?.type === "part" && last.part.type === "reasoning") {
 						last.part.text += event.text;
@@ -1916,6 +2091,7 @@ export class AgentRuntime {
 					break;
 				}
 				case "tool-call-delta": {
+					runaway.output();
 					if (event.execution) {
 						const toolCall: AgentToolCallPart = {
 							type: "tool-call",
@@ -1977,6 +2153,7 @@ export class AgentRuntime {
 					break;
 				}
 				case "tool-result": {
+					runaway.output();
 					const existing = modelToolActivities.get(event.toolCallId);
 					const activity = {
 						...existing,
@@ -2024,6 +2201,7 @@ export class AgentRuntime {
 						this.state.lastRequestInputTokens = event.usage.inputTokens;
 					}
 					await this.updateUsage(event.usage);
+					runaway.usage();
 					break;
 				}
 				case "finish": {
