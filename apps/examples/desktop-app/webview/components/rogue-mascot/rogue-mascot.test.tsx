@@ -286,6 +286,117 @@ describe("AgentStatus provider retry countdown", () => {
 	});
 });
 
+describe("AgentStatus still-thinking count-up (build 19)", () => {
+	const notice = { phase: "started" as const, elapsedMs: 90_000 };
+	const label = "Still thinking: 90 seconds, no output yet. Stop it any time.";
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	function thinkingText(): string | null | undefined {
+		return container.querySelector('[data-testid="agent-status-thinking"]')
+			?.textContent;
+	}
+
+	it("counts the seconds up from the receive time and drops its timer when cleared", async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(10_000);
+		await act(async () =>
+			root.render(<AgentStatus state="working" workingDetail="Thinking" />),
+		);
+		const withoutWatch = vi.getTimerCount();
+		await act(async () =>
+			root.render(
+				<AgentStatus
+					reasoningRunaway={{ notice, receivedAt: 10_000, label }}
+					state="working"
+					workingDetail={label}
+				/>,
+			),
+		);
+		expect(vi.getTimerCount()).toBe(withoutWatch + 1);
+		expect(thinkingText()).toBe(label);
+		expect(
+			container
+				.querySelector('[data-testid="agent-status-thinking"]')
+				?.getAttribute("aria-hidden"),
+		).toBe("true");
+		expect(container.querySelector(".sr-only")?.textContent).toBe(label);
+		await act(async () => vi.advanceTimersByTime(3000));
+		expect(thinkingText()).toBe(
+			"Still thinking: 93 seconds, no output yet. Stop it any time.",
+		);
+		await act(async () =>
+			root.render(<AgentStatus state="working" workingDetail="Writing" />),
+		);
+		expect(vi.getTimerCount()).toBe(withoutWatch);
+		expect(thinkingText()).toBeUndefined();
+		expect(
+			container.querySelector('[data-testid="agent-status-detail"]')
+				?.textContent,
+		).toBe("Writing");
+	});
+
+	it("shows the provider's token count when there is one", async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(10_000);
+		await act(async () =>
+			root.render(
+				<AgentStatus
+					reasoningRunaway={{
+						notice: { ...notice, reasoningTokens: 7_000 },
+						receivedAt: 10_000,
+						label,
+					}}
+					state="working"
+					workingDetail={label}
+				/>,
+			),
+		);
+		expect(thinkingText()).toBe(
+			"Still thinking: 90 seconds, 7,000 reasoning tokens, no output yet. Stop it any time.",
+		);
+	});
+
+	it("gives way to a provider retry countdown", async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(10_000);
+		const retryLabel = "Provider is slow to respond. Retrying.";
+		await act(async () =>
+			root.render(
+				<AgentStatus
+					reasoningRunaway={{ notice, receivedAt: 10_000, label }}
+					retryCountdown={{
+						wait: { phase: "started" },
+						receivedAt: 10_000,
+						label: retryLabel,
+					}}
+					state="working"
+					workingDetail={retryLabel}
+				/>,
+			),
+		);
+		expect(thinkingText()).toBeUndefined();
+		expect(
+			container.querySelector('[data-testid="agent-status-countdown"]')
+				?.textContent,
+		).toBe(retryLabel);
+	});
+
+	it("is not shown outside working or listening", async () => {
+		await act(async () =>
+			root.render(
+				<AgentStatus
+					reasoningRunaway={{ notice, receivedAt: Date.now(), label }}
+					state="approval"
+				/>,
+			),
+		);
+		expect(thinkingText()).toBeUndefined();
+	});
+});
+
 describe("AgentStatus", () => {
 	it("renders nothing for idle", async () => {
 		await act(async () => root.render(<AgentStatus state="idle" />));

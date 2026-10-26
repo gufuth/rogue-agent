@@ -5564,6 +5564,127 @@ describe("useChatSession", () => {
 		expect(current.activityLabel).toBeNull();
 	});
 
+	it("counts a long silent think in the run strip and notes a text tool call (build 19)", async () => {
+		invokeMock.mockImplementation(
+			async (command: string, args?: Record<string, unknown>) => {
+				if (command === "get_process_context") {
+					return { cwd: "/workspace/cline", workspaceRoot: "/workspace/cline" };
+				}
+				if (command === "chat_session_command") {
+					const request = args?.request as
+						| { action?: string; config?: { sessionId?: string } }
+						| undefined;
+					if (request?.action === "start") {
+						return { sessionId: request.config?.sessionId };
+					}
+					if (request?.action === "send") return { ok: true };
+				}
+				return [];
+			},
+		);
+
+		await act(async () => current.sendPrompt("Hello"));
+		const chatEventHandler = subscribeMock.mock.calls.find(
+			([eventName]) => eventName === "chat_event",
+		)?.[1] as ((payload: unknown) => void) | undefined;
+		let index = 0;
+		const emit = (stream: string, chunk: string) =>
+			chatEventHandler?.({
+				sessionId: current.sessionId,
+				stream,
+				chunk,
+				ts: Date.now(),
+				index: ++index,
+			});
+		const coreLog = (metadata: Record<string, unknown>, message = "notice") =>
+			emit(
+				"chat_core_log",
+				JSON.stringify({
+					level: "info",
+					message,
+					noticeType: "status",
+					metadata,
+				}),
+			);
+
+		await act(async () => {
+			coreLog({
+				kind: "reasoning_runaway",
+				phase: "started",
+				elapsedMs: 90_000,
+			});
+		});
+		expect(current.activityLabel).toBe(
+			"Still thinking: 90 seconds, no output yet. Stop it any time.",
+		);
+		expect(current.reasoningRunaway).toMatchObject({
+			notice: { phase: "started", elapsedMs: 90_000 },
+			label: current.activityLabel,
+		});
+
+		// More reasoning does not clear it; visible text does.
+		await act(async () => {
+			emit("chat_reasoning", "still pondering");
+		});
+		expect(current.reasoningRunaway).not.toBeNull();
+		await act(async () => {
+			emit("chat_text", "Answer");
+		});
+		expect(current.activityLabel).toBeNull();
+		expect(current.reasoningRunaway).toBeNull();
+
+		// The runtime's finished notice clears it too.
+		await act(async () => {
+			coreLog({
+				kind: "reasoning_runaway",
+				phase: "started",
+				elapsedMs: 95_000,
+				reasoningTokens: 7_000,
+			});
+		});
+		expect(current.activityLabel).toBe(
+			"Still thinking: 95 seconds, 7,000 reasoning tokens, no output yet. Stop it any time.",
+		);
+		await act(async () => {
+			coreLog({ kind: "reasoning_runaway", phase: "finished" });
+		});
+		expect(current.activityLabel).toBeNull();
+
+		// A pending provider resend keeps its own label.
+		await act(async () => {
+			coreLog({ kind: "provider_retry_wait", phase: "started" });
+			coreLog({
+				kind: "reasoning_runaway",
+				phase: "started",
+				elapsedMs: 90_000,
+			});
+		});
+		expect(current.activityLabel).toBe(
+			"Provider is slow to respond. Retrying.",
+		);
+		expect(current.reasoningRunaway).toBeNull();
+
+		// A tool call written as text gets one plain status line.
+		const before = current.messages.length;
+		await act(async () => {
+			coreLog(
+				{
+					kind: "plain_text_tool_call",
+					toolName: "read_files",
+					format: "tool_call_tag",
+				},
+				"The model wrote a tool call as text instead of running it.",
+			);
+		});
+		const added = current.messages.slice(before);
+		expect(added).toHaveLength(1);
+		expect(added[0]).toMatchObject({
+			role: "status",
+			content: "The model wrote a tool call as text instead of running it.",
+			meta: { messageKind: "plain_text_tool_call" },
+		});
+	});
+
 	it("keeps one assistant message when the end event precedes the send reply", async () => {
 		let resolveSend!: (value: {
 			ok: true;

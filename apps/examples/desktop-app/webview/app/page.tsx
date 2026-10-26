@@ -1208,6 +1208,7 @@ function ChatThreadPane({
 		activeAssistantMessageId,
 		activityLabel,
 		providerRetryCountdown,
+		reasoningRunaway,
 		config,
 		messages,
 		error,
@@ -2768,6 +2769,7 @@ function ChatThreadPane({
 								chatTransportState={chatTransportState}
 								activityLabel={activityLabel}
 								providerRetryCountdown={providerRetryCountdown}
+								reasoningRunaway={reasoningRunaway}
 								error={cloudSessionError?.message ?? displayedError}
 								errorAction={
 									cloudConnectUrl

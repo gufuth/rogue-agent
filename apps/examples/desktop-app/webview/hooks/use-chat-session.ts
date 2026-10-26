@@ -62,6 +62,13 @@ import { appendCappedCommandOutput } from "@/lib/command-output";
 import { desktopClient } from "@/lib/desktop-client";
 import { imageAttachmentMediaType } from "@/lib/image-attachments";
 import {
+	describeReasoningRunaway,
+	isPlainTextToolCallNotice,
+	PLAIN_TEXT_TOOL_CALL_STATUS,
+	type ReasoningRunawayLive,
+	readReasoningRunaway,
+} from "@/lib/model-guard-notices";
+import {
 	describeProviderRetryWait,
 	type ProviderRetryCountdown,
 	readProviderRetryWait,
@@ -131,6 +138,25 @@ const MODEL_OUTPUT_STREAMS = new Set([
 	"chat_tool_call_start",
 	"chat_tool_call_update",
 ]);
+
+/** Streams that are visible output; reasoning is not (Rogue build 19). */
+const VISIBLE_OUTPUT_STREAMS = new Set([
+	"chat_media",
+	"chat_tool_call_start",
+	"chat_tool_call_update",
+]);
+
+/** A status line for a tool call the model wrote as text (build 19). */
+function makePlainTextToolCallMessage(sid: string | null): ChatMessage {
+	return {
+		id: makeId("model-guard"),
+		sessionId: sid,
+		role: "status",
+		content: PLAIN_TEXT_TOOL_CALL_STATUS,
+		createdAt: Date.now(),
+		meta: { messageKind: "plain_text_tool_call" },
+	};
+}
 
 const BUSY_STATUSES = new Set<ChatSessionStatus>([
 	"starting",
@@ -670,6 +696,18 @@ export function useChatSession(environmentId: string) {
 		if (label === null) return;
 		providerRetryLabelRef.current = null;
 		setProviderRetryCountdown(null);
+		setActivityLabel((current) => (current === label ? null : current));
+	}, []);
+	// Rogue build 19: a model request thinking past the threshold with no
+	// output. Shown only while its label is the activity label.
+	const reasoningRunawayLabelRef = useRef<string | null>(null);
+	const [reasoningRunaway, setReasoningRunaway] =
+		useState<ReasoningRunawayLive | null>(null);
+	const clearReasoningRunawayLabel = useCallback(() => {
+		const label = reasoningRunawayLabelRef.current;
+		if (label === null) return;
+		reasoningRunawayLabelRef.current = null;
+		setReasoningRunaway(null);
 		setActivityLabel((current) => (current === label ? null : current));
 	}, []);
 	const [hydratedHistorySessionId, setHydratedHistorySessionId] = useState<
@@ -1802,6 +1840,14 @@ export function useChatSession(environmentId: string) {
 			if (MODEL_OUTPUT_STREAMS.has(payload.stream)) {
 				clearProviderRetryLabel();
 			}
+			// Visible output ends a "still thinking" notice; reasoning does not.
+			if (
+				VISIBLE_OUTPUT_STREAMS.has(payload.stream) ||
+				payload.stream === "chat_done" ||
+				(payload.stream === "chat_text" && payload.chunk.trim() !== "")
+			) {
+				clearReasoningRunawayLabel();
+			}
 
 			// --- Text stream (buffered) ---
 			if (payload.stream === "chat_text") {
@@ -2157,6 +2203,29 @@ export function useChatSession(environmentId: string) {
 					} else if (retryWait?.phase === "finished") {
 						clearProviderRetryLabel();
 					}
+					// The model wrote a tool call as text; the runtime already
+					// sent its one corrective follow-up. Say so in the transcript.
+					if (isPlainTextToolCallNotice(parsed.metadata)) {
+						addMessage(makePlainTextToolCallMessage(payload.sessionId));
+					}
+					// Thinking past the threshold with no output: count it up in
+					// the run strip, unless a provider resend wait is showing.
+					const runaway = readReasoningRunaway(parsed.metadata);
+					if (
+						runaway?.phase === "started" &&
+						providerRetryLabelRef.current === null
+					) {
+						const label = describeReasoningRunaway(runaway);
+						reasoningRunawayLabelRef.current = label;
+						setReasoningRunaway({
+							notice: runaway,
+							receivedAt: Date.now(),
+							label,
+						});
+						setActivityLabel(label);
+					} else if (runaway?.phase === "finished") {
+						clearReasoningRunawayLabel();
+					}
 					const hubReconnect = (
 						parsed.metadata as { hubReconnect?: unknown } | undefined
 					)?.hubReconnect;
@@ -2386,6 +2455,7 @@ export function useChatSession(environmentId: string) {
 			clearAbortFallbackTimeout,
 			clearLiveToolRefs,
 			clearProviderRetryLabel,
+			clearReasoningRunawayLabel,
 			finalizeSettledTurn,
 			flushPendingStream,
 			schedulePendingStreamFlush,
@@ -4502,6 +4572,7 @@ export function useChatSession(environmentId: string) {
 		activeAssistantMessageId,
 		activityLabel,
 		providerRetryCountdown,
+		reasoningRunaway,
 		config,
 		messages,
 		rawTranscript,

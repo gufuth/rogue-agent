@@ -30,6 +30,7 @@ import type {
 	ChatMessageImage,
 	ChatSessionStatus,
 } from "@/lib/chat-schema";
+import type { ReasoningRunawayLive } from "@/lib/model-guard-notices";
 import type { ProviderRetryCountdown } from "@/lib/provider-retry-notice";
 import {
 	deriveMascotState,
@@ -79,6 +80,8 @@ type ChatMessagesProps = {
 	activityLabel?: string | null;
 	/** A pending provider resend, for the run strip's live countdown. */
 	providerRetryCountdown?: ProviderRetryCountdown | null;
+	/** A request thinking with no output yet, for the run strip's count-up. */
+	reasoningRunaway?: ReasoningRunawayLive | null;
 	streamingMessageId?: string | null;
 	pendingToolApprovals: ToolApprovalRequestItem[];
 	pendingAskQuestions: AskQuestionRequestItem[];
@@ -132,6 +135,7 @@ function ChatMessagesImpl({
 	importedFromTool,
 	activityLabel = null,
 	providerRetryCountdown = null,
+	reasoningRunaway = null,
 	streamingMessageId = null,
 	pendingToolApprovals,
 	pendingAskQuestions,
@@ -302,6 +306,15 @@ function ChatMessagesImpl({
 		!startingLabel &&
 		activityLabel === providerRetryCountdown.label
 			? providerRetryCountdown
+			: null;
+	// Same rule for the "still thinking" count-up (build 19).
+	const liveReasoningRunaway =
+		reasoningRunaway &&
+		!liveRetryCountdown &&
+		status !== "stopping" &&
+		!startingLabel &&
+		activityLabel === reasoningRunaway.label
+			? reasoningRunaway
 			: null;
 	const showAgentStatus =
 		!showIdleDetails && !showSwitchTransition && mascotState !== "idle";
@@ -920,6 +933,7 @@ function ChatMessagesImpl({
 								<AgentStatus
 									listeningDetail={startingLabel ?? activityLabel}
 									recoveryInBanner={isFailureBannerKind(routingBannerKind)}
+									reasoningRunaway={liveReasoningRunaway}
 									retryCountdown={liveRetryCountdown}
 									state={mascotState}
 									workingDetail={mascotWorkingDetail}

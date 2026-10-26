@@ -2,6 +2,10 @@
 
 import { memo, useEffect, useState } from "react";
 import {
+	describeReasoningRunaway,
+	type ReasoningRunawayLive,
+} from "@/lib/model-guard-notices";
+import {
 	describeProviderRetryCountdown,
 	type ProviderRetryCountdown,
 	providerRetrySecondsLeft,
@@ -89,6 +93,22 @@ function ProviderRetryCountdownText({
 }
 
 /**
+ * Build 19: the "still thinking, no output yet" seconds, counted up once a
+ * second from when the notice arrived. Only this text re-renders; its one
+ * timer stops on unmount (output started, Stop, or the turn ended).
+ */
+function ReasoningRunawayText({ live }: { live: ReasoningRunawayLive }) {
+	const { notice, receivedAt } = live;
+	const [now, setNow] = useState(() => Date.now());
+	useEffect(() => {
+		setNow(Date.now());
+		const timer = window.setInterval(() => setNow(Date.now()), 1000);
+		return () => window.clearInterval(timer);
+	}, []);
+	return <>{describeReasoningRunaway(notice, now - receivedAt)}</>;
+}
+
+/**
  * The live mascot for a chat pane: one per pane, at the end of the
  * transcript. A two-tone module: the mascot on its pale Stage bay at the
  * left, the native panel with what is happening at the right. The mascot is
@@ -100,6 +120,7 @@ function AgentStatusImpl({
 	listeningDetail,
 	recoveryInBanner,
 	retryCountdown,
+	reasoningRunaway,
 }: {
 	state: RogueMascotState;
 	workingDetail?: string | null;
@@ -107,6 +128,8 @@ function AgentStatusImpl({
 	recoveryInBanner?: boolean;
 	/** A pending provider resend; its seconds count down in the detail. */
 	retryCountdown?: ProviderRetryCountdown | null;
+	/** A request thinking with no output yet; its seconds count up. */
+	reasoningRunaway?: ReasoningRunawayLive | null;
 }) {
 	const copy = agentStatusCopy(state, {
 		workingDetail,
@@ -117,6 +140,12 @@ function AgentStatusImpl({
 	const countdown =
 		retryCountdown && (state === "working" || state === "listening")
 			? retryCountdown
+			: null;
+	const thinking =
+		!countdown &&
+		reasoningRunaway &&
+		(state === "working" || state === "listening")
+			? reasoningRunaway
 			: null;
 	// The orange "Error" label lives on the Stage, beside the art's "!", where
 	// #B65008 reads 4.64:1 in both themes; on the native panel it would fail
@@ -142,6 +171,15 @@ function AgentStatusImpl({
 							    screen readers get the wait once, as it arrived. */}
 							<span aria-hidden="true" data-testid="agent-status-countdown">
 								<ProviderRetryCountdownText countdown={countdown} />
+							</span>
+							<span className="sr-only">{copy.detail}</span>
+						</>
+					) : thinking ? (
+						<>
+							{/* The count-up is not re-announced every second;
+							    screen readers get the notice once, as it arrived. */}
+							<span aria-hidden="true" data-testid="agent-status-thinking">
+								<ReasoningRunawayText live={thinking} />
 							</span>
 							<span className="sr-only">{copy.detail}</span>
 						</>
