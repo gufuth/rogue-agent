@@ -2489,6 +2489,18 @@ describe("ChatMessages thinking indicator", () => {
 		expect(container.textContent).not.toContain("Thinking...");
 	});
 
+	it("names a pending provider resend in the Working strip", async () => {
+		await renderMessages([userMessage], {
+			status: "running",
+			activityLabel: "Provider is slow to respond. Retrying (attempt 3 of 6).",
+		});
+		expect(strip()?.getAttribute("data-mascot-state")).toBe("working");
+		expect(strip()?.textContent).toContain("Working");
+		expect(stripDetail()).toBe(
+			"Provider is slow to respond. Retrying (attempt 3 of 6).",
+		);
+	});
+
 	it("hides while a tool approval is pending", async () => {
 		await renderMessages([userMessage], {
 			status: "running",

@@ -271,10 +271,12 @@ function ChatMessagesImpl({
 		isProvisioning: Boolean(startingLabel),
 		routingBannerKind,
 	});
-	// Truthful working detail. The app's own retry resend is the only retry
-	// the webview can see while it runs; the SDK's internal provider retries
-	// are reported only after the turn ends (provider_request_retries), so
-	// they cannot be named here without inventing state.
+	// Truthful working detail. While the SDK or the agent loop waits to
+	// resend a failed provider request, the runtime says so live
+	// (provider_retry_wait / provider_error_retry) and the chat session hook
+	// puts that wait in activityLabel ("Provider is slow to respond. Retrying
+	// (attempt 3 of 6)."), cleared when the resend goes through. The app's own
+	// retry resend is named from the transcript below.
 	const mascotWorkingDetail =
 		status === "stopping"
 			? "Stopping"

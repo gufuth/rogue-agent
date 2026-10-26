@@ -62,6 +62,10 @@ import { appendCappedCommandOutput } from "@/lib/command-output";
 import { desktopClient } from "@/lib/desktop-client";
 import { imageAttachmentMediaType } from "@/lib/image-attachments";
 import {
+	describeProviderRetryWait,
+	readProviderRetryWait,
+} from "@/lib/provider-retry-notice";
+import {
 	type ProviderSignal,
 	readProviderSignal,
 } from "@/lib/routing/provider-signals";
@@ -115,6 +119,15 @@ const RELEVANT_STREAMS = new Set([
 	"chat_core_log",
 	"chat_usage",
 	"chat_done",
+]);
+
+/** Chunks that mean the model is answering again after a resend. */
+const MODEL_OUTPUT_STREAMS = new Set([
+	"chat_text",
+	"chat_reasoning",
+	"chat_media",
+	"chat_tool_call_start",
+	"chat_tool_call_update",
 ]);
 
 const BUSY_STATUSES = new Set<ChatSessionStatus>([
@@ -641,6 +654,15 @@ export function useChatSession(environmentId: string) {
 	// Names what the runtime is doing before the first output of a turn (in
 	// place of "Thinking..."); ephemeral, cleared when the turn moves on.
 	const [activityLabel, setActivityLabel] = useState<string | null>(null);
+	// The retry wait label currently shown as the activity label, if any, so
+	// model output clears it without wiping a different label.
+	const providerRetryLabelRef = useRef<string | null>(null);
+	const clearProviderRetryLabel = useCallback(() => {
+		const label = providerRetryLabelRef.current;
+		if (label === null) return;
+		providerRetryLabelRef.current = null;
+		setActivityLabel((current) => (current === label ? null : current));
+	}, []);
 	const [hydratedHistorySessionId, setHydratedHistorySessionId] = useState<
 		string | null
 	>(null);
@@ -1755,6 +1777,10 @@ export function useChatSession(environmentId: string) {
 					return;
 				}
 			}
+			// Model output means a pending resend went through.
+			if (MODEL_OUTPUT_STREAMS.has(payload.stream)) {
+				clearProviderRetryLabel();
+			}
 
 			// --- Text stream (buffered) ---
 			if (payload.stream === "chat_text") {
@@ -2095,6 +2121,16 @@ export function useChatSession(environmentId: string) {
 						};
 						setProviderSignals((prev) => [...prev.slice(-19), signal]);
 					}
+					// The SDK or the agent loop is waiting to resend a failed
+					// request: say so instead of "Thinking" until it goes through.
+					const retryWait = readProviderRetryWait(parsed.metadata);
+					if (retryWait?.phase === "started") {
+						const label = describeProviderRetryWait(retryWait);
+						providerRetryLabelRef.current = label;
+						setActivityLabel(label);
+					} else if (retryWait?.phase === "finished") {
+						clearProviderRetryLabel();
+					}
 					const hubReconnect = (
 						parsed.metadata as { hubReconnect?: unknown } | undefined
 					)?.hubReconnect;
@@ -2323,6 +2359,7 @@ export function useChatSession(environmentId: string) {
 			appendTurnFailureMessage,
 			clearAbortFallbackTimeout,
 			clearLiveToolRefs,
+			clearProviderRetryLabel,
 			finalizeSettledTurn,
 			flushPendingStream,
 			schedulePendingStreamFlush,
@@ -3604,8 +3641,7 @@ export function useChatSession(environmentId: string) {
 										? totalCost
 										: msg.meta?.totalCost,
 								estimatedCost:
-									typeof turnEstimatedCost === "number" &&
-									turnEstimatedCost > 0
+									typeof turnEstimatedCost === "number" && turnEstimatedCost > 0
 										? turnEstimatedCost
 										: msg.meta?.estimatedCost,
 								reasoningTokens:

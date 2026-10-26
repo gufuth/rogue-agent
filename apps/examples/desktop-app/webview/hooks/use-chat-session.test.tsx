@@ -5276,6 +5276,82 @@ describe("useChatSession", () => {
 		expect(current.status).toBe("cancelled");
 	});
 
+	it("names a pending provider resend live and clears it when output arrives", async () => {
+		invokeMock.mockImplementation(
+			async (command: string, args?: Record<string, unknown>) => {
+				if (command === "get_process_context") {
+					return { cwd: "/workspace/cline", workspaceRoot: "/workspace/cline" };
+				}
+				if (command === "chat_session_command") {
+					const request = args?.request as
+						| { action?: string; config?: { sessionId?: string } }
+						| undefined;
+					if (request?.action === "start") {
+						return { sessionId: request.config?.sessionId };
+					}
+					if (request?.action === "send") return { ok: true };
+				}
+				return [];
+			},
+		);
+
+		await act(async () => current.sendPrompt("Hello"));
+		const chatEventHandler = subscribeMock.mock.calls.find(
+			([eventName]) => eventName === "chat_event",
+		)?.[1] as ((payload: unknown) => void) | undefined;
+		const retryLog = (metadata: Record<string, unknown>, index: number) =>
+			chatEventHandler?.({
+				sessionId: current.sessionId,
+				stream: "chat_core_log",
+				chunk: JSON.stringify({
+					level: "info",
+					message: "provider request failed — retrying",
+					noticeType: "status",
+					metadata,
+				}),
+				ts: Date.now(),
+				index,
+			});
+
+		await act(async () => {
+			retryLog(
+				{
+					kind: "provider_retry_wait",
+					phase: "started",
+					attempt: 3,
+					maxAttempts: 6,
+					delayMs: 4000,
+				},
+				1,
+			);
+		});
+		expect(current.activityLabel).toBe(
+			"Provider is slow to respond. Waiting 4 s, then retrying (attempt 3 of 6).",
+		);
+
+		await act(async () => {
+			chatEventHandler?.({
+				sessionId: current.sessionId,
+				stream: "chat_text",
+				chunk: "ok",
+				ts: Date.now(),
+				index: 2,
+			});
+		});
+		expect(current.activityLabel).toBeNull();
+
+		await act(async () => {
+			retryLog({ kind: "provider_retry_wait", phase: "started" }, 3);
+		});
+		expect(current.activityLabel).toBe(
+			"Provider is slow to respond. Retrying.",
+		);
+		await act(async () => {
+			retryLog({ kind: "provider_retry_wait", phase: "finished" }, 4);
+		});
+		expect(current.activityLabel).toBeNull();
+	});
+
 	it("keeps one assistant message when the end event precedes the send reply", async () => {
 		let resolveSend!: (value: {
 			ok: true;
