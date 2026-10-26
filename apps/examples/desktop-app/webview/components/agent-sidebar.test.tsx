@@ -1417,7 +1417,7 @@ describe("AgentSidebar session organization", () => {
 							onSettingsSectionChange={vi.fn()}
 							sessionHistory={makeSessionHistory([], vi.fn())}
 							setView={vi.fn()}
-							settingsSection="Account"
+							settingsSection="Providers"
 							view="settings"
 						/>
 					</SidebarProvider>
@@ -1438,7 +1438,7 @@ describe("AgentSidebar session organization", () => {
 		const leftAlignedButtons = [
 			"Rogue Agent home",
 			"General",
-			"Account",
+			"Providers",
 			"Expand sidebar",
 			"Settings",
 		];
