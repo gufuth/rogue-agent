@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AgentStatus, agentStatusCopy } from "./agent-status";
 import { MASCOT_SVG } from "./mascot-svgs.generated";
 import { mascotAspectRatio, RogueMascot } from "./rogue-mascot";
+import { RogueStage } from "./rogue-stage";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -90,6 +93,61 @@ describe("RogueMascot", () => {
 	});
 });
 
+describe("RogueStage", () => {
+	it("puts the black art on the pale Stage in the dark theme", async () => {
+		await act(async () =>
+			root.render(<RogueStage state="idle" variant="hero" />),
+		);
+		const stage = container.querySelector('[data-testid="rogue-stage"]');
+		expect(stage?.className).toContain("ra-stage--hero");
+		expect(stage?.getAttribute("data-mascot-state")).toBe("idle");
+		expect(stage?.querySelector('[data-testid="rogue-mascot"]')).not.toBeNull();
+		expect(renderedSvg()).toBe(parsedSvg(MASCOT_SVG.idle));
+	});
+
+	it("shows the Stage error label only for the error state, hidden from assistive tech", async () => {
+		await act(async () =>
+			root.render(<RogueStage showErrorLabel state="working" />),
+		);
+		expect(
+			container.querySelector('[data-testid="rogue-stage-error-label"]'),
+		).toBeNull();
+
+		await act(async () =>
+			root.render(<RogueStage showErrorLabel state="error" />),
+		);
+		const label = container.querySelector(
+			'[data-testid="rogue-stage-error-label"]',
+		);
+		expect(label?.textContent).toBe("Error");
+		expect(label?.className).toContain("ra-stage__error-label");
+		expect(label?.getAttribute("aria-hidden")).toBe("true");
+	});
+});
+
+describe("Stage CSS", () => {
+	const css = readFileSync(join(__dirname, "rogue-mascot.css"), "utf8");
+
+	it("keeps the Stage, its ink and the error orange theme-independent", () => {
+		expect(css).toContain("--ra-stage-bg: #f3f5f7;");
+		expect(css).toContain("--ra-error-on-stage: #b65008;");
+		// No dark-theme override of any Stage token, and no inverse treatment.
+		expect(css).not.toMatch(/\.dark\s*\{[^}]*--ra-/);
+		expect(css).not.toMatch(/filter:\s*invert/);
+		expect(css).not.toMatch(/drop-shadow|box-shadow|outline:/);
+	});
+
+	it("never animates the Stage and stops all motion under reduced motion", () => {
+		const stageRules = css.match(/\.ra-stage[^{]*\{[^}]*\}/g) ?? [];
+		for (const rule of stageRules) {
+			expect(rule).not.toMatch(/animation:(?!\s*none)/);
+		}
+		const reduced = css.slice(css.indexOf("prefers-reduced-motion: reduce"));
+		expect(reduced).toContain(".ra-stage *");
+		expect(reduced).toContain(".ra-status-module *");
+	});
+});
+
 describe("AgentStatus", () => {
 	it("renders nothing for idle", async () => {
 		await act(async () => root.render(<AgentStatus state="idle" />));
@@ -97,17 +155,25 @@ describe("AgentStatus", () => {
 		expect(agentStatusCopy("idle")).toBeNull();
 	});
 
-	it("labels an error with the error token and keeps the detail in body text", async () => {
+	it("puts the orange Error label on the Stage and keeps the panel text neutral", async () => {
 		await act(async () =>
 			root.render(<AgentStatus recoveryInBanner state="error" />),
 		);
+		const module = container.querySelector('[data-testid="agent-status"]');
+		expect(module?.className).toContain("ra-status-module");
+		expect(module?.getAttribute("data-mascot-state")).toBe("error");
+		const stageLabel = module?.querySelector(
+			'.ra-stage [data-testid="rogue-stage-error-label"]',
+		);
+		expect(stageLabel?.className).toContain("ra-stage__error-label");
 		const title = container.querySelector('[data-testid="agent-status-title"]');
 		expect(title?.textContent).toBe("Error");
-		expect(title?.className).toContain("rogue-error-label");
+		expect(title?.className).toContain("text-foreground");
+		expect(title?.className).not.toContain("error-label");
 		const detail = container.querySelector(
 			'[data-testid="agent-status-detail"]',
 		);
-		expect(detail?.className).not.toContain("rogue-error-label");
+		expect(detail?.className).not.toContain("error-label");
 		expect(detail?.textContent).toContain("notice below");
 		// The mascot is hidden from assistive tech; the live text carries state.
 		expect(
@@ -116,6 +182,23 @@ describe("AgentStatus", () => {
 				?.getAttribute("aria-hidden"),
 		).toBe("true");
 		expect(container.querySelector('[role="status"]')).not.toBeNull();
+	});
+
+	it("gives the wide Working pose its own bay and the live text the right panel", async () => {
+		await act(async () =>
+			root.render(
+				<AgentStatus state="working" workingDetail="Running a tool" />,
+			),
+		);
+		const module = container.querySelector('[data-testid="agent-status"]');
+		expect(module?.getAttribute("data-mascot-state")).toBe("working");
+		const stage = module?.querySelector(".ra-stage--status");
+		expect(stage?.querySelector('[data-testid="rogue-mascot"]')).not.toBeNull();
+		const live = module?.querySelector(
+			'.ra-status-module__content [role="status"]',
+		);
+		expect(live?.getAttribute("aria-live")).toBe("polite");
+		expect(live?.textContent).toContain("Running a tool");
 	});
 
 	it("tells the owner nothing runs until they decide", async () => {

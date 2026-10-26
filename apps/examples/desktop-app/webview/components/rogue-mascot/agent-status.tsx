@@ -2,14 +2,7 @@
 
 import { memo } from "react";
 import type { RogueMascotState } from "@/lib/rogue-mascot-state";
-import { RogueMascot } from "./rogue-mascot";
-
-/**
- * Smallest size the run strip uses. The brand package's native-size proof
- * shows every pose (eyes, signals, the "!") still readable at 64 px; 88 px
- * keeps a margin above that.
- */
-export const AGENT_STATUS_MASCOT_SIZE = 88;
+import { RogueStatusModule } from "./rogue-stage";
 
 export type AgentStatusCopy = {
 	title: string;
@@ -55,7 +48,8 @@ export function agentStatusCopy(
 
 /**
  * The live mascot for a chat pane: one per pane, at the end of the
- * transcript, beside text that says what is happening. The mascot itself is
+ * transcript. A two-tone module: the mascot on its pale Stage bay at the
+ * left, the native panel with what is happening at the right. The mascot is
  * aria-hidden; the text is the polite live region.
  */
 function AgentStatusImpl({
@@ -69,21 +63,19 @@ function AgentStatusImpl({
 }) {
 	const copy = agentStatusCopy(state, { workingDetail, recoveryInBanner });
 	if (!copy) return null;
+	// The orange "Error" label lives on the Stage, beside the art's "!", where
+	// #B65008 reads 4.64:1 in both themes; on the native panel it would fail
+	// contrast in dark mode, so the title here stays in neutral body text.
 	return (
-		<div
-			className="flex items-center gap-4 py-2"
-			data-mascot-state={state}
+		<RogueStatusModule
+			className="my-2"
 			data-testid="agent-status"
+			state={state}
 		>
-			<RogueMascot size={AGENT_STATUS_MASCOT_SIZE} state={state} />
 			{/* biome-ignore lint/a11y/useSemanticElements: a live region around two paragraphs; <output> is for form results */}
 			<div aria-live="polite" className="min-w-0 text-sm" role="status">
 				<p
-					className={
-						state === "error"
-							? "rogue-error-label font-semibold"
-							: "font-semibold text-foreground"
-					}
+					className="font-semibold text-foreground"
 					data-testid="agent-status-title"
 				>
 					{copy.title}
@@ -92,7 +84,7 @@ function AgentStatusImpl({
 					{copy.detail}
 				</p>
 			</div>
-		</div>
+		</RogueStatusModule>
 	);
 }
 

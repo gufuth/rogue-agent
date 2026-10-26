@@ -5,18 +5,123 @@
  * under prefers-reduced-motion and paused while the window is hidden.
  */
 
-/* Error orange (assets/css/rogue-brand-tokens.css), mapped to the app's
- * resolved theme class. The "!" in the SVG and the visible "Error" label use
- * the same value within a theme. */
+/* Canonical Dark Stage tokens (DARK_MODE_ART_DIRECTION.md). None of these
+ * switch with the theme: the Stage, the ink on it and the error orange are the
+ * same in light and dark. The "!" in error.svg and the visible "Error" label
+ * on the Stage are both #B65008 (4.64:1 on #F3F5F7). Text outside the Stage
+ * uses the app's own theme colors. */
 :root {
-	--rogue-blue: #1f82de;
-	--rogue-error: #b65008;
+	--ra-ink: #0f1115;
+	--ra-blue: #1f82de;
+	--ra-stage-bg: #f3f5f7;
+	--ra-stage-copy: #0f1115;
+	--ra-error-on-stage: #b65008;
+	--ra-stage-radius: 16px;
+	--ra-stage-radius-compact: 12px;
 }
-.dark {
-	--rogue-error: #d67b18;
+
+/* The Agent Stage: a pale plane that is part of the layout. No gradient,
+ * border, outline, shadow or glow, and it never animates or changes color. */
+.ra-stage {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: flex-end;
+	box-sizing: border-box;
+	min-width: 0;
+	background: var(--ra-stage-bg);
+	color: var(--ra-stage-copy);
+	border-radius: var(--ra-stage-radius);
+	padding: 24px;
+	isolation: isolate;
 }
-.rogue-error-label {
-	color: var(--rogue-error);
+.ra-stage--hero {
+	min-height: 232px;
+	padding: 28px 32px;
+}
+.ra-stage--panel {
+	border-radius: var(--ra-stage-radius-compact);
+	padding: 16px 20px;
+}
+/* Flush left bay of a status module: the card owns the outer radius, the
+ * shared edge stays square. */
+.ra-stage--status {
+	border-radius: 0;
+	min-height: 126px;
+	padding: 12px;
+}
+.ra-stage__art {
+	flex: 0 0 auto;
+}
+.ra-stage__error-label {
+	margin-top: 6px;
+	color: var(--ra-error-on-stage);
+	font-size: 0.8125rem;
+	font-weight: 600;
+	line-height: 1.2;
+}
+
+/* Two-tone status module: pale art bay + native panel. */
+.ra-status-module {
+	display: grid;
+	grid-template-columns: 124px minmax(0, 1fr);
+	align-items: stretch;
+	min-height: 126px;
+	overflow: hidden;
+	border-radius: 14px;
+}
+.ra-status-module[data-mascot-state="working"] {
+	grid-template-columns: 146px minmax(0, 1fr);
+}
+.ra-status-module__content {
+	align-self: center;
+	min-width: 0;
+	padding: 14px 18px;
+}
+@media (max-width: 520px) {
+	.ra-status-module,
+	.ra-status-module[data-mascot-state="working"] {
+		grid-template-columns: 112px minmax(0, 1fr);
+	}
+	.ra-status-module__content {
+		padding: 10px 12px;
+	}
+	.ra-stage--hero {
+		min-height: 180px;
+		padding: 20px;
+	}
+}
+
+/* Welcome hero: the Stage takes about a third of the composition, the native
+ * controls sit beside it; stacked when the hero is narrow. */
+.ra-welcome-hero {
+	display: grid;
+	grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr);
+	align-items: end;
+	gap: 24px;
+}
+@media (max-width: 720px) {
+	.ra-welcome-hero {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 16px;
+	}
+}
+
+/* About: editorial composition on the pale field (Alias R + mascot + line). */
+.ra-about-stage {
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	justify-content: flex-start;
+	gap: 24px;
+}
+.ra-about-stage__tagline {
+	flex: 1 1 12rem;
+	align-self: center;
+	margin: 0;
+	color: var(--ra-stage-copy);
+	font-size: 1rem;
+	font-weight: 600;
 }
 
 .rogue-mascot {
@@ -165,10 +270,20 @@
 }
 @media (prefers-reduced-motion: reduce) {
 	.rogue-mascot,
-	.rogue-mascot * {
+	.rogue-mascot *,
+	.ra-stage,
+	.ra-stage *,
+	.ra-status-module,
+	.ra-status-module * {
 		animation: none !important;
 		transition: none !important;
 	}
+}
+/* The Stage itself never moves or changes color, reduced motion or not. */
+.ra-stage,
+.ra-status-module {
+	animation: none !important;
+	transition: none !important;
 }
 /* biome-ignore-end lint/style/noDescendingSpecificity: end */
 /* biome-ignore-end lint/complexity/noImportantStyles: end */
