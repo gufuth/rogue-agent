@@ -159,6 +159,14 @@ export interface MessageWithMetadata extends Message {
 		cacheReadTokens?: number;
 		cacheWriteTokens?: number;
 		cost?: number;
+		/**
+		 * Rogue Agent: provider-reported reasoning tokens. Billed as output but
+		 * kept apart from `outputTokens` (the two are disjoint), so billed
+		 * completion tokens = outputTokens + reasoningTokenCount.
+		 */
+		reasoningTokenCount?: number;
+		/** Rogue Agent: part of `cost` priced from the catalog (no provider figure). */
+		estimatedCost?: number;
 	};
 	/** Timestamp of when the message was created */
 	ts?: number;

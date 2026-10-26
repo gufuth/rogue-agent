@@ -389,4 +389,56 @@ describe("agent message codec", () => {
 			"msg_mixed_tool_call_b",
 		]);
 	});
+	it("keeps reasoning tokens and the estimated cost through a save and reload", () => {
+		const saved = agentMessageToMessageWithMetadata({
+			id: "a1",
+			role: "assistant",
+			createdAt: 1,
+			content: [{ type: "text", text: "done" }],
+			metrics: {
+				inputTokens: 100,
+				outputTokens: 43,
+				cacheReadTokens: 0,
+				cacheWriteTokens: 0,
+				reasoningTokenCount: 245,
+				cost: 0.002,
+				estimatedCost: 0.0005,
+			},
+		});
+		expect(saved.metrics).toMatchObject({
+			outputTokens: 43,
+			reasoningTokenCount: 245,
+			estimatedCost: 0.0005,
+		});
+		// Billed completion tokens = disjoint output + reasoning.
+		expect(
+			(saved.metrics?.outputTokens ?? 0) +
+				(saved.metrics?.reasoningTokenCount ?? 0),
+		).toBe(288);
+		const [reloaded] = messageToAgentMessages(
+			JSON.parse(JSON.stringify(saved)) as MessageWithMetadata,
+		);
+		expect(reloaded?.metrics).toMatchObject({
+			outputTokens: 43,
+			reasoningTokenCount: 245,
+			cost: 0.002,
+			estimatedCost: 0.0005,
+		});
+	});
+	it("does not invent reasoning or estimated fields when absent", () => {
+		const saved = agentMessageToMessageWithMetadata({
+			id: "a2",
+			role: "assistant",
+			createdAt: 1,
+			content: [{ type: "text", text: "ok" }],
+			metrics: {
+				inputTokens: 1,
+				outputTokens: 2,
+				cacheReadTokens: 0,
+				cacheWriteTokens: 0,
+			},
+		});
+		expect(saved.metrics).not.toHaveProperty("reasoningTokenCount");
+		expect(saved.metrics).not.toHaveProperty("estimatedCost");
+	});
 });

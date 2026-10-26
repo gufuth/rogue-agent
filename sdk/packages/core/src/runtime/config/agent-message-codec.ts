@@ -315,6 +315,12 @@ function metricsToAgentMetrics(
 		cacheReadTokens: metrics.cacheReadTokens ?? 0,
 		cacheWriteTokens: metrics.cacheWriteTokens ?? 0,
 		cost: metrics.cost,
+		...(metrics.reasoningTokenCount !== undefined
+			? { reasoningTokenCount: metrics.reasoningTokenCount }
+			: {}),
+		...(metrics.estimatedCost !== undefined
+			? { estimatedCost: metrics.estimatedCost }
+			: {}),
 	};
 }
 
@@ -328,6 +334,15 @@ function agentMetricsToMetrics(
 		cacheReadTokens: metrics.cacheReadTokens,
 		cacheWriteTokens: metrics.cacheWriteTokens,
 		cost: metrics.cost,
+		// Rogue Agent: reasoning tokens and the catalog-priced part of the cost
+		// were dropped here, so session files under-reported billed output
+		// (LIVE_APP_TESTS_6/7 bug 3) and lost "estimated" after a reload.
+		...(metrics.reasoningTokenCount !== undefined
+			? { reasoningTokenCount: metrics.reasoningTokenCount }
+			: {}),
+		...(metrics.estimatedCost !== undefined
+			? { estimatedCost: metrics.estimatedCost }
+			: {}),
 	};
 }
 
