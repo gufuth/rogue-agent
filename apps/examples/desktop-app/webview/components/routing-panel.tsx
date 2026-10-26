@@ -13,6 +13,11 @@ import type { RoutingEvent } from "@/lib/routing/types";
 
 const usd = (value: number) => `$${value.toFixed(2)}`;
 
+/** Plain label for who started an event: "automatic" for app/SDK retries. */
+export function initiatorLabel(initiator: RoutingEvent["initiator"]): string {
+	return initiator === "auto" ? "automatic" : initiator;
+}
+
 /**
  * Live spend against the daily cap. Labelled "from OpenRouter" when every call
  * today was booked at the cost OpenRouter returned, "estimated" when the
@@ -197,7 +202,7 @@ export function RoutingDiagnostics({
 				{events.map((event) => (
 					<li key={event.id}>
 						{new Date(event.at).toLocaleTimeString()} {event.type} (
-						{event.reason}, {event.initiator})
+						{event.reason}, {initiatorLabel(event.initiator)})
 						{event.previous || event.next
 							? ` ${event.previous?.modelId ?? "-"} -> ${event.next?.modelId ?? "-"}`
 							: ""}

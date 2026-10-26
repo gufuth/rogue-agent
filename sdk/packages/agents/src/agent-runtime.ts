@@ -2009,6 +2009,35 @@ export class AgentRuntime {
 							event.errorRetryable ?? isRetryableProviderError(event.error);
 						this.state.lastErrorReported = event.errorReported === true;
 					}
+					// Rogue Agent: make the model layer's hidden retries and a
+					// provider content filter visible to the host (LIVE_APP_TESTS_6
+					// bugs 5 and 11). The host decides what to show.
+					if (event.providerAttempts && event.providerAttempts.count > 1) {
+						const { count, intervalsMs } = event.providerAttempts;
+						await this.emit({
+							type: "status-notice",
+							snapshot: this.snapshot(),
+							message: `provider request sent ${count} times`,
+							metadata: {
+								kind: "provider_request_retries",
+								reason: "provider_request_retries",
+								attempts: count,
+								intervalsMs,
+								outcome: event.reason === "error" ? "failed" : "recovered",
+							},
+						});
+					}
+					if (event.reason === "content-filter") {
+						await this.emit({
+							type: "status-notice",
+							snapshot: this.snapshot(),
+							message: "provider content filter",
+							metadata: {
+								kind: "provider_content_filter",
+								reason: "provider_content_filter",
+							},
+						});
+					}
 					break;
 				}
 			}

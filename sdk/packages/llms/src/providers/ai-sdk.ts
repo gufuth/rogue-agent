@@ -13,6 +13,7 @@ import type {
 	MediaBudgetState,
 	ModelToolExecution,
 	ModelToolName,
+	ProviderAttempts,
 	ProviderErrorClass,
 } from "@cline/shared";
 import {
@@ -2274,6 +2275,46 @@ export function withEmptyResponseRetry(
 	});
 }
 
+/**
+ * Rogue Agent: outermost wrap that timestamps every model call attempt. The AI
+ * SDK's request-start retries (`maxRetries`) and stream retries re-invoke
+ * `doStream`, and they report nothing on their own, so this is the only place
+ * the app can learn how often a turn was really sent (LIVE_APP_TESTS_6 bug 5).
+ */
+export function withAttemptTracking(model: unknown, starts: number[]): unknown {
+	return wrapLanguageModel({
+		model: model as LanguageModelV4,
+		middleware: {
+			specificationVersion: "v4",
+			wrapStream: async ({ doStream }) => {
+				starts.push(Date.now());
+				return doStream();
+			},
+		},
+	});
+}
+
+/** Summary of tracked attempts, or undefined when the request went out once. */
+export function summarizeAttempts(
+	starts: readonly number[],
+): ProviderAttempts | undefined {
+	if (starts.length < 2) return undefined;
+	const intervalsMs: number[] = [];
+	for (let i = 1; i < starts.length; i++) {
+		intervalsMs.push(Math.max(0, (starts[i] ?? 0) - (starts[i - 1] ?? 0)));
+	}
+	return { count: starts.length, intervalsMs };
+}
+
+function withAttempts(
+	event: AgentModelEvent,
+	starts: readonly number[],
+): AgentModelEvent {
+	if (event.type !== "finish") return event;
+	const attempts = summarizeAttempts(starts);
+	return attempts ? { ...event, providerAttempts: attempts } : event;
+}
+
 function createAiSdkProvider(
 	defaultKind: ProviderModuleKind,
 ): GatewayProviderFactory {
@@ -2284,6 +2325,7 @@ function createAiSdkProvider(
 			const kind = resolveModelProviderKind(defaultKind, context);
 			const log = context.logger;
 			let stream: AiSdkStreamResult | undefined;
+			const attemptStarts: number[] = [];
 			const capturedError: { current: CapturedStreamError | undefined } = {
 				current: undefined,
 			};
@@ -2543,10 +2585,13 @@ function createAiSdkProvider(
 					request,
 					() =>
 						streamText({
-							model: withEmptyResponseRetry(
-								provider.operations.language(context.model.id),
-								provider.retryEmptyResponses,
-								context.logger,
+							model: withAttemptTracking(
+								withEmptyResponseRetry(
+									provider.operations.language(context.model.id),
+									provider.retryEmptyResponses,
+									context.logger,
+								),
+								attemptStarts,
 							) as never,
 							messages: messages as never,
 							...(useSystemOption ? { system: systemPrompt } : {}),
@@ -2606,7 +2651,7 @@ function createAiSdkProvider(
 				// upfront or Bun/Node will surface them as unhandled rejections.
 				suppressDanglingStreamPromises(stream);
 
-				yield* emitAiSdkEvents(
+				for await (const event of emitAiSdkEvents(
 					stream,
 					modelToolRequest,
 					context,
@@ -2614,7 +2659,9 @@ function createAiSdkProvider(
 					capturedError,
 					modelToolAdapters,
 					reportError,
-				);
+				)) {
+					yield withAttempts(event, attemptStarts);
+				}
 			} catch (error) {
 				suppressDanglingStreamPromises(stream);
 				// Prefer the real provider error captured in onError over the generic
@@ -2622,14 +2669,17 @@ function createAiSdkProvider(
 				const captured =
 					capturedError.current ?? captureStreamError(error, "request_start");
 				await reportError(captured, "provider.create_or_stream");
-				yield {
-					type: "finish",
-					reason: "error",
-					error: captured.message,
-					errorClass: captured.errorClass,
-					errorRetryable: captured.retryable,
-					errorReported: captured.reported,
-				};
+				yield withAttempts(
+					{
+						type: "finish",
+						reason: "error",
+						error: captured.message,
+						errorClass: captured.errorClass,
+						errorRetryable: captured.retryable,
+						errorReported: captured.reported,
+					},
+					attemptStarts,
+				);
 			}
 		},
 	});

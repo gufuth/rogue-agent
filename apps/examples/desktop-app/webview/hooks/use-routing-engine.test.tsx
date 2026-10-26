@@ -16,6 +16,8 @@ import {
 	vi,
 } from "vitest";
 import type { ChatSessionConfig, ChatSessionStatus } from "@/lib/chat-schema";
+import { RETRY_CONTINUATION_PROMPT } from "@/lib/routing/handoff";
+import type { ProviderSignal } from "@/lib/routing/provider-signals";
 import { routingSettingsStore } from "@/lib/routing/settings-store";
 import { DEFAULT_ROUTING_SETTINGS } from "@/lib/routing/types";
 import { useRoutingEngine } from "./use-routing-engine";
@@ -55,6 +57,11 @@ type Probe = {
 		cost?: number;
 		finishReason?: string | null;
 		assistantReply?: boolean;
+		/** Adds a second user message (e.g. the app's retry resend). */
+		extraUser?: string | null;
+		/** Adds a trailing role "error" row (the transcript failure message). */
+		errorRow?: string | null;
+		signals?: ProviderSignal[];
 	}) => void;
 };
 
@@ -75,6 +82,9 @@ function Harness({
 	const [cost, setCost] = useState(0);
 	const [finishReason, setFinishReason] = useState<string | null>(null);
 	const [assistantReply, setAssistantReply] = useState(false);
+	const [extraUser, setExtraUser] = useState<string | null>(null);
+	const [errorRow, setErrorRow] = useState<string | null>(null);
+	const [signals, setSignals] = useState<ProviderSignal[]>([]);
 	const engine = useRoutingEngine({
 		sessionId: "sess-1",
 		status,
@@ -99,7 +109,30 @@ function Harness({
 						},
 					]
 				: []),
+			...(extraUser
+				? [
+						{
+							id: "u2",
+							sessionId: "sess-1",
+							role: "user" as const,
+							content: extraUser,
+							createdAt: 3,
+						},
+					]
+				: []),
+			...(errorRow
+				? [
+						{
+							id: "e1",
+							sessionId: "sess-1",
+							role: "error" as const,
+							content: errorRow,
+							createdAt: 4,
+						},
+					]
+				: []),
 		],
+		providerSignals: signals,
 		config,
 		totalCostUsd: cost,
 		setConfig,
@@ -118,6 +151,9 @@ function Harness({
 			if (next.finishReason !== undefined) setFinishReason(next.finishReason);
 			if (next.assistantReply !== undefined)
 				setAssistantReply(next.assistantReply);
+			if (next.extraUser !== undefined) setExtraUser(next.extraUser);
+			if (next.errorRow !== undefined) setErrorRow(next.errorRow);
+			if (next.signals !== undefined) setSignals(next.signals);
 		},
 	};
 	return null;
@@ -179,8 +215,9 @@ describe("routing engine hook", () => {
 			});
 		});
 		const headline = probe.engine.banner?.headline ?? "";
-		expect(headline).not.toMatch(/One more attempt/);
-		expect(headline).toMatch(/Nothing retries on its own/);
+		expect(headline).not.toMatch(/One more automatic attempt/);
+		expect(headline).not.toMatch(/Nothing retries on its own/);
+		expect(headline).toMatch(/Try again on the same model/);
 		expect(probe.engine.banner?.retry).not.toBeNull();
 	});
 
@@ -308,15 +345,21 @@ describe("routing engine hook", () => {
 		});
 		expect(probe.config.model).toBe("qwen/qwen3-coder");
 		expect(sendPrompt).toHaveBeenCalledTimes(1);
-		expect(probe.engine.banner?.headline).toMatch(/cannot tell/);
+		expect(probe.engine.banner?.headline).toMatch(/because you asked/);
+		// Bug 12: a neutral answer is not called a refusal anywhere.
+		const handoff = String(sendPrompt.mock.calls[0]?.[0]);
+		expect(handoff).not.toMatch(/declined|blocked/i);
 		expect(
 			probe.engine.events.some(
 				(e) =>
 					e.type === "takeover" &&
-					e.reason === "model_declined" &&
+					e.reason === "manual" &&
 					e.initiator === "user",
 			),
 		).toBe(true);
+		expect(
+			probe.engine.events.some((e) => e.reason === "model_declined"),
+		).toBe(false);
 	});
 
 	it("the takeover button is hidden while a turn is running", async () => {
@@ -342,5 +385,174 @@ describe("routing engine hook", () => {
 			openRouterRouting: { allowFallbacks: true, dataCollection: "deny" },
 		});
 		expect(JSON.stringify(probe.config)).not.toMatch(/sk-/);
+	});
+});
+
+describe("routing engine hook: LIVE_APP_TESTS_6 fixes", () => {
+	const failedRetries = (id: number): ProviderSignal => ({
+		id,
+		sessionId: "sess-1",
+		kind: "retries",
+		attempts: 6,
+		intervalsMs: [2000, 4000, 8000, 16000, 32000],
+		outcome: "failed",
+	});
+
+	it("bug 4: a provider failure offers another model in the same banner as retry", async () => {
+		routingSettingsStore.set({ ...DEFAULT_ROUTING_SETTINGS, autoTakeover: true });
+		const { sendPrompt } = await mount();
+		await act(async () => {
+			probe.set({ status: "failed", error: "503 Service Unavailable" });
+		});
+		const banner = probe.engine.banner;
+		expect(banner?.kind).toBe("failure");
+		expect(banner?.retry).not.toBeNull();
+		expect(banner?.candidates.map((c) => c.profileId)).toEqual([
+			"qwen-coder",
+			"deepseek-reasoning",
+		]);
+		// Offered, never automatic, even with automatic takeover on.
+		expect(probe.config.model).toBe("moonshotai/kimi-k2.5");
+		expect(sendPrompt).not.toHaveBeenCalled();
+		expect(probe.engine.events.some((e) => e.type === "takeover")).toBe(false);
+	});
+
+	it("bug 5: SDK retries show in the routing log and the banner, attributed automatic", async () => {
+		await mount();
+		await act(async () => {
+			probe.set({ signals: [failedRetries(1)] });
+		});
+		await act(async () => {
+			probe.set({ status: "failed", error: "503 Service Unavailable" });
+		});
+		const retried = probe.engine.events.find(
+			(e) => e.type === "provider-retried",
+		);
+		expect(retried).toMatchObject({ initiator: "auto" });
+		expect(retried?.notice).toMatch(/sent 6 times/);
+		expect(retried?.notice).toMatch(/2s, 4s, 8s, 16s and 32s apart/);
+		const headline = probe.engine.banner?.headline ?? "";
+		expect(headline).toMatch(/already sent 6 times/);
+		expect(headline).not.toMatch(/Nothing retries on its own/);
+	});
+
+	it("bug 8 and 10: automatic retry is logged as auto, resends once, and never loops", async () => {
+		vi.useFakeTimers();
+		routingSettingsStore.set({
+			...DEFAULT_ROUTING_SETTINGS,
+			autoRetryTransient: true,
+		});
+		const { sendPrompt } = await mount();
+		await act(async () => {
+			probe.set({ status: "failed", error: "503 Service Unavailable" });
+		});
+		await act(async () => {
+			vi.advanceTimersByTime(60_000);
+		});
+		expect(sendPrompt).toHaveBeenCalledTimes(1);
+		expect(sendPrompt.mock.calls[0]?.[0]).toBe(RETRY_CONTINUATION_PROMPT);
+		expect(
+			probe.engine.events.find((e) => e.type === "retry-started")?.initiator,
+		).toBe("auto");
+		// The resend appears as a user message, runs, and fails again.
+		await act(async () => {
+			probe.set({ extraUser: RETRY_CONTINUATION_PROMPT, status: "running" });
+		});
+		await act(async () => {
+			probe.set({ status: "failed", error: "503 Service Unavailable" });
+		});
+		await act(async () => {
+			vi.advanceTimersByTime(60_000);
+		});
+		expect(sendPrompt).toHaveBeenCalledTimes(1);
+		expect(probe.engine.banner?.headline).toMatch(/extra attempt also failed/);
+	});
+
+	it("bug 8: a retry from the button is logged as the user's", async () => {
+		await mount();
+		await act(async () => {
+			probe.set({ status: "failed", error: "503 Service Unavailable" });
+		});
+		await act(async () => {
+			// The banner passes its click event; that must not read as "auto".
+			await probe.engine.retryNow({ type: "click" });
+		});
+		expect(
+			probe.engine.events.find((e) => e.type === "retry-started")?.initiator,
+		).toBe("user");
+	});
+
+	it("bug 10: the retry prompt forbids unrequested tool use", () => {
+		expect(RETRY_CONTINUATION_PROMPT).toMatch(
+			/Do not call any tool, read any file or run any command unless my last message asked for it/,
+		);
+		expect(RETRY_CONTINUATION_PROMPT).not.toMatch(/re-check the workspace/);
+	});
+
+	it("bug 11: a provider content filter is logged and shown distinctly", async () => {
+		await mount();
+		await act(async () => {
+			probe.set({
+				status: "completed",
+				assistantReply: true,
+				signals: [{ id: 1, sessionId: "sess-1", kind: "content_filter" }],
+			});
+		});
+		expect(
+			probe.engine.events.some((e) => e.type === "provider-filtered"),
+		).toBe(true);
+		expect(probe.engine.banner?.kind).toBe("declined");
+		expect(probe.engine.banner?.headline).toMatch(/content filter/);
+		expect(probe.engine.banner?.headline).toMatch(/not the model's/);
+	});
+
+	it("bug 13: the next run clears a continuing or decline banner so Continue comes back", async () => {
+		await mount();
+		await act(async () => {
+			probe.set({ status: "completed", assistantReply: true });
+		});
+		await act(async () => {
+			await probe.engine.continueWithAnotherModel();
+		});
+		expect(probe.engine.banner?.kind).toBe("info");
+		await act(async () => {
+			probe.set({ status: "running" });
+		});
+		expect(probe.engine.banner).toBeNull();
+		await act(async () => {
+			probe.set({ status: "completed" });
+		});
+		expect(probe.engine.canContinueElsewhere).toBe(true);
+		expect(probe.engine.banner).toBeNull();
+	});
+
+	it("a failed run with an empty error field still gets its banner from the error row", async () => {
+		await mount();
+		await act(async () => {
+			probe.set({
+				status: "failed",
+				errorRow: "The run failed: 503 Service Unavailable",
+			});
+		});
+		expect(probe.engine.banner?.kind).toBe("failure");
+	});
+
+	it("bug 6: the OpenRouter routing 404 does not mark the model unavailable", async () => {
+		await mount();
+		await act(async () => {
+			probe.set({
+				status: "failed",
+				error:
+					"No endpoints found for moonshotai/kimi-k2.5. Every candidate endpoint was removed during routing: Filter by Fallback removed atlas-cloud",
+			});
+		});
+		expect(
+			probe.engine.events.some((e) => e.type === "model-unavailable"),
+		).toBe(false);
+		expect(
+			probe.engine.events.find((e) => e.type === "error-classified")?.error
+				?.kind,
+		).toBe("provider_routing");
+		expect(probe.engine.banner?.candidates.length).toBeGreaterThan(0);
 	});
 });

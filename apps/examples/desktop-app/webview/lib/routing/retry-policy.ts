@@ -51,10 +51,23 @@ export type RetryContext = {
 	toolsInFlight: boolean;
 	/** The owner enabled one automatic resend. */
 	autoRetryEnabled: boolean;
+	/**
+	 * Times the model layer already sent this request on its own (the AI SDK
+	 * retries 5xx and 429 before the failure reaches the app), when known.
+	 */
+	providerAttempts?: number;
 };
+
+/** " It was already sent 6 times." or "" */
+export function alreadySentText(providerAttempts: number | undefined): string {
+	return providerAttempts && providerAttempts > 1
+		? ` It was already sent ${providerAttempts} times.`
+		: "";
+}
 
 export function decideRetry(ctx: RetryContext): RetryDecision {
 	const { error } = ctx;
+	const already = alreadySentText(ctx.providerAttempts);
 	if (ctx.cancelled) {
 		return {
 			action: "stop",
@@ -79,7 +92,7 @@ export function decideRetry(ctx: RetryContext): RetryDecision {
 	if (!error.transient) {
 		return {
 			action: "stop",
-			message: describeErrorKind(error.kind),
+			message: `${describeErrorKind(error.kind)}${already}`,
 			actionable: error.kind === "context_overflow",
 		};
 	}
@@ -94,7 +107,7 @@ export function decideRetry(ctx: RetryContext): RetryDecision {
 	if (ctx.appAttempts >= MAX_APP_RETRIES) {
 		return {
 			action: "stop",
-			message: `${describeErrorKind(error.kind)} The extra attempt also failed. You can try again later or continue with another model.`,
+			message: `${describeErrorKind(error.kind)}${already} The extra attempt also failed. You can try again later or continue with another model.`,
 			actionable: true,
 		};
 	}
@@ -105,14 +118,14 @@ export function decideRetry(ctx: RetryContext): RetryDecision {
 		delayMs,
 		sameModel: true,
 		automatic: ctx.autoRetryEnabled && withinAutoWait,
-		// Say only what will really happen. The timed resend exists only when the
-		// owner turned on automatic retry; otherwise nothing is retried until the
-		// user presses the button or sends the message again.
+		// Say only what will really happen, and never claim nothing retried: the
+		// model layer may already have resent the request (bug 5). The timed app
+		// resend exists only when the owner turned on automatic retry.
 		message:
 			ctx.autoRetryEnabled && withinAutoWait
-				? `${describeErrorKind(error.kind)} One more attempt on the same model in ${Math.ceil(delayMs / 1000)}s.`
+				? `${describeErrorKind(error.kind)}${already} One more automatic attempt on the same model in about ${Math.ceil(delayMs / 1000)}s.`
 				: withinAutoWait
-					? `${describeErrorKind(error.kind)} Nothing retries on its own. Press "${RETRY_BUTTON_LABEL}" to retry once, or send your message again.`
-					: `${describeErrorKind(error.kind)} The provider asked for a ${Math.ceil(delayMs / 1000)}s wait, longer than the app waits on its own. Press "${RETRY_BUTTON_LABEL}" after that, or send your message again.`,
+					? `${describeErrorKind(error.kind)}${already} Press "${RETRY_BUTTON_LABEL}" to try once more, or continue with another model.`
+					: `${describeErrorKind(error.kind)}${already} The provider asked for a ${Math.ceil(delayMs / 1000)}s wait, longer than the app waits on its own. Press "${RETRY_BUTTON_LABEL}" after that, or continue with another model.`,
 	};
 }

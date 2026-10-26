@@ -1221,12 +1221,14 @@ function ChatThreadPane({
 		abort,
 		hydrateSession,
 		lastFinishReason,
+		providerSignals,
 	} = useChatSession(environmentId);
 	const routing = useRoutingEngine({
 		sessionId,
 		status,
 		error,
 		lastFinishReason,
+		providerSignals,
 		messages,
 		config,
 		totalCostUsd: summary.totalCostUsd,

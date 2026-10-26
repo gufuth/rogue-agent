@@ -29,7 +29,11 @@ import {
 	OPENROUTER_PROVIDER_ID,
 	profileForOpenRouterModelId,
 } from "@/lib/model-profiles";
-import { RETRY_CONTINUATION_PROMPT } from "@/lib/routing/handoff";
+import {
+	isRetryContinuationPrompt,
+	RETRY_CONTINUATION_PROMPT,
+} from "@/lib/routing/handoff";
+import type { ProviderSignal } from "@/lib/routing/provider-signals";
 import { createRoutingController } from "@/lib/routing/routing-controller";
 import { createRoutingLog } from "@/lib/routing/routing-log";
 import { toOpenRouterRouting } from "@/lib/routing/routing-settings";
@@ -69,6 +73,11 @@ type Params = {
 	setConfig: Dispatch<SetStateAction<ChatSessionConfig>>;
 	sendPrompt: (prompt: string) => Promise<boolean>;
 	abort: () => Promise<void>;
+	/**
+	 * Runtime notices about the model layer: its own request retries and
+	 * provider content filters (bugs 5 and 11). Oldest first.
+	 */
+	providerSignals?: readonly ProviderSignal[];
 };
 
 const BUSY: ReadonlySet<ChatSessionStatus> = new Set([
@@ -104,6 +113,7 @@ export function useRoutingEngine(params: Params) {
 		config,
 		totalCostUsd,
 		estimatedCostUsd,
+		providerSignals,
 	} = params;
 	const settings = useSyncExternalStore(
 		routingSettingsStore.subscribe,
@@ -228,6 +238,9 @@ export function useRoutingEngine(params: Params) {
 		const key = `${sessionId}:${lastUserId}`;
 		if (beganRef.current === key) return;
 		beganRef.current = key;
+		// The app's own retry resend continues the same request. Beginning a new
+		// one here reset the retry count, so automatic retry could loop (bug 10).
+		if (isRetryContinuationPrompt(lastUserContent)) return;
 		controller.beginRequest(sessionId, lastUserContent);
 		if (!pendingSendRef.current) internalAbortRef.current = false;
 	}, [controller, lastUserContent, lastUserId, sessionId]);
@@ -355,14 +368,16 @@ export function useRoutingEngine(params: Params) {
 		void sendPrompt(pending.prompt);
 	}, [config.model, sendPrompt, status]);
 
-	const retryNow = useCallback(async () => {
+	// Called with no argument (or a click event) by the button: a user retry.
+	// The timer passes "auto" so the log says the app retried (bug 8).
+	const retryNow = useCallback(async (initiator?: unknown) => {
 		const p = paramsRef.current;
 		if (!p.sessionId) return false;
 		clearRetryTimer();
 		const r = controller.recordRetryStarted(
 			p.sessionId,
 			currentRef.current,
-			"user",
+			initiator === "auto" ? "auto" : "user",
 		);
 		refreshEvents();
 		if (!r.allowed) return false;
@@ -370,27 +385,109 @@ export function useRoutingEngine(params: Params) {
 		return p.sendPrompt(RETRY_CONTINUATION_PROMPT);
 	}, [clearRetryTimer, controller, refreshEvents]);
 
-	// A new run has started, so the failure banner no longer describes the
-	// session (it used to stay until Dismiss, even after a successful reply).
-	// Any pending automatic resend is dropped too: the user already moved on.
+	// A new run has started, so a failure, "continuing with" or decline banner
+	// no longer describes the session (they used to stay until Dismiss, and
+	// hid "Continue with another model" under the next answer: bug 13). Any
+	// pending automatic resend is dropped too: the user already moved on.
 	useEffect(() => {
 		if (status !== "running") return;
 		clearRetryTimer();
-		setBanner((b) => (b && b.kind === "failure" ? null : b));
+		setBanner((b) =>
+			b && (b.kind === "failure" || b.kind === "info" || b.kind === "declined")
+				? null
+				: b,
+		);
 	}, [clearRetryTimer, status]);
+
+	// Runtime notices: the SDK's own retries and provider content filters.
+	// Each signal is handled once (ids only grow within a chat session hook).
+	const lastSignalIdRef = useRef(0);
+	const failedAttemptsRef = useRef<{
+		sessionId: string;
+		count: number;
+		intervalsMs: number[];
+	} | null>(null);
+	useEffect(() => {
+		if (!enabled || !sessionId || !providerSignals) return;
+		let logged = false;
+		for (const signal of providerSignals) {
+			if (signal.id <= lastSignalIdRef.current) continue;
+			lastSignalIdRef.current = signal.id;
+			if (signal.sessionId !== sessionId) continue;
+			if (signal.kind === "retries") {
+				controller.recordProviderAttempts(
+					sessionId,
+					currentRef.current,
+					{ count: signal.attempts, intervalsMs: signal.intervalsMs },
+					signal.outcome,
+				);
+				failedAttemptsRef.current =
+					signal.outcome === "failed"
+						? {
+								sessionId,
+								count: signal.attempts,
+								intervalsMs: signal.intervalsMs,
+							}
+						: null;
+				logged = true;
+				continue;
+			}
+			controller.recordProviderFiltered(sessionId, currentRef.current);
+			const decision = controller.handleDecline({
+				sessionId,
+				current: currentRef.current,
+				signal: "provider_filter",
+			});
+			logged = true;
+			setBanner({
+				kind: "declined",
+				headline:
+					"The provider's content filter cut this answer short. This is a provider decision, not the model's. You can continue with another model.",
+				retry: null,
+				candidates: decision.mode === "none" ? [] : decision.candidates,
+			});
+			if (decision.mode === "auto") {
+				void takeOver(decision.target.profileId, "model_declined", "auto");
+			}
+		}
+		if (logged) refreshEvents();
+	}, [controller, enabled, providerSignals, refreshEvents, sessionId, takeOver]);
 
 	// Failure handling (case A, and case C when the provider filtered).
 	useEffect(() => {
 		if (!enabled || !sessionId) return;
-		if ((status !== "error" && status !== "failed") || !error) return;
-		const key = `${sessionId}:${messages.length}:${error}`;
+		if (status !== "error" && status !== "failed") return;
+		// Fall back to the failure row in the transcript when the session error
+		// field is empty, so a failed run still gets its banner.
+		let failureText = error;
+		if (!failureText) {
+			const last = messages[messages.length - 1];
+			if (last?.role === "error" && last.content.trim()) {
+				failureText = last.content;
+			}
+		}
+		if (!failureText) return;
+		const key = `${sessionId}:${messages.length}:${failureText}`;
 		if (handledErrorRef.current === key) return;
 		handledErrorRef.current = key;
+		const attempts =
+			failedAttemptsRef.current?.sessionId === sessionId
+				? failedAttemptsRef.current
+				: null;
+		failedAttemptsRef.current = null;
 		const plan = controller.handleFailure({
 			sessionId,
 			current: currentRef.current,
-			error: { message: error },
+			error: { message: failureText },
 			toolsInFlight: false,
+			...(attempts
+				? {
+						providerAttempts: {
+							count: attempts.count,
+							intervalsMs: attempts.intervalsMs,
+						},
+					}
+				: {}),
 		});
 		refreshEvents();
 		setBanner({
@@ -405,7 +502,7 @@ export function useRoutingEngine(params: Params) {
 		} else if (plan.retry?.action === "retry" && plan.retry.automatic) {
 			clearRetryTimer();
 			retryTimerRef.current = setTimeout(() => {
-				if (!controller.isCancelled(sessionId)) void retryNow();
+				if (!controller.isCancelled(sessionId)) void retryNow("auto");
 			}, plan.retry.delayMs);
 		}
 	}, [
@@ -413,7 +510,7 @@ export function useRoutingEngine(params: Params) {
 		controller,
 		enabled,
 		error,
-		messages.length,
+		messages,
 		refreshEvents,
 		retryNow,
 		sessionId,
@@ -608,12 +705,9 @@ export function useRoutingEngine(params: Params) {
 			});
 			return false;
 		}
-		return takeOver(
-			target.profileId,
-			"model_declined",
-			"user",
-			"The app cannot tell whether the last answer was a refusal; it switched because you asked.",
-		);
+		// "manual", not "model_declined": nothing showed the answer was a
+		// refusal, so the handoff must not tell the next model it was (bug 12).
+		return takeOver(target.profileId, "manual", "user", "Switched because you asked.");
 	}, [controller, refreshEvents, takeOver]);
 
 	/**

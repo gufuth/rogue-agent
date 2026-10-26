@@ -45,7 +45,21 @@ const PLAIN_FAILURES: Array<{ test: RegExp; plain: string }> = [
 	{
 		test: /socket connection was closed|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|fetch failed|verbose: ?true|network (error|connection)|unable to connect|connection (was )?(lost|closed|reset)/i,
 		plain:
-			"The connection to the model provider dropped before an answer came back. Check your internet connection, then send the message again. Nothing retries on its own.",
+			"The connection to the model provider dropped before an answer came back. Check your internet connection, then send the message again.",
+	},
+	{
+		// OpenRouter routing removed every endpoint (bug 6). Before the 50x/404
+		// rules so it is not read as a provider outage or a missing model.
+		test: /removed during routing|Filter by \w+|failed_routing_step|no endpoints found (after filtering|matching your (data|privacy) polic)/i,
+		plain:
+			"OpenRouter found no provider for this model that fits your provider settings (preferred providers, failover, data policy). The model is still available: try again, allow failover in Routing settings, or continue with another model.",
+	},
+	{
+		// An upstream provider failed inside an otherwise successful (HTTP 200)
+		// stream, e.g. Google Vertex "Publisher model ... was not found" (bug 7).
+		test: /publisher model|project does not have access/i,
+		plain:
+			"The provider OpenRouter picked for this model failed on its side. Try again (OpenRouter may pick another provider), or continue with another model.",
 	},
 	{
 		test: /ETIMEDOUT|timed? ?out|deadline exceeded/i,

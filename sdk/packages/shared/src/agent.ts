@@ -371,7 +371,20 @@ export type AgentModelEvent =
 			 * telemetry.
 			 */
 			errorReported?: boolean;
+			/**
+			 * Rogue Agent: how many times the model layer sent this request
+			 * (AI SDK request-start and stream retries included) and the gaps
+			 * between attempt starts. Present only when it was sent more than once.
+			 */
+			providerAttempts?: ProviderAttempts;
 	  };
+
+/** Rogue Agent: request attempts the model layer made for one turn. */
+export interface ProviderAttempts {
+	count: number;
+	/** Milliseconds between consecutive attempt starts (count - 1 entries). */
+	intervalsMs: number[];
+}
 
 export interface AgentModel {
 	stream: (

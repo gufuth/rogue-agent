@@ -61,6 +61,10 @@ import { humanizeCloudSessionError } from "@/lib/cloud-session-error";
 import { appendCappedCommandOutput } from "@/lib/command-output";
 import { desktopClient } from "@/lib/desktop-client";
 import { imageAttachmentMediaType } from "@/lib/image-attachments";
+import {
+	type ProviderSignal,
+	readProviderSignal,
+} from "@/lib/routing/provider-signals";
 import { formatRunError, HUB_INTERRUPTED_MESSAGE_KIND } from "@/lib/run-error";
 import {
 	buildSessionDiffState,
@@ -618,6 +622,10 @@ export function useChatSession(environmentId: string) {
 	const [error, setError] = useState<string | null>(null);
 	// How the latest turn ended (e.g. "mistake_limit"); cleared when a new turn starts.
 	const [lastFinishReason, setLastFinishReason] = useState<string | null>(null);
+	// Runtime notices about the model layer (SDK retries, provider content
+	// filter), for the routing engine. Bounded; ids only grow.
+	const [providerSignals, setProviderSignals] = useState<ProviderSignal[]>([]);
+	const providerSignalIdRef = useRef(0);
 	const [toolCalls, setToolCalls] = useState(0);
 	const [tokensIn, setTokensIn] = useState(0);
 	const [tokensOut, setTokensOut] = useState(0);
@@ -2077,6 +2085,16 @@ export function useChatSession(environmentId: string) {
 					);
 					// The sidecar is re-creating the session on a restarted hub;
 					// hold the turn open with a status instead of an error.
+					const providerSignal = readProviderSignal(parsed.metadata);
+					if (providerSignal) {
+						providerSignalIdRef.current += 1;
+						const signal: ProviderSignal = {
+							...providerSignal,
+							id: providerSignalIdRef.current,
+							sessionId: payload.sessionId,
+						};
+						setProviderSignals((prev) => [...prev.slice(-19), signal]);
+					}
 					const hubReconnect = (
 						parsed.metadata as { hubReconnect?: unknown } | undefined
 					)?.hubReconnect;
@@ -4415,6 +4433,7 @@ export function useChatSession(environmentId: string) {
 		rawTranscript,
 		error,
 		lastFinishReason,
+		providerSignals,
 		summary,
 		fileDiffs,
 		promptsInQueue: isCloudSessionExpired ? [] : promptsInQueue,

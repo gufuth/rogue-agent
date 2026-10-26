@@ -218,7 +218,10 @@ describe("retry policy (case A)", () => {
 		expect(off.message).not.toMatch(/One more attempt/);
 		expect(off.message).toContain(RETRY_BUTTON_LABEL);
 		expect(on.action === "retry" && on.automatic).toBe(true);
-		expect(on.message).toMatch(/One more attempt on the same model in 2s/);
+		expect(on.message).toMatch(
+			/One more automatic attempt on the same model in about 2s/,
+		);
+		expect(off.message).not.toMatch(/Nothing retries on its own/);
 	});
 
 	it("honors Retry-After and refuses to auto-wait past the limit", () => {

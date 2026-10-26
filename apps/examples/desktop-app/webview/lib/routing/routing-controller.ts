@@ -15,6 +15,7 @@ import {
 	type HandoffPackage,
 	renderHandoffPrompt,
 } from "./handoff";
+import { describeAttempts } from "./provider-signals";
 import { decideRetry, type RetryDecision } from "./retry-policy";
 import type { RoutingLog } from "./routing-log";
 import { decideTakeover, type TakeoverDecision } from "./takeover";
@@ -47,6 +48,11 @@ export type FailureFacts = {
 	error: ErrorInput;
 	/** A tool call is running or has no reported outcome. */
 	toolsInFlight: boolean;
+	/**
+	 * How many times the model layer sent this request before giving up (its
+	 * own SDK retries), when the runtime reported it. Bug 5.
+	 */
+	providerAttempts?: { count: number; intervalsMs: number[] };
 };
 
 export type FailurePlan = {
@@ -236,6 +242,12 @@ export function createRoutingController(options: {
 				});
 			}
 			if (classified.kind === "malformed_tool_args") req.malformedCount += 1;
+			const sdkAttempts =
+				facts.providerAttempts && facts.providerAttempts.count > 1
+					? facts.providerAttempts
+					: undefined;
+			// Logged by recordProviderAttempts when the runtime's notice arrives;
+			// used here only so the banner says how often it was already sent.
 
 			const retry =
 				classified.transient ||
@@ -247,6 +259,7 @@ export function createRoutingController(options: {
 							cancelled: state.cancelled,
 							toolsInFlight: facts.toolsInFlight,
 							autoRetryEnabled: settings.autoRetryTransient,
+							providerAttempts: sdkAttempts?.count,
 						})
 					: null;
 			if (retry?.action === "retry") {
@@ -281,10 +294,15 @@ export function createRoutingController(options: {
 					reason = "model_declined";
 					structural = true;
 					break;
+				// Provider failures always offer another model in the same banner as
+				// the retry (bug 4): the runtime has usually resent the request several
+				// times already. infra_failure is never auto-eligible, so this is only
+				// an offer; nothing switches without the user's click.
 				case "provider_unavailable":
 				case "network":
 				case "rate_limit":
-					reason = retry?.action === "stop" ? "infra_failure" : null;
+				case "provider_routing":
+					reason = "infra_failure";
 					break;
 				case "unknown":
 					reason = "infra_failure";
@@ -341,6 +359,42 @@ export function createRoutingController(options: {
 			};
 		},
 
+		/**
+		 * The runtime (AI SDK) resent a request on its own (bug 5). Logged as
+		 * "automatic" so the routing details show every retry, whether the last
+		 * attempt worked or the request then failed.
+		 */
+		recordProviderAttempts(
+			sessionId: string,
+			model: ModelRef,
+			attempts: { count: number; intervalsMs: number[] },
+			outcome: "recovered" | "failed",
+		) {
+			if (attempts.count < 2) return null;
+			return emit(sessionId, "provider-retried", {
+				previous: model,
+				next: model,
+				reason: "infra_failure",
+				initiator: "auto",
+				notice: `${describeAttempts(attempts.count, attempts.intervalsMs)} ${outcome === "failed" ? "Every attempt failed." : "The last attempt worked."}`,
+			});
+		},
+
+		/**
+		 * The provider ended a turn with finish_reason content_filter (bug 11).
+		 * Logged as its own event so it is never confused with the model's choice.
+		 */
+		recordProviderFiltered(sessionId: string, model: ModelRef) {
+			return emit(sessionId, "provider-filtered", {
+				previous: model,
+				next: null,
+				reason: "model_declined",
+				initiator: "system",
+				notice:
+					"The provider's content filter cut this answer short (finish reason content_filter). This is a provider decision, not the model's.",
+			});
+		},
+
 		/** The user (or the app) is about to resend on the same model. */
 		recordRetryStarted(
 			sessionId: string,
@@ -385,7 +439,9 @@ export function createRoutingController(options: {
 								profileId: decision.candidates[0].profileId,
 							}
 						: null,
-					reason: "model_declined",
+					// Nothing structural said "declined": log the user's choice, not a
+					// refusal the app cannot see (bug 12).
+					reason: facts.signal === null ? "manual" : "model_declined",
 					initiator: "system",
 					notice: decision.notice,
 				});

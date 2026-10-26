@@ -403,6 +403,16 @@ export function renderHandoffPrompt(pkg: HandoffPackage): string {
 	);
 }
 
-/** Prompt for a transient-error resend on the same model: no handoff, no repeat. */
+/**
+ * Prompt for a transient-error resend on the same model: no handoff, no
+ * repeat. Bug 10 (LIVE_APP_TESTS_6): the old wording ("re-check the workspace
+ * first if you are unsure") read as permission to explore, and an automatic
+ * retry ran tools nobody asked for. This one forbids that outright.
+ */
 export const RETRY_CONTINUATION_PROMPT =
-	"The previous request failed with a temporary provider error before it finished. Continue from where you left off. Do not repeat actions that already completed; re-check the workspace first if you are unsure.";
+	"The previous request failed with a temporary provider error before it finished. Answer my last message as I asked it, and do nothing else. Do not call any tool, read any file or run any command unless my last message asked for it. Do not repeat actions that already completed.";
+
+/** True for the app's own retry resend (so it is not treated as a new request). */
+export function isRetryContinuationPrompt(text: string): boolean {
+	return text.trim() === RETRY_CONTINUATION_PROMPT;
+}

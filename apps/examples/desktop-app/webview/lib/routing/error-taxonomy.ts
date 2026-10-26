@@ -20,6 +20,11 @@ export type ErrorKind =
 	| "context_overflow"
 	/** Provider-side moderation or content filter: not the model's decision. */
 	| "provider_filtered"
+	/**
+	 * OpenRouter's routing removed every endpoint (provider preferences, no
+	 * fallback, data policy). The model still exists; it is not unavailable.
+	 */
+	| "provider_routing"
 	| "unknown";
 
 export type ClassifiedError = {
@@ -121,6 +126,23 @@ const CREDIT_PATTERNS = [
 	/credit\s+(?:limit|balance)/i,
 	/can only afford/i,
 ];
+// OpenRouter's routing 404: endpoints exist but the request's provider
+// preferences filtered all of them out. Matched only on explicit routing
+// markers, because a bare "No endpoints found for X" can mean a delisted model.
+const ROUTING_FILTER_PATTERNS = [
+	/removed during routing/i,
+	/Filter by \w+/,
+	/failed_routing_step/i,
+	/no endpoints found (?:after filtering|matching your (?:data|privacy) polic)/i,
+];
+// An upstream provider failed for a model it lists (Google Vertex "Publisher
+// model ... was not found", delivered inside an HTTP 200 stream). A provider
+// failure, not the model being gone from OpenRouter.
+const UPSTREAM_PROVIDER_PATTERNS = [
+	/publisher model/i,
+	/project does not have access/i,
+	/upstream (?:provider )?error/i,
+];
 const NOT_FOUND_PATTERNS = [
 	/no\s+endpoints?\s+found/i,
 	/model\s+(?:not\s+found|is\s+not\s+available|does\s+not\s+exist)/i,
@@ -215,6 +237,12 @@ export function classifyRoutingError(input: ErrorInput): ClassifiedError {
 	) {
 		return done("context_overflow", false);
 	}
+	if (any(ROUTING_FILTER_PATTERNS, message)) {
+		return done("provider_routing", false);
+	}
+	if (any(UPSTREAM_PROVIDER_PATTERNS, message)) {
+		return done("provider_unavailable", true);
+	}
 	if (status === 404 || any(NOT_FOUND_PATTERNS, message)) {
 		return done("model_not_found", false);
 	}
@@ -250,6 +278,8 @@ export function describeErrorKind(kind: ErrorKind): string {
 			return "The connection to OpenRouter failed.";
 		case "model_not_found":
 			return "This model has no available provider right now.";
+		case "provider_routing":
+			return "OpenRouter found no provider for this model that fits your provider settings (preferred providers, failover, data policy). The model itself is still available.";
 		case "malformed_tool_args":
 			return "The model sent a tool call that was not valid.";
 		case "context_overflow":

@@ -35,7 +35,11 @@ export type RoutingEventType =
 	| "model-switched"
 	| "takeover-blocked"
 	| "spend-limit-reached"
-	| "cancelled";
+	| "cancelled"
+	/** The model layer resent the request on its own (AI SDK retries). */
+	| "provider-retried"
+	/** The provider ended a turn with a content filter (finish_reason content_filter). */
+	| "provider-filtered";
 
 export type RoutingEvent = {
 	schemaVersion: 1;
