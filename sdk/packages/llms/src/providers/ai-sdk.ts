@@ -86,6 +86,10 @@ import {
 	type AiSdkProviderOptionsTarget,
 	composeAiSdkProviderOptions,
 } from "./routing/provider-options";
+import {
+	createStreamRetryGate,
+	withStreamRetryBackoff,
+} from "./stream-retry-backoff";
 import type {
 	AiSdkStreamPart,
 	AiSdkStreamResult,
@@ -2326,6 +2330,10 @@ function createAiSdkProvider(
 			const log = context.logger;
 			let stream: AiSdkStreamResult | undefined;
 			const attemptStarts: number[] = [];
+			// Rogue Agent: waits between the SDK's in-stream retries (bug 3).
+			const streamRetryGate = createStreamRetryGate({
+				maxRetries: MODEL_STREAM_MAX_RETRIES,
+			});
 			const capturedError: { current: CapturedStreamError | undefined } = {
 				current: undefined,
 			};
@@ -2585,13 +2593,17 @@ function createAiSdkProvider(
 					request,
 					() =>
 						streamText({
-							model: withAttemptTracking(
-								withEmptyResponseRetry(
-									provider.operations.language(context.model.id),
-									provider.retryEmptyResponses,
-									context.logger,
+							model: withStreamRetryBackoff(
+								withAttemptTracking(
+									withEmptyResponseRetry(
+										provider.operations.language(context.model.id),
+										provider.retryEmptyResponses,
+										context.logger,
+									),
+									attemptStarts,
 								),
-								attemptStarts,
+								streamRetryGate,
+								request.signal,
 							) as never,
 							messages: messages as never,
 							...(useSystemOption ? { system: systemPrompt } : {}),
@@ -2632,6 +2644,7 @@ function createAiSdkProvider(
 								capturedError.current = undefined;
 							},
 							onError: ({ error: streamError }) => {
+								streamRetryGate.noteStreamError(streamError);
 								const captured = captureStreamError(streamError);
 								capturedError.current = captured;
 								streamTelemetry.captureError(streamError);

@@ -1,8 +1,14 @@
 // MOCK-TRANSPORT tests (labeled): real gateway + real OpenRouter provider
 // path with a vi.fn() `fetch`. Nothing here contacts openrouter.ai.
 import type { AgentMessage, AgentModelEvent } from "@cline/shared";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createGateway } from "./gateway";
+import { setStreamRetrySleepForTests } from "./stream-retry-backoff";
+
+// These suites fail every in-stream attempt on purpose; skip the real
+// backoff between the SDK's retries (covered in stream-retry-backoff.test.ts).
+beforeAll(() => setStreamRetrySleepForTests(async () => {}));
+afterAll(() => setStreamRetrySleepForTests(undefined));
 
 const user = (text: string): AgentMessage => ({
 	id: "u1",
