@@ -134,7 +134,21 @@ describe("Stage CSS", () => {
 		// No dark-theme override of any Stage token, and no inverse treatment.
 		expect(css).not.toMatch(/\.dark\s*\{[^}]*--ra-/);
 		expect(css).not.toMatch(/filter:\s*invert/);
-		expect(css).not.toMatch(/drop-shadow|box-shadow|outline:/);
+	});
+
+	it("allows only the faint inset edge on the Stage, no glow, gradient or other shadow", () => {
+		// Comments name the banned treatments in prose; check declarations only.
+		const rules = css.replace(/\/\*[\s\S]*?\*\//g, "");
+		const boxShadows = rules.match(/box-shadow\s*:[^;]*;/g) ?? [];
+		expect(boxShadows).toEqual([
+			"box-shadow: inset 0 0 0 1px rgb(15 17 21 / 0.08);",
+		]);
+		// The one allowed edge sits on the base .ra-stage rule.
+		const stageRule = rules.match(/\.ra-stage\s*\{[^}]*\}/)?.[0] ?? "";
+		expect(stageRule).toContain(boxShadows[0]);
+		expect(rules).not.toMatch(/drop-shadow|text-shadow|outline\s*:/);
+		expect(rules).not.toMatch(/gradient\s*\(/);
+		expect(rules).not.toMatch(/glow/i);
 	});
 
 	it("never animates the Stage and stops all motion under reduced motion", () => {
