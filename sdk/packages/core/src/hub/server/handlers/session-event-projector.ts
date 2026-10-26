@@ -329,6 +329,9 @@ async function projectAgentEvent(
 						cacheWriteTokens: agentEvent.cacheWriteTokens ?? 0,
 						reasoningTokenCount: agentEvent.reasoningTokenCount,
 						totalCost: agentEvent.cost ?? 0,
+						...(agentEvent.estimatedCost !== undefined
+							? { estimatedCost: agentEvent.estimatedCost }
+							: {}),
 					},
 					totals: {
 						inputTokens: agentEvent.totalInputTokens,
@@ -336,6 +339,9 @@ async function projectAgentEvent(
 						cacheReadTokens: agentEvent.totalCacheReadTokens ?? 0,
 						cacheWriteTokens: agentEvent.totalCacheWriteTokens ?? 0,
 						totalCost: agentEvent.totalCost ?? 0,
+						...(agentEvent.totalEstimatedCost !== undefined
+							? { estimatedCost: agentEvent.totalEstimatedCost }
+							: {}),
 					},
 					usage: usageSummary?.usage,
 					aggregateUsage: usageSummary?.aggregateUsage,

@@ -489,10 +489,14 @@ type SessionUsageSummary = {
 	tokensOut: number;
 	cacheReadTokens: number;
 	totalCostUsd: number;
+	/** Part of totalCostUsd priced from the catalog (no OpenRouter figure). */
+	estimatedCostUsd: number;
 };
 
 type TurnCostTracker = {
 	streamedCostUsd: number;
+	streamedEstimatedUsd?: number;
+	streamedReasoningTokens?: number;
 };
 
 /**
@@ -510,6 +514,7 @@ function summarizeSessionUsage(
 	let tokensOut: number | undefined;
 	let cacheReadTokens: number | undefined;
 	let totalCostUsd = 0;
+	let estimatedCostUsd = 0;
 	let hasCost = false;
 
 	for (const message of messages) {
@@ -521,12 +526,16 @@ function summarizeSessionUsage(
 			typeof meta.cacheReadTokens === "number"
 		) {
 			tokensIn = meta.inputTokens ?? 0;
-			tokensOut = meta.outputTokens ?? 0;
+			// Reasoning tokens are billed as output, so they count as output here.
+			tokensOut = (meta.outputTokens ?? 0) + (meta.reasoningTokens ?? 0);
 			cacheReadTokens = meta.cacheReadTokens ?? 0;
 		}
 		if (typeof meta.totalCost === "number") {
 			totalCostUsd += meta.totalCost;
 			hasCost = true;
+		}
+		if (typeof meta.estimatedCost === "number") {
+			estimatedCostUsd += meta.estimatedCost;
 		}
 	}
 
@@ -538,6 +547,7 @@ function summarizeSessionUsage(
 		tokensOut: tokensOut ?? 0,
 		cacheReadTokens: cacheReadTokens ?? 0,
 		totalCostUsd,
+		estimatedCostUsd,
 	};
 }
 
@@ -613,6 +623,7 @@ export function useChatSession(environmentId: string) {
 	const [tokensOut, setTokensOut] = useState(0);
 	const [cacheReadTokens, setCacheReadTokens] = useState(0);
 	const [totalCostUsd, setTotalCostUsd] = useState(0);
+	const [estimatedCostUsd, setEstimatedCostUsd] = useState(0);
 	const [fileDiffs, setFileDiffs] = useState<SessionFileDiff[]>([]);
 	const [diffSummary, setDiffSummary] =
 		useState<SessionDiffSummary>(EMPTY_DIFF_SUMMARY);
@@ -685,6 +696,8 @@ export function useChatSession(environmentId: string) {
 	const activeTurnCostTrackerRef = useRef<TurnCostTracker | null>(null);
 	const unpersistedCostUsdRef = useRef(0);
 	const lastPersistedCostUsdRef = useRef(0);
+	const unpersistedEstimatedUsdRef = useRef(0);
+	const lastPersistedEstimatedUsdRef = useRef(0);
 	// Bumped whenever a new turn begins; lets async queue checks detect that
 	// their result is stale because another turn already started.
 	const turnEpochRef = useRef(0);
@@ -728,6 +741,7 @@ export function useChatSession(environmentId: string) {
 	const persistedTokensOut = persistedUsage?.tokensOut;
 	const persistedCacheReadTokens = persistedUsage?.cacheReadTokens;
 	const persistedTotalCostUsd = persistedUsage?.totalCostUsd;
+	const persistedEstimatedCostUsd = persistedUsage?.estimatedCostUsd;
 	// ---- Ref syncs ----
 
 	useEffect(() => {
@@ -767,11 +781,25 @@ export function useChatSession(environmentId: string) {
 		);
 		lastPersistedCostUsdRef.current = persistedTotalCostUsd;
 		setTotalCostUsd(persistedTotalCostUsd + unpersistedCostUsdRef.current);
+		const persistedEstimated = persistedEstimatedCostUsd ?? 0;
+		const newlyPersistedEstimated = Math.max(
+			0,
+			persistedEstimated - lastPersistedEstimatedUsdRef.current,
+		);
+		unpersistedEstimatedUsdRef.current = Math.max(
+			0,
+			unpersistedEstimatedUsdRef.current - newlyPersistedEstimated,
+		);
+		lastPersistedEstimatedUsdRef.current = persistedEstimated;
+		setEstimatedCostUsd(
+			persistedEstimated + unpersistedEstimatedUsdRef.current,
+		);
 	}, [
 		persistedTokensIn,
 		persistedTokensOut,
 		persistedCacheReadTokens,
 		persistedTotalCostUsd,
+		persistedEstimatedCostUsd,
 	]);
 	useEffect(() => {
 		promptsInQueueRef.current = promptsInQueue;
@@ -874,11 +902,14 @@ export function useChatSession(environmentId: string) {
 		activeTurnCostTrackerRef.current = null;
 		unpersistedCostUsdRef.current = 0;
 		lastPersistedCostUsdRef.current = 0;
+		unpersistedEstimatedUsdRef.current = 0;
+		lastPersistedEstimatedUsdRef.current = 0;
 		setToolCalls(0);
 		setTokensIn(0);
 		setTokensOut(0);
 		setCacheReadTokens(0);
 		setTotalCostUsd(0);
+		setEstimatedCostUsd(0);
 		setFileDiffs([]);
 		setDiffSummary(EMPTY_DIFF_SUMMARY);
 	}, []);
@@ -2078,7 +2109,8 @@ export function useChatSession(environmentId: string) {
 					setTokensIn(usage.inputTokens);
 				}
 				if (typeof usage.outputTokens === "number") {
-					setTokensOut(usage.outputTokens);
+					// Reasoning tokens are billed as output; show them as output.
+					setTokensOut(usage.outputTokens + (usage.reasoningTokenCount ?? 0));
 				}
 				if (typeof usage.cacheReadTokens === "number") {
 					setCacheReadTokens(usage.cacheReadTokens);
@@ -2089,9 +2121,30 @@ export function useChatSession(environmentId: string) {
 						streamedCostUsd: 0,
 					};
 					tracker.streamedCostUsd += cost;
+					const estimated =
+						typeof usage.estimatedCost === "number" && usage.estimatedCost > 0
+							? usage.estimatedCost
+							: 0;
+					if (estimated > 0) {
+						tracker.streamedEstimatedUsd =
+							(tracker.streamedEstimatedUsd ?? 0) + estimated;
+						unpersistedEstimatedUsdRef.current += estimated;
+						setEstimatedCostUsd((previous) => previous + estimated);
+					}
 					activeTurnCostTrackerRef.current = tracker;
 					unpersistedCostUsdRef.current += cost;
 					setTotalCostUsd((previous) => previous + cost);
+				}
+				if (
+					typeof usage.reasoningTokenCount === "number" &&
+					usage.reasoningTokenCount > 0
+				) {
+					const tracker = activeTurnCostTrackerRef.current ?? {
+						streamedCostUsd: 0,
+					};
+					tracker.streamedReasoningTokens =
+						(tracker.streamedReasoningTokens ?? 0) + usage.reasoningTokenCount;
+					activeTurnCostTrackerRef.current = tracker;
 				}
 				return;
 			}
@@ -3466,7 +3519,9 @@ export function useChatSession(environmentId: string) {
 				const outputTokens =
 					result?.usage?.outputTokens ?? result?.outputTokens;
 				if (typeof outputTokens === "number") {
-					setTokensOut(outputTokens);
+					setTokensOut(
+						outputTokens + (turnCostTracker?.streamedReasoningTokens ?? 0),
+					);
 				}
 				const resultCacheReadTokens =
 					result?.usage?.cacheReadTokens ?? result?.cacheReadTokens;
@@ -3486,6 +3541,21 @@ export function useChatSession(environmentId: string) {
 					unpersistedCostUsdRef.current += unstreamedCostUsd;
 					setTotalCostUsd((previous) => previous + unstreamedCostUsd);
 				}
+				const turnEstimatedCost =
+					typeof result?.usage?.estimatedCost === "number"
+						? result.usage.estimatedCost
+						: (turnCostTracker?.streamedEstimatedUsd ?? undefined);
+				if (typeof turnEstimatedCost === "number") {
+					const unstreamedEstimated =
+						turnEstimatedCost - (turnCostTracker?.streamedEstimatedUsd ?? 0);
+					if (unstreamedEstimated !== 0) {
+						unpersistedEstimatedUsdRef.current += unstreamedEstimated;
+						setEstimatedCostUsd((previous) =>
+							Math.max(0, previous + unstreamedEstimated),
+						);
+					}
+				}
+				const turnReasoningTokens = turnCostTracker?.streamedReasoningTokens;
 				const assistantMessageId = activeAssistantMessageIdRef.current;
 				if (
 					assistantMessageId &&
@@ -3515,6 +3585,16 @@ export function useChatSession(environmentId: string) {
 									typeof totalCost === "number"
 										? totalCost
 										: msg.meta?.totalCost,
+								estimatedCost:
+									typeof turnEstimatedCost === "number" &&
+									turnEstimatedCost > 0
+										? turnEstimatedCost
+										: msg.meta?.estimatedCost,
+								reasoningTokens:
+									typeof turnReasoningTokens === "number" &&
+									turnReasoningTokens > 0
+										? turnReasoningTokens
+										: msg.meta?.reasoningTokens,
 								providerId: config.provider,
 								modelId: config.model,
 							},
@@ -4305,6 +4385,7 @@ export function useChatSession(environmentId: string) {
 			tokensOut,
 			cacheReadTokens,
 			totalCostUsd,
+			estimatedCostUsd,
 			additions: diffSummary.additions,
 			deletions: diffSummary.deletions,
 		}),
@@ -4315,6 +4396,7 @@ export function useChatSession(environmentId: string) {
 			tokensOut,
 			cacheReadTokens,
 			totalCostUsd,
+			estimatedCostUsd,
 			toolCalls,
 		],
 	);

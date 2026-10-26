@@ -1558,6 +1558,9 @@ export class SessionRuntime {
 							? runResult.usage.cacheWriteTokens
 							: undefined,
 					totalCost: runResult.usage.totalCost,
+					...(runResult.usage.estimatedCost !== undefined
+						? { estimatedCost: runResult.usage.estimatedCost }
+						: {}),
 				}
 			: this.currentRunUsage;
 		const messages = this.conversation.getMessages();

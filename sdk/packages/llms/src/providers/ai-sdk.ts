@@ -102,6 +102,12 @@ interface GatewayNormalizedUsage {
 	cacheWriteTokens: number;
 	reasoningTokenCount?: number;
 	totalCost?: number;
+	/**
+	 * Rogue Agent: the part of `totalCost` computed from the price table
+	 * because the provider returned no cost. 0 or absent when the provider's
+	 * own figure (OpenRouter `usage.cost`) was used.
+	 */
+	estimatedCost?: number;
 }
 type ProviderModuleKind = AiSdkProviderOptionsTarget;
 type ImageGenerationInput = string | Uint8Array | ArrayBuffer;
@@ -1402,13 +1408,17 @@ export function normalizeUsage(
 					pricing?.output === 0 &&
 					(pricing.cacheRead ?? 0) === 0 &&
 					(pricing.cacheWrite ?? 0) === 0)));
+	const pricedCost =
+		includedClineUsage || totalCost !== undefined || hasExplicitCost
+			? undefined
+			: calculateUsageCostFromPricing(normalizedUsage, pricingValue);
 	const resolvedTotalCost = includedClineUsage
 		? 0
 		: totalCost !== undefined
 			? totalCost
 			: hasExplicitCost
 				? undefined
-				: calculateUsageCostFromPricing(normalizedUsage, pricingValue);
+				: pricedCost;
 
 	return {
 		...normalizedUsage,
@@ -1429,6 +1439,37 @@ export function normalizeUsage(
 		...(typeof resolvedTotalCost === "number"
 			? { totalCost: resolvedTotalCost }
 			: {}),
+		...(typeof pricedCost === "number" ? { estimatedCost: pricedCost } : {}),
+	};
+}
+
+/**
+ * Rogue Agent: the AI SDK's aggregated `stream.usage` / finish `totalUsage`
+ * drop the provider's raw usage object, which is where OpenRouter puts the
+ * billed `cost`. The per-step `finish-step` usage keeps it. Re-attach it so
+ * `normalizeUsage` books the provider's own figure instead of re-pricing the
+ * tokens from the catalog. Several steps: their costs are summed, and only
+ * when every step reported one (otherwise the price table is used).
+ */
+export function withStepRawUsage(
+	usage: unknown,
+	stepRawUsages: readonly Record<string, unknown>[],
+): unknown {
+	if (!usage || typeof usage !== "object" || stepRawUsages.length === 0) {
+		return usage;
+	}
+	const record = usage as Record<string, unknown>;
+	if (record.raw && typeof record.raw === "object") return usage;
+	if (stepRawUsages.length === 1) {
+		return { ...record, raw: stepRawUsages[0] };
+	}
+	const costs = stepRawUsages.map((raw) => getNumericValue(raw.cost));
+	if (costs.some((cost) => cost === undefined)) return usage;
+	return {
+		...record,
+		raw: {
+			cost: costs.reduce<number>((sum, cost) => sum + (cost ?? 0), 0),
+		},
 	};
 }
 
@@ -1584,6 +1625,7 @@ async function* emitAiSdkEvents(
 	let streamError: CapturedStreamError | undefined;
 	let finishUsage: unknown;
 	let finishProviderMetadata: unknown;
+	const stepRawUsages: Record<string, unknown>[] = [];
 	let streamAborted = false;
 	let sawVisibleContent = false;
 	const mediaBudget = createMediaBudgetState();
@@ -1611,6 +1653,10 @@ async function* emitAiSdkEvents(
 				}
 				if (part.type === "finish-step") {
 					requestId = findRequestIdHeader(part.response?.headers);
+					const stepRaw = (part as { usage?: { raw?: unknown } }).usage?.raw;
+					if (stepRaw && typeof stepRaw === "object") {
+						stepRawUsages.push(stepRaw as Record<string, unknown>);
+					}
 					continue;
 				}
 				if (part.type === "text-delta") {
@@ -2089,7 +2135,12 @@ async function* emitAiSdkEvents(
 	if (usageToEmit) {
 		yield {
 			type: "usage",
-			usage: normalizeUsage(usageToEmit, metadataToUse, pricingValue, request),
+			usage: normalizeUsage(
+				withStepRawUsage(usageToEmit, stepRawUsages) as Record<string, unknown>,
+				metadataToUse,
+				pricingValue,
+				request,
+			),
 		};
 	}
 

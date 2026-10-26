@@ -64,6 +64,8 @@ type Params = {
 	messages: readonly ChatMessage[];
 	config: ChatSessionConfig;
 	totalCostUsd: number;
+	/** Part of totalCostUsd priced from the catalog (no OpenRouter figure). */
+	estimatedCostUsd?: number;
 	setConfig: Dispatch<SetStateAction<ChatSessionConfig>>;
 	sendPrompt: (prompt: string) => Promise<boolean>;
 	abort: () => Promise<void>;
@@ -101,6 +103,7 @@ export function useRoutingEngine(params: Params) {
 		messages,
 		config,
 		totalCostUsd,
+		estimatedCostUsd,
 	} = params;
 	const settings = useSyncExternalStore(
 		routingSettingsStore.subscribe,
@@ -289,7 +292,10 @@ export function useRoutingEngine(params: Params) {
 					? {
 							usage: {
 								costUsd: p.totalCostUsd,
-								costKind: "estimated" as const,
+								costKind:
+									(p.estimatedCostUsd ?? 0) > 0
+										? ("estimated" as const)
+										: ("confirmed" as const),
 							},
 						}
 					: {}),
@@ -499,13 +505,24 @@ export function useRoutingEngine(params: Params) {
 
 	useEffect(() => clearRetryTimer, [clearRetryTimer]);
 
-	// Live spend and the daily cap.
+	// Live spend and the daily cap. On a session switch the chat hook can
+	// still hold the previous session's total for one render; booking it
+	// under the new session id would count it twice (bug 17), so an unchanged
+	// non-zero total right after a switch is skipped.
+	const costOwnerRef = useRef<{ sessionId: string | null; total: number }>({
+		sessionId: null,
+		total: 0,
+	});
 	useEffect(() => {
-		if (!sessionId) {
+		const owner = costOwnerRef.current;
+		const switched = owner.sessionId !== sessionId;
+		const stale = switched && totalCostUsd > 0 && totalCostUsd === owner.total;
+		costOwnerRef.current = { sessionId, total: totalCostUsd };
+		if (!sessionId || stale) {
 			setSpend(ledger.snapshot());
 			return;
 		}
-		const snap = ledger.observe(sessionId, totalCostUsd);
+		const snap = ledger.observe(sessionId, totalCostUsd, estimatedCostUsd);
 		setSpend(snap);
 		const limit = settingsRef.current.dailySpendLimitUsd;
 		if (limit !== null && snap.todayUsd >= limit && BUSY.has(status)) {
@@ -527,7 +544,15 @@ export function useRoutingEngine(params: Params) {
 				refreshEvents();
 			}
 		}
-	}, [controller, ledger, refreshEvents, sessionId, status, totalCostUsd]);
+	}, [
+		controller,
+		estimatedCostUsd,
+		ledger,
+		refreshEvents,
+		sessionId,
+		status,
+		totalCostUsd,
+	]);
 
 	const updateSettings = useCallback(
 		(next: RoutingSettings) => {

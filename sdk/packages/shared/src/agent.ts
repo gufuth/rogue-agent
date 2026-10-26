@@ -117,6 +117,11 @@ export interface AgentTokenUsage {
  */
 export interface AgentUsage extends AgentTokenUsage {
 	totalCost?: number;
+	/**
+	 * Rogue Agent: the part of `totalCost` priced from the model catalog
+	 * because the provider returned no cost of its own.
+	 */
+	estimatedCost?: number;
 }
 
 export interface AgentMessage {
@@ -132,6 +137,8 @@ export interface AgentMessage {
 	};
 	metrics?: AgentTokenUsage & {
 		cost?: number;
+		/** Part of `cost` priced from the catalog (no provider figure). */
+		estimatedCost?: number;
 	};
 }
 

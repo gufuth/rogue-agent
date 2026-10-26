@@ -169,6 +169,8 @@ export interface AgentUsageEvent extends AgentEventMetadata {
 	cost?: number;
 	/** Reasoning/thinking tokens for this turn, already excluded from outputTokens */
 	reasoningTokenCount?: number;
+	/** Rogue Agent: part of `cost` priced from the catalog (no provider figure). */
+	estimatedCost?: number;
 
 	/** Accumulated totals */
 	totalInputTokens: number;
@@ -176,6 +178,8 @@ export interface AgentUsageEvent extends AgentEventMetadata {
 	totalCacheWriteTokens?: number;
 	totalOutputTokens: number;
 	totalCost?: number;
+	/** Rogue Agent: part of `totalCost` priced from the catalog. */
+	totalEstimatedCost?: number;
 }
 
 export interface AgentNoticeEvent extends AgentEventMetadata {
@@ -585,6 +589,8 @@ export interface LegacyAgentUsage {
 	cacheWriteTokens?: number;
 	/** Total cost in dollars */
 	totalCost?: number;
+	/** Rogue Agent: part of `totalCost` priced from the catalog. */
+	estimatedCost?: number;
 }
 
 export const AgentUsageSchema = z.object({
@@ -593,6 +599,7 @@ export const AgentUsageSchema = z.object({
 	cacheReadTokens: z.number().optional(),
 	cacheWriteTokens: z.number().optional(),
 	totalCost: z.number().optional(),
+	estimatedCost: z.number().optional(),
 });
 
 export interface AgentPrepareTurnContext {

@@ -1230,6 +1230,7 @@ function ChatThreadPane({
 		messages,
 		config,
 		totalCostUsd: summary.totalCostUsd,
+		estimatedCostUsd: summary.estimatedCostUsd,
 		setConfig,
 		sendPrompt,
 		abort,

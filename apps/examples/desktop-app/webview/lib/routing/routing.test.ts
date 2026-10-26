@@ -859,6 +859,69 @@ describe("daily spend ledger and cap ($20/day default)", () => {
 		expect(reborn.snapshot().todayUsd).toBeCloseTo(7.5);
 	});
 
+	it("bug 17: a session total that dips (reopen, rehydrate) is never counted twice", () => {
+		const ledger = createSpendLedger({
+			storage: null,
+			now: () => new Date(2026, 9, 25, 10),
+		});
+		ledger.observe("a", 0.1);
+		// Reopening resets the visible total to 0, then hydration restores it.
+		ledger.observe("a", 0);
+		ledger.observe("a", 0.1);
+		expect(ledger.snapshot().todayUsd).toBeCloseTo(0.1, 10);
+		expect(ledger.snapshot().lifetimeUsd).toBeCloseTo(0.1, 10);
+		// A partial total mid-hydration, then the full one: still no re-count.
+		ledger.observe("a", 0.04);
+		ledger.observe("a", 0.15);
+		expect(ledger.snapshot().lifetimeUsd).toBeCloseTo(0.15, 10);
+	});
+
+	it("bug 17: two live ledgers (two windows) never re-add from a stale copy", () => {
+		const storage = memoryStorage();
+		const now = () => new Date(2026, 9, 25, 12);
+		const one = createSpendLedger({ storage, now });
+		const two = createSpendLedger({ storage, now });
+		one.observe("a", 1);
+		two.observe("a", 1);
+		two.observe("b", 0.5);
+		one.observe("a", 1.25);
+		expect(createSpendLedger({ storage, now }).snapshot()).toMatchObject({
+			todayUsd: 1.75,
+			lifetimeUsd: 1.75,
+		});
+	});
+
+	it("keeps the catalog-priced part apart so the meter can say estimated vs from OpenRouter", () => {
+		const ledger = createSpendLedger({
+			storage: null,
+			now: () => new Date(2026, 9, 25, 10),
+		});
+		ledger.observe("a", 1, 0);
+		expect(ledger.snapshot()).toMatchObject({
+			todayUsd: 1,
+			todayEstimatedUsd: 0,
+			lifetimeEstimatedUsd: 0,
+		});
+		ledger.observe("b", 0.5, 0.5);
+		expect(ledger.snapshot()).toMatchObject({
+			todayUsd: 1.5,
+			todayEstimatedUsd: 0.5,
+		});
+	});
+
+	it("bug 16: the previous day does not stick in storage after midnight", () => {
+		const storage = memoryStorage();
+		let now = new Date(2026, 9, 25, 23, 59);
+		createSpendLedger({ storage, now: () => now }).observe("a", 0.35);
+		now = new Date(2026, 9, 26, 0, 5);
+		// Reading (no new cost) is enough to roll the stored day.
+		createSpendLedger({ storage, now: () => now }).snapshot();
+		const stored = JSON.parse(storage.getItem("rogue.spend-ledger.v1") ?? "{}");
+		expect(stored.day).toBe(localDay(now));
+		expect(stored.todayUsd).toBe(0);
+		expect(stored.lifetimeUsd).toBeCloseTo(0.35, 10);
+	});
+
 	it("tolerates a corrupted store", () => {
 		const storage = memoryStorage();
 		storage.setItem("rogue.spend-ledger.v1", "{not json");

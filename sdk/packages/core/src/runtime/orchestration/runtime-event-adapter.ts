@@ -178,6 +178,7 @@ export class RuntimeEventAdapter {
 		cacheReadTokens: 0,
 		cacheWriteTokens: 0,
 		totalCost: 0,
+		estimatedCost: 0,
 		reasoningTokenCount: 0,
 	};
 
@@ -365,6 +366,9 @@ export class RuntimeEventAdapter {
 		const prevCost = this.lastUsage.totalCost ?? 0;
 		const nextCost = next.totalCost ?? 0;
 		const deltaCost = nextCost - prevCost;
+		const prevEstimated = this.lastUsage.estimatedCost ?? 0;
+		const nextEstimated = next.estimatedCost ?? 0;
+		const deltaEstimated = nextEstimated - prevEstimated;
 		const prevReasoning = this.lastUsage.reasoningTokenCount ?? 0;
 		const nextReasoning = next.reasoningTokenCount ?? 0;
 		const deltaReasoning = nextReasoning - prevReasoning;
@@ -374,6 +378,7 @@ export class RuntimeEventAdapter {
 			cacheReadTokens: next.cacheReadTokens,
 			cacheWriteTokens: next.cacheWriteTokens,
 			totalCost: next.totalCost,
+			estimatedCost: next.estimatedCost,
 			reasoningTokenCount: next.reasoningTokenCount,
 		};
 		return [
@@ -386,6 +391,8 @@ export class RuntimeEventAdapter {
 				cacheWriteTokens:
 					deltaCacheWrite === 0 ? undefined : Math.max(0, deltaCacheWrite),
 				cost: deltaCost === 0 ? undefined : deltaCost,
+				estimatedCost:
+					deltaEstimated === 0 ? undefined : Math.max(0, deltaEstimated),
 				reasoningTokenCount:
 					deltaReasoning === 0 ? undefined : Math.max(0, deltaReasoning),
 				totalInputTokens: next.inputTokens,
@@ -395,6 +402,7 @@ export class RuntimeEventAdapter {
 				totalCacheWriteTokens:
 					next.cacheWriteTokens === 0 ? undefined : next.cacheWriteTokens,
 				totalCost: next.totalCost,
+				totalEstimatedCost: next.estimatedCost,
 			},
 		];
 	}
@@ -417,6 +425,9 @@ export class RuntimeEventAdapter {
 					? undefined
 					: result.usage.cacheWriteTokens,
 			totalCost: result.usage.totalCost,
+			...(result.usage.estimatedCost !== undefined
+				? { estimatedCost: result.usage.estimatedCost }
+				: {}),
 		};
 		return [
 			{

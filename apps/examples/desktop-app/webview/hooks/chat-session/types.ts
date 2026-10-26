@@ -48,6 +48,10 @@ export type ChatUsageEvent = {
 	cacheReadTokens?: number;
 	/** Cost of the latest model request. */
 	cost?: number;
+	/** Part of `cost` priced from the catalog because the provider gave none. */
+	estimatedCost?: number;
+	/** Reasoning tokens of the latest request (not included in outputTokens). */
+	reasoningTokenCount?: number;
 };
 
 export type ToolCallStartEvent = {
@@ -107,6 +111,7 @@ export type ChatApiResult = {
 		outputTokens?: number;
 		cacheReadTokens?: number;
 		totalCost?: number;
+		estimatedCost?: number;
 	};
 	iterations?: number;
 	/** The sidecar rebuilt the session after Cline Hub restarted mid-turn. */

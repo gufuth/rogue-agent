@@ -5,15 +5,19 @@ import { Button } from "@/components/ui/button";
 import type { RoutingBanner as RoutingBannerState } from "@/hooks/use-routing-engine";
 import type { ModelProfileId } from "@/lib/model-profiles";
 import { RETRY_BUTTON_LABEL } from "@/lib/routing/retry-policy";
-import type { SpendSnapshot } from "@/lib/routing/spend-ledger";
+import {
+	type SpendSnapshot,
+	spendSourceLabel,
+} from "@/lib/routing/spend-ledger";
 import type { RoutingEvent } from "@/lib/routing/types";
 
 const usd = (value: number) => `$${value.toFixed(2)}`;
 
 /**
- * Live spend against the daily cap. Always labelled "est." because the figure
- * is catalog price x reported tokens; OpenRouter's own figure is the confirmed
- * one and is not read until a live key is connected.
+ * Live spend against the daily cap. Labelled "from OpenRouter" when every call
+ * today was booked at the cost OpenRouter returned, "estimated" when the
+ * figure was priced from the model catalog (OpenRouter returned no cost), and
+ * "partly estimated" for a mix.
  */
 export function SpendMeter({
 	spend,
@@ -27,6 +31,7 @@ export function SpendMeter({
 	onOpenSettings?: () => void;
 }) {
 	const today = spend?.todayUsd ?? 0;
+	const source = spendSourceLabel(spend);
 	const ratio = dailyLimitUsd ? today / dailyLimitUsd : 0;
 	const tone =
 		dailyLimitUsd !== null && ratio >= 1
@@ -34,24 +39,33 @@ export function SpendMeter({
 			: ratio >= 0.8
 				? "text-orange-600 dark:text-orange-400"
 				: "text-muted-foreground";
+	const lifetimeSource =
+		spend && spend.lifetimeEstimatedUsd > 0 ? " (part estimated)" : "";
 	const lifetime =
 		spend && totalBudgetUsd !== null
-			? ` Total est. ${usd(spend.lifetimeUsd)} of ${usd(totalBudgetUsd)} key budget.`
+			? ` Total ${usd(spend.lifetimeUsd)}${lifetimeSource} of ${usd(totalBudgetUsd)} key budget.`
 			: "";
 	const label =
 		dailyLimitUsd === null
 			? `${usd(today)} today (no cap)`
 			: `${usd(today)} / ${usd(dailyLimitUsd)} today`;
+	const tooltip =
+		source === "from OpenRouter"
+			? "Cost as reported by OpenRouter for each call."
+			: source === "estimated"
+				? "Estimated from model prices and token counts: OpenRouter returned no cost for these calls."
+				: `Mostly as reported by OpenRouter; ${usd(spend?.todayEstimatedUsd ?? 0)} of it was estimated from model prices.`;
 	return (
 		<button
-			aria-label={`Estimated spend ${label}.${lifetime} Open routing settings.`}
+			aria-label={`Spend ${label}, ${source}.${lifetime} Open routing settings.`}
 			className={`shrink-0 rounded-md px-2 py-1 font-mono text-xs transition-colors hover:bg-surface-hover ${tone}`}
+			data-spend-source={source}
 			data-testid="spend-meter"
 			onClick={onOpenSettings}
-			title={`Estimated from model prices and reported tokens; not yet confirmed by OpenRouter.${lifetime}`}
+			title={`${tooltip}${lifetime}`}
 			type="button"
 		>
-			{label} <span className="opacity-70">est.</span>
+			{label} <span className="opacity-70">{source}</span>
 		</button>
 	);
 }
@@ -188,7 +202,7 @@ export function RoutingDiagnostics({
 							? ` ${event.previous?.modelId ?? "-"} -> ${event.next?.modelId ?? "-"}`
 							: ""}
 						{event.usage?.costUsd !== undefined
-							? ` ${usd(event.usage.costUsd)} ${event.usage.costKind}`
+							? ` ${usd(event.usage.costUsd)} ${event.usage.costKind === "confirmed" ? "from OpenRouter" : "estimated"}`
 							: ""}
 						{event.error
 							? ` [${event.error.kind}${event.error.status ? ` ${event.error.status}` : ""}]`

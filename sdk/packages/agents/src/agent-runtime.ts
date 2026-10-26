@@ -460,6 +460,10 @@ function usageDelta(
 	const startCost = start.totalCost ?? 0;
 	const endCost = end.totalCost ?? 0;
 	const cost = Math.max(0, endCost - startCost);
+	const estimatedCost = Math.max(
+		0,
+		(end.estimatedCost ?? 0) - (start.estimatedCost ?? 0),
+	);
 	if (
 		inputTokens === 0 &&
 		outputTokens === 0 &&
@@ -477,6 +481,7 @@ function usageDelta(
 		cacheWriteTokens: cacheWriteTokens > 0 ? cacheWriteTokens : 0,
 		...(reasoningTokenCount > 0 ? { reasoningTokenCount } : {}),
 		...(cost > 0 ? { cost } : {}),
+		...(estimatedCost > 0 ? { estimatedCost } : {}),
 	};
 }
 
@@ -2332,6 +2337,14 @@ export class AgentRuntime {
 				(this.state.usage.reasoningTokenCount ?? 0) +
 				(usage.reasoningTokenCount ?? 0),
 			totalCost: (this.state.usage.totalCost ?? 0) + (usage.totalCost ?? 0),
+			...(this.state.usage.estimatedCost !== undefined ||
+			usage.estimatedCost !== undefined
+				? {
+						estimatedCost:
+							(this.state.usage.estimatedCost ?? 0) +
+							(usage.estimatedCost ?? 0),
+					}
+				: {}),
 		};
 		await this.emit({
 			type: "usage-updated",

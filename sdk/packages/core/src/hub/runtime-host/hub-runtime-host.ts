@@ -458,6 +458,9 @@ function parseDoneUsage(value: unknown): AgentUsage | undefined {
 				? payload.cacheWriteTokens
 				: 0,
 		totalCost: typeof payload.totalCost === "number" ? payload.totalCost : 0,
+		...(typeof payload.estimatedCost === "number"
+			? { estimatedCost: payload.estimatedCost }
+			: {}),
 	};
 }
 
@@ -530,12 +533,14 @@ function usageEventFromPayload(payload: Record<string, unknown> | undefined): {
 			cacheReadTokens: usageMetric(delta, "cacheReadTokens"),
 			cacheWriteTokens: usageMetric(delta, "cacheWriteTokens"),
 			cost: finiteNumber(delta?.totalCost),
+			estimatedCost: finiteNumber(delta?.estimatedCost),
 			reasoningTokenCount: finiteNumber(delta?.reasoningTokenCount),
 			totalInputTokens: usageMetric(totals, "inputTokens"),
 			totalOutputTokens: usageMetric(totals, "outputTokens"),
 			totalCacheReadTokens: usageMetric(totals, "cacheReadTokens"),
 			totalCacheWriteTokens: usageMetric(totals, "cacheWriteTokens"),
 			totalCost: finiteNumber(totals?.totalCost),
+			totalEstimatedCost: finiteNumber(totals?.estimatedCost),
 		},
 		teamAgentId:
 			typeof agent?.teamAgentId === "string" ? agent.teamAgentId : undefined,

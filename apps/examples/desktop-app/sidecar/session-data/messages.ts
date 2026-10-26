@@ -106,6 +106,10 @@ function extractMessageUsageMeta(message: JsonRecord): JsonRecord | undefined {
 	const cacheReadTokens = parseU64Value(metrics?.cacheReadTokens);
 	const cacheWriteTokens = parseU64Value(metrics?.cacheWriteTokens);
 	const totalCost = parseF64Value(metrics?.cost);
+	// Rogue Agent: part of the cost priced from the catalog, and reasoning
+	// tokens (billed as output, kept apart from outputTokens by the SDK).
+	const estimatedCost = parseF64Value(metrics?.estimatedCost);
+	const reasoningTokens = parseU64Value(metrics?.reasoningTokenCount);
 	const providerId =
 		(typeof message.providerId === "string" && message.providerId) ||
 		(typeof modelInfo?.provider === "string" ? modelInfo.provider : undefined);
@@ -129,6 +133,8 @@ function extractMessageUsageMeta(message: JsonRecord): JsonRecord | undefined {
 		cacheReadTokens,
 		cacheWriteTokens,
 		totalCost,
+		...(estimatedCost !== undefined ? { estimatedCost } : {}),
+		...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
 		providerId,
 		modelId,
 	};

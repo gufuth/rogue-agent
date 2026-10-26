@@ -154070,10 +154070,14 @@ export const GENERATED_PROVIDER_MODELS: {
           "type": "toggle"
         }
       ],
+      // Rogue Agent: OpenRouter model-level price for deepseek/deepseek-v3.2 as
+      // recorded in LIVE_APP_TESTS_6.md (2026-10-26); was the SiliconFlow
+      // endpoint price 0.259 / 0.8 / 0.14. Only a fallback: the cost OpenRouter
+      // returns per call is used when present.
       "pricing": {
-        "input": 0.259,
-        "output": 0.8,
-        "cacheRead": 0.14,
+        "input": 0.28,
+        "output": 0.42,
+        "cacheRead": 0.028,
         "cacheWrite": 0
       },
       "releaseDate": "2025-12-01",

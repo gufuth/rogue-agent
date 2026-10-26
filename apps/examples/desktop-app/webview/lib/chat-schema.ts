@@ -96,6 +96,10 @@ export const ChatMessageSchema = z.object({
 			outputTokens: z.number().int().nonnegative().optional(),
 			cacheReadTokens: z.number().int().nonnegative().optional(),
 			totalCost: z.number().nonnegative().optional(),
+			/** Part of totalCost priced from the catalog (no OpenRouter figure). */
+			estimatedCost: z.number().nonnegative().optional(),
+			/** Reasoning tokens, billed as output; included in outputTokens shown. */
+			reasoningTokens: z.number().int().nonnegative().optional(),
 			providerId: z.string().optional(),
 			providerAuth: ProviderAuthInfoSchema.optional(),
 			modelId: z.string().optional(),
