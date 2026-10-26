@@ -9,6 +9,7 @@
  *
  *   bun run scripts/generate-rogue-mascot-svgs.ts
  */
+import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,4 +52,11 @@ const lines: string[] = [
 ];
 
 writeFileSync(outFile, lines.join("\n"));
+// Match the repo formatter so a rerun reproduces the committed file.
+const format = spawnSync(
+	process.execPath,
+	["x", "biome", "format", "--write", outFile],
+	{ stdio: "inherit" },
+);
+if (format.status !== 0) process.exit(format.status ?? 1);
 console.log(`wrote ${path.relative(process.cwd(), outFile)}`);
