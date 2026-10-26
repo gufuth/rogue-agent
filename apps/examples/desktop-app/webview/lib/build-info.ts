@@ -5,7 +5,7 @@
  * bumped by hand for each installer; the commit is baked in at build time by
  * next.config.mjs (empty when git is unavailable).
  */
-export const ROGUE_BUILD_NUMBER = 17;
+export const ROGUE_BUILD_NUMBER = 18;
 
 export function formatBuildLabel(
 	build: number = ROGUE_BUILD_NUMBER,
