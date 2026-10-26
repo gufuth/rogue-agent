@@ -290,8 +290,8 @@ function ChatMessagesImpl({
 	const showAgentStatus =
 		!showIdleDetails && !showSwitchTransition && mascotState !== "idle";
 	// The run strip already says what the activity row would ("Thinking",
-	// the starting label or the runtime's activity label), so the row is
-	// hidden while the strip shows a working or listening state.
+	// the starting label or the runtime's activity label, also while
+	// listening), so the row is hidden while the strip shows either state.
 	const agentStatusCoversActivity =
 		showAgentStatus &&
 		(mascotState === "working" || mascotState === "listening");
@@ -900,6 +900,7 @@ function ChatMessagesImpl({
 						{showAgentStatus ? (
 							<MessageScrollerItem messageId="agent-status">
 								<AgentStatus
+									listeningDetail={startingLabel ?? activityLabel}
 									recoveryInBanner={isFailureBannerKind(routingBannerKind)}
 									state={mascotState}
 									workingDetail={mascotWorkingDetail}

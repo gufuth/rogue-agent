@@ -2368,6 +2368,18 @@ describe("ChatMessages thinking indicator", () => {
 		).toBe(2);
 	});
 
+	it("keeps a named wait visible while the request is still being taken in", async () => {
+		await renderMessages([userMessage], {
+			status: "starting",
+			activityLabel: "Reconnecting to Cline Hub...",
+		});
+		expect(strip()?.getAttribute("data-mascot-state")).toBe("listening");
+		expect(stripDetail()).toBe("Reconnecting to Cline Hub...");
+		expect(
+			container.textContent?.split("Reconnecting to Cline Hub...").length,
+		).toBe(2);
+	});
+
 	it("names the app's own retry resend in the strip while it waits for output", async () => {
 		await renderMessages(
 			[

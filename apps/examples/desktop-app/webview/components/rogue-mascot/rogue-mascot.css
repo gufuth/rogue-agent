@@ -106,6 +106,15 @@
 		gap: 16px;
 	}
 }
+/* Short window (down to the 560px minimum): give the height back so the
+ * toolbar stays on screen. Plain CSS, because this unlayered file beats
+ * Tailwind's layered utilities. */
+@media (max-height: 620px) {
+	.ra-welcome-hero .ra-stage--hero {
+		min-height: 0;
+		padding-block: 16px;
+	}
+}
 
 /* About: editorial composition on the pale field (Alias R + mascot + line). */
 .ra-about-stage {

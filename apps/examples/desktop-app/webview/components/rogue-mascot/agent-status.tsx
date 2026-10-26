@@ -19,12 +19,21 @@ export function agentStatusCopy(
 	state: RogueMascotState,
 	{
 		workingDetail,
+		listeningDetail,
 		recoveryInBanner,
-	}: { workingDetail?: string | null; recoveryInBanner?: boolean } = {},
+	}: {
+		workingDetail?: string | null;
+		/** A named wait the runtime reports before output (activity label). */
+		listeningDetail?: string | null;
+		recoveryInBanner?: boolean;
+	} = {},
 ): AgentStatusCopy | null {
 	switch (state) {
 		case "listening":
-			return { title: "Request received", detail: "Taking it in." };
+			return {
+				title: "Request received",
+				detail: listeningDetail || "Taking it in.",
+			};
 		case "working":
 			return { title: "Working", detail: workingDetail || "Thinking" };
 		case "approval":
@@ -55,13 +64,19 @@ export function agentStatusCopy(
 function AgentStatusImpl({
 	state,
 	workingDetail,
+	listeningDetail,
 	recoveryInBanner,
 }: {
 	state: RogueMascotState;
 	workingDetail?: string | null;
+	listeningDetail?: string | null;
 	recoveryInBanner?: boolean;
 }) {
-	const copy = agentStatusCopy(state, { workingDetail, recoveryInBanner });
+	const copy = agentStatusCopy(state, {
+		workingDetail,
+		listeningDetail,
+		recoveryInBanner,
+	});
 	if (!copy) return null;
 	// The orange "Error" label lives on the Stage, beside the art's "!", where
 	// #B65008 reads 4.64:1 in both themes; on the native panel it would fail

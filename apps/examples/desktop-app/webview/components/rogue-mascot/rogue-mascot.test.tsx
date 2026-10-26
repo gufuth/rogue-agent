@@ -146,6 +146,12 @@ describe("Stage CSS", () => {
 		expect(reduced).toContain(".ra-stage *");
 		expect(reduced).toContain(".ra-status-module *");
 	});
+
+	it("gives a short window its height back on the welcome Stage", () => {
+		expect(css).toMatch(
+			/@media \(max-height: 620px\) \{\s*\.ra-welcome-hero \.ra-stage--hero \{\s*min-height: 0;/,
+		);
+	});
 });
 
 describe("AgentStatus", () => {
