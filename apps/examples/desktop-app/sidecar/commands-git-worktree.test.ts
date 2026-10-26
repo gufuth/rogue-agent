@@ -16,6 +16,15 @@ import type { SidecarContext } from "./types";
 let sandbox: string;
 let repo: string;
 
+/** git prints worktree paths with forward slashes, also on Windows. */
+function toPosix(path: string): string {
+	return path.replaceAll("\\", "/");
+}
+
+function worktreeList(): string {
+	return toPosix(git(repo, "worktree", "list"));
+}
+
 function git(cwd: string, ...args: string[]): string {
 	return execFileSync(
 		"git",
@@ -58,7 +67,7 @@ describe("create_git_worktree command", () => {
 		expect(git(result.path, "branch", "--show-current")).toBe(result.branch);
 		// The original checkout is untouched.
 		expect(git(repo, "branch", "--show-current")).toBe("main");
-		expect(git(repo, "worktree", "list")).toContain(result.path);
+		expect(worktreeList()).toContain(toPosix(result.path));
 	});
 
 	it("reports the worktree root it creates under in the process context", async () => {
@@ -105,7 +114,7 @@ describe("create_git_worktree command", () => {
 		const result = await run(nested);
 
 		expect(result.path.endsWith("my-app")).toBe(true);
-		expect(git(repo, "worktree", "list")).toContain(result.path);
+		expect(worktreeList()).toContain(toPosix(result.path));
 	});
 
 	it("rejects a folder that is not a git repository", async () => {
@@ -127,7 +136,7 @@ describe("remove_git_worktree command", () => {
 		await handleCommand(ctx, "remove_git_worktree", { path: worktree.path });
 
 		expect(existsSync(dirname(worktree.path))).toBe(false);
-		expect(git(repo, "worktree", "list")).not.toContain(worktree.path);
+		expect(worktreeList()).not.toContain(toPosix(worktree.path));
 		expect(git(repo, "branch", "--list", worktree.branch)).toBe("");
 	});
 
@@ -212,7 +221,7 @@ describe("delete_chat_session worktree cleanup", () => {
 		});
 		expect(existsSync(worktree.path)).toBe(false);
 		expect(existsSync(dirname(worktree.path))).toBe(false);
-		expect(git(repo, "worktree", "list")).not.toContain(worktree.path);
+		expect(worktreeList()).not.toContain(toPosix(worktree.path));
 		expect(git(repo, "branch", "--list", worktree.branch)).toBe("");
 	});
 
@@ -241,7 +250,7 @@ describe("delete_chat_session worktree cleanup", () => {
 		const { events } = await deleteSession(store, "session-a");
 
 		expect(existsSync(worktree.path)).toBe(true);
-		expect(git(repo, "worktree", "list")).toContain(worktree.path);
+		expect(worktreeList()).toContain(toPosix(worktree.path));
 		expect(events[0]?.payload).not.toHaveProperty("removedWorktree.path");
 	});
 
@@ -276,7 +285,7 @@ describe("delete_chat_session worktree cleanup", () => {
 		await deleteSession(new SqliteSessionStore(), "session-home");
 
 		expect(existsSync(worktree.path)).toBe(true);
-		expect(git(repo, "worktree", "list")).toContain(worktree.path);
+		expect(worktreeList()).toContain(toPosix(worktree.path));
 	});
 
 	it("leaves a regular workspace folder alone", async () => {
