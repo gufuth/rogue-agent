@@ -1,51 +1,13 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import type { MascotTheme } from "@/lib/rogue-mascot-state";
 
 /**
- * Shared, module-level subscriptions the mascot reads. One MutationObserver
- * and one visibilitychange listener serve every mascot on screen; nothing is
- * created per render.
+ * Shared, module-level subscriptions the mascot reads. One visibilitychange
+ * listener and one reduced-motion query serve every mascot on screen; nothing
+ * is created per render. The theme is not read: the same black art sits on
+ * the pale Agent Stage in light and dark (DARK_MODE_ART_DIRECTION.md).
  */
-
-/**
- * The app's resolved theme. lib/theme.ts applyHubTheme() toggles `dark` on
- * <html> for both the Settings override and the system-theme watcher, and
- * Tailwind paints from that class, so it is the single source of truth.
- */
-export function readResolvedTheme(): MascotTheme {
-	if (typeof document === "undefined") return "dark";
-	return document.documentElement.classList.contains("dark") ? "dark" : "light";
-}
-
-const themeListeners = new Set<() => void>();
-let themeObserver: MutationObserver | null = null;
-
-function subscribeTheme(listener: () => void): () => void {
-	themeListeners.add(listener);
-	if (!themeObserver && typeof MutationObserver !== "undefined") {
-		themeObserver = new MutationObserver(() => {
-			for (const notify of themeListeners) notify();
-		});
-		themeObserver.observe(document.documentElement, {
-			attributes: true,
-			attributeFilter: ["class", "data-cline-hub-theme"],
-		});
-	}
-	return () => {
-		themeListeners.delete(listener);
-		if (themeListeners.size === 0 && themeObserver) {
-			themeObserver.disconnect();
-			themeObserver = null;
-		}
-	};
-}
-
-/** Server snapshot matches layout.tsx, which renders <html class="dark">. */
-export function useResolvedTheme(): MascotTheme {
-	return useSyncExternalStore(subscribeTheme, readResolvedTheme, () => "dark");
-}
 
 function subscribeVisibility(listener: () => void): () => void {
 	if (typeof document === "undefined") return () => undefined;

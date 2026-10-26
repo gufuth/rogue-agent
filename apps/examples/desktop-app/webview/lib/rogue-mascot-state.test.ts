@@ -1,11 +1,8 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { summarizeLatestTurn } from "@/components/rogue-mascot/latest-turn";
-import {
-	MASCOT_SVG,
-	MASCOT_SVG_INVERSE,
-} from "@/components/rogue-mascot/mascot-svgs.generated";
+import { MASCOT_SVG } from "@/components/rogue-mascot/mascot-svgs.generated";
 import type { ChatMessage, ChatSessionStatus } from "@/lib/chat-schema";
 import {
 	deriveMascotState,
@@ -224,13 +221,20 @@ describe("deriveMascotState", () => {
 });
 
 describe("mascot assets", () => {
-	it("picks the inverse art on the dark theme", () => {
+	it("uses the one canonical black art for every state", () => {
 		for (const state of ROGUE_MASCOT_STATES) {
-			expect(mascotAssetName(state, "dark")).toBe(`${state}-inverse.svg`);
-			expect(mascotAssetName(state, "light")).toBe(`${state}.svg`);
+			expect(mascotAssetName(state)).toBe(`${state}.svg`);
 		}
-		expect(mascotAssetPath("error", "dark")).toBe(
-			"/rogue-agent/assets/svg/error-inverse.svg",
+		expect(mascotAssetPath("error")).toBe("/rogue-agent/assets/svg/error.svg");
+	});
+
+	it("ships no inverse art", () => {
+		const dir = join(__dirname, "..", "public", "rogue-agent", "assets", "svg");
+		expect(readdirSync(dir).filter((name) => name.includes("inverse"))).toEqual(
+			[],
+		);
+		expect(Object.keys(MASCOT_SVG).sort()).toEqual(
+			[...ROGUE_MASCOT_STATES].sort(),
 		);
 	});
 
@@ -239,9 +243,6 @@ describe("mascot assets", () => {
 		for (const state of ROGUE_MASCOT_STATES) {
 			expect(MASCOT_SVG[state]).toBe(
 				readFileSync(join(dir, `${state}.svg`), "utf8"),
-			);
-			expect(MASCOT_SVG_INVERSE[state]).toBe(
-				readFileSync(join(dir, `${state}-inverse.svg`), "utf8"),
 			);
 		}
 	});

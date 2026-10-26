@@ -105,24 +105,17 @@ export function isFailureBannerKind(kind: string | null | undefined): boolean {
 	return kind != null && FAILURE_BANNER_KINDS.has(kind);
 }
 
-export type MascotTheme = "light" | "dark";
-
 /**
- * Asset for a state on the app's resolved theme. Dark surfaces need the
- * `-inverse` art (white silhouette); the normal art disappears on near-black.
+ * Asset for a state. One canonical black art set serves every theme
+ * (DARK_MODE_ART_DIRECTION.md): dark layouts give it the pale Agent Stage,
+ * the art itself never inverts.
  */
-export function mascotAssetName(
-	state: RogueMascotState,
-	theme: MascotTheme,
-): string {
-	return theme === "dark" ? `${state}-inverse.svg` : `${state}.svg`;
+export function mascotAssetName(state: RogueMascotState): string {
+	return `${state}.svg`;
 }
 
 export const ROGUE_MASCOT_ASSET_BASE = "/rogue-agent/assets/svg";
 
-export function mascotAssetPath(
-	state: RogueMascotState,
-	theme: MascotTheme,
-): string {
-	return `${ROGUE_MASCOT_ASSET_BASE}/${mascotAssetName(state, theme)}`;
+export function mascotAssetPath(state: RogueMascotState): string {
+	return `${ROGUE_MASCOT_ASSET_BASE}/${mascotAssetName(state)}`;
 }

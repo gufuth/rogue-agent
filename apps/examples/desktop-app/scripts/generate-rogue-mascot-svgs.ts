@@ -2,6 +2,9 @@
  * Emits webview/components/rogue-mascot/mascot-svgs.generated.ts from the
  * Build 14 brand package copy in webview/public/rogue-agent/assets/svg.
  *
+ * Only the canonical black art ships: DARK_MODE_ART_DIRECTION.md retired the
+ * inverse variants, so dark themes put the same art on the pale Agent Stage.
+ *
  * The markup is copied verbatim (no art edits): the mascot renders inline so
  * ANIMATION_SPEC.md motion can target the SVGs' `data-part` groups, and Next
  * has no `?raw` import. mascot-svgs.test.ts fails if the generated strings
@@ -41,12 +44,6 @@ const lines: string[] = [
 	"",
 	"export const MASCOT_SVG: Record<RogueMascotState, string> = {",
 	...STATES.map((state) => `\t${state}: ${JSON.stringify(read(state))},`),
-	"};",
-	"",
-	"export const MASCOT_SVG_INVERSE: Record<RogueMascotState, string> = {",
-	...STATES.map(
-		(state) => `\t${state}: ${JSON.stringify(read(`${state}-inverse`))},`,
-	),
 	"};",
 	"",
 ];

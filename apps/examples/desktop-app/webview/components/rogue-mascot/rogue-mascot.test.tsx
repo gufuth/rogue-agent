@@ -4,8 +4,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AgentStatus, agentStatusCopy } from "./agent-status";
-import { MASCOT_SVG, MASCOT_SVG_INVERSE } from "./mascot-svgs.generated";
-import { RogueMascot } from "./rogue-mascot";
+import { MASCOT_SVG } from "./mascot-svgs.generated";
+import { mascotAspectRatio, RogueMascot } from "./rogue-mascot";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -37,19 +37,31 @@ afterEach(async () => {
 });
 
 describe("RogueMascot", () => {
-	it("follows the app's resolved theme, including a runtime switch", async () => {
+	it("renders the same black art in dark and light themes", async () => {
 		await act(async () => root.render(<RogueMascot state="working" />));
 		const mascot = container.querySelector('[data-testid="rogue-mascot"]');
-		expect(mascot?.getAttribute("data-theme")).toBe("dark");
-		expect(renderedSvg()).toBe(parsedSvg(MASCOT_SVG_INVERSE.working));
+		expect(mascot?.hasAttribute("data-theme")).toBe(false);
+		expect(renderedSvg()).toBe(parsedSvg(MASCOT_SVG.working));
 
 		await act(async () => {
 			document.documentElement.classList.remove("dark");
-			// MutationObserver callbacks run as microtasks.
 			await Promise.resolve();
 		});
-		expect(mascot?.getAttribute("data-theme")).toBe("light");
 		expect(renderedSvg()).toBe(parsedSvg(MASCOT_SVG.working));
+		expect(renderedSvg()).not.toContain("inverse");
+	});
+
+	it("sizes the box from the art's own viewBox so the feet sit on its base", async () => {
+		await act(async () =>
+			root.render(<RogueMascot size={146} state="working" />),
+		);
+		const mascot = container.querySelector<HTMLElement>(
+			'[data-testid="rogue-mascot"]',
+		);
+		expect(mascotAspectRatio("working")).toBeCloseTo(187 / 124);
+		expect(mascot?.style.width).toBe("146px");
+		expect(mascot?.style.height).toBe("");
+		expect(Number(mascot?.style.aspectRatio)).toBeCloseTo(187 / 124);
 	});
 
 	it("is decorative by default and labelled only when asked", async () => {
@@ -74,7 +86,7 @@ describe("RogueMascot", () => {
 		expect(mascot?.getAttribute("data-state")).toBe("error");
 		expect(mascot?.hasAttribute("data-reduced-motion")).toBe(true);
 		expect(container.querySelectorAll(".rogue-mascot__layer")).toHaveLength(1);
-		expect(renderedSvg()).toBe(parsedSvg(MASCOT_SVG_INVERSE.error));
+		expect(renderedSvg()).toBe(parsedSvg(MASCOT_SVG.error));
 	});
 });
 
