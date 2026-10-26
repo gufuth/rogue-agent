@@ -13,6 +13,13 @@
  * - State is re-read from storage on every observe and snapshot, so two live
  *   ledgers (two windows) cannot re-add from a stale copy of `seen`.
  * - A day roll is written back on read too (bug 16), not only on the next cost.
+ *
+ * Booking at call completion (LIVE_APP_TESTS_7 new bug 1): `book` adds each
+ * call's cost as soon as its usage event arrives, for every session, viewed
+ * or not. It advances the session's high-water mark by the same amount, so
+ * the viewed session's `observe` (fed the same costs) adds nothing on top;
+ * `observe` stays as a catch-up for calls whose event this window missed.
+ * Each call is booked once per key, across windows and restarts.
  */
 type StorageLike = Pick<Storage, "getItem" | "setItem">;
 
@@ -34,7 +41,24 @@ type Persisted = SpendSnapshot & {
 	seen: Record<string, number>;
 	/** Highest catalog-priced running total seen per session. */
 	seenEstimated: Record<string, number>;
+	/** Keys of calls booked by `book`, newest last (bounded). */
+	booked: string[];
 };
+
+/** How many booked call keys are kept for de-duplication. */
+export const BOOKED_KEYS_LIMIT = 2000;
+/** Differences below this are float noise, never new spend. */
+const EPSILON_USD = 1e-9;
+
+type ChangeListener = () => void;
+const changeListeners = new Set<ChangeListener>();
+/** Notified after any ledger in this window writes a change. */
+export function onSpendLedgerChange(listener: ChangeListener): () => void {
+	changeListeners.add(listener);
+	return () => {
+		changeListeners.delete(listener);
+	};
+}
 
 export function localDay(now: Date): string {
 	const pad = (n: number) => String(n).padStart(2, "0");
@@ -79,6 +103,7 @@ export function createSpendLedger(options: {
 		lifetimeEstimatedUsd: 0,
 		seen: {},
 		seenEstimated: {},
+		booked: [],
 	});
 	// Used only when there is no storage (tests, or storage blocked).
 	let memory = empty();
@@ -99,6 +124,9 @@ export function createSpendLedger(options: {
 				lifetimeEstimatedUsd: finite(p.lifetimeEstimatedUsd) ?? 0,
 				seen: numberMap(p.seen),
 				seenEstimated: numberMap(p.seenEstimated),
+				booked: Array.isArray(p.booked)
+					? p.booked.filter((k): k is string => typeof k === "string")
+					: [],
 			};
 		} catch {
 			return empty();
@@ -110,6 +138,13 @@ export function createSpendLedger(options: {
 			options.storage?.setItem(SPEND_LEDGER_SLOT, JSON.stringify(state));
 		} catch {
 			// Best effort.
+		}
+		for (const listener of changeListeners) {
+			try {
+				listener();
+			} catch {
+				// A broken listener must not stop the ledger.
+			}
 		}
 	};
 	/** Load, roll the day if needed, and persist the roll. */
@@ -149,7 +184,7 @@ export function createSpendLedger(options: {
 			if (total === undefined) return toSnapshot(state);
 			let changed = false;
 			const last = state.seen[sessionId] ?? 0;
-			if (total > last) {
+			if (total > last + EPSILON_USD) {
 				const delta = total - last;
 				state.todayUsd += delta;
 				state.lifetimeUsd += delta;
@@ -162,7 +197,7 @@ export function createSpendLedger(options: {
 			const estimated = finite(sessionEstimatedUsd);
 			if (estimated !== undefined) {
 				const lastEstimated = state.seenEstimated[sessionId] ?? 0;
-				if (estimated > lastEstimated) {
+				if (estimated > lastEstimated + EPSILON_USD) {
 					const delta = estimated - lastEstimated;
 					state.todayEstimatedUsd += delta;
 					state.lifetimeEstimatedUsd += delta;
@@ -171,6 +206,41 @@ export function createSpendLedger(options: {
 				}
 			}
 			if (changed) save(state);
+			return toSnapshot(state);
+		},
+		/**
+		 * Book one finished call's cost (and its catalog-priced part) now,
+		 * whether or not its session is on screen. `callKey` identifies the
+		 * call; a key already booked adds nothing.
+		 */
+		book(
+			sessionId: string,
+			callKey: string,
+			costUsd: number,
+			estimatedUsd?: number,
+		): SpendSnapshot {
+			const state = current();
+			const cost = finite(costUsd);
+			if (!sessionId || !callKey || cost === undefined || cost <= 0) {
+				return toSnapshot(state);
+			}
+			if (state.booked.includes(callKey)) return toSnapshot(state);
+			state.todayUsd += cost;
+			state.lifetimeUsd += cost;
+			state.seen[sessionId] = (state.seen[sessionId] ?? 0) + cost;
+			const estimated = finite(estimatedUsd);
+			if (estimated !== undefined && estimated > 0) {
+				const part = Math.min(estimated, cost);
+				state.todayEstimatedUsd += part;
+				state.lifetimeEstimatedUsd += part;
+				state.seenEstimated[sessionId] =
+					(state.seenEstimated[sessionId] ?? 0) + part;
+			}
+			state.booked.push(callKey);
+			if (state.booked.length > BOOKED_KEYS_LIMIT) {
+				state.booked.splice(0, state.booked.length - BOOKED_KEYS_LIMIT);
+			}
+			save(state);
 			return toSnapshot(state);
 		},
 		snapshot(): SpendSnapshot {

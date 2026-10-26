@@ -90,6 +90,7 @@ import {
 } from "@/lib/desktop-app-state";
 import { desktopClient, openExternalUrl } from "@/lib/desktop-client";
 import { watchDesktopNotifications } from "@/lib/desktop-notifications";
+import { watchDesktopSpendBooking } from "@/lib/routing/spend-booking";
 import {
 	subscribeToDesktopActions,
 	watchDesktopTrayStatus,
@@ -498,6 +499,8 @@ export default function Home() {
 
 	useEffect(() => watchDesktopTrayStatus(), []);
 	useEffect(() => watchDesktopNotifications(), []);
+	// Book every session's model calls as they finish, viewed or not.
+	useEffect(() => watchDesktopSpendBooking(), []);
 
 	const createThreadForEnvironment = useCallback((environmentId: string) => {
 		dispatchApp({

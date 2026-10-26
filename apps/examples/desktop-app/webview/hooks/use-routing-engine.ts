@@ -41,6 +41,7 @@ import { routingSettingsStore } from "@/lib/routing/settings-store";
 import { createSidecarRoutingStore } from "@/lib/routing/sidecar-store";
 import {
 	createSpendLedger,
+	onSpendLedgerChange,
 	type SpendSnapshot,
 } from "@/lib/routing/spend-ledger";
 import { detectStall } from "@/lib/routing/stall";
@@ -601,6 +602,13 @@ export function useRoutingEngine(params: Params) {
 	}, [clearRetryTimer, controller, refreshEvents, sessionId, status]);
 
 	useEffect(() => clearRetryTimer, [clearRetryTimer]);
+
+	// Calls in other sessions are booked as they finish (spend-booking.ts);
+	// refresh the meter whenever the ledger changes.
+	useEffect(
+		() => onSpendLedgerChange(() => setSpend(ledger.snapshot())),
+		[ledger],
+	);
 
 	// Live spend and the daily cap. On a session switch the chat hook can
 	// still hold the previous session's total for one render; booking it
