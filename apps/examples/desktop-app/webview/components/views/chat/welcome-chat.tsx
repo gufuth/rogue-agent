@@ -6,12 +6,12 @@ import {
 	AgentConversationLayout,
 	type AgentQuickAction,
 	AgentQuickActions,
-	AgentWelcomeHero,
 } from "@cline/ui";
 import { Cloud } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgendaTaskReviewDialog } from "@/components/agenda-task-review-dialog";
+import { RogueMascot } from "@/components/rogue-mascot/rogue-mascot";
 import { useAccount } from "@/contexts/account-context";
 import { useWorkspace } from "@/contexts/workspace-context";
 import { isAgendaTaskExpired, useAgendaTasks } from "@/hooks/use-agenda-tasks";
@@ -462,13 +462,21 @@ export function WelcomeScreen({
 			welcomeHeader={
 				<div className="cline-view-enter">
 					<h1 className="sr-only">What would you like to build?</h1>
-					{/* The mascot is decoration; on a short window the toolbar below
-					    it matters more, so it gives up its 220px. */}
-					<div className="[@media(max-height:620px)]:hidden">
-						<AgentWelcomeHero />
+					{/* Rogue Agent operative, idle: nothing is running on the welcome
+					    screen. Sized by window height so a short window (down to
+					    the 560px minimum) keeps both the mascot and the toolbar. */}
+					<div
+						className="flex justify-center"
+						data-welcome-hero
+						data-welcome-hero-mascot="idle"
+					>
+						<RogueMascot
+							size="clamp(88px, calc(26vh - 48px), 176px)"
+							state="idle"
+						/>
 					</div>
 
-					<div className="mt-11 flex min-w-0 items-center gap-2 [@media(max-height:620px)]:mt-0">
+					<div className="mt-8 flex min-w-0 items-center gap-2 [@media(max-height:620px)]:mt-3">
 						{environmentSelector}
 						<WelcomeWorkspaceControls
 							cloudBranch={cloudBranch}

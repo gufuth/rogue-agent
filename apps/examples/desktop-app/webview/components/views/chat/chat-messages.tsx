@@ -53,6 +53,12 @@ import { ToolMessageBlock } from "./messages/tool-message-block";
 import { buildToolPresentation } from "./messages/tool-summaries";
 import { WorkBlock } from "./messages/work-block";
 import { TranscriptOutline } from "./transcript-outline";
+import { AgentStatus } from "@/components/rogue-mascot/agent-status";
+import { summarizeLatestTurn } from "@/components/rogue-mascot/latest-turn";
+import {
+	deriveMascotState,
+	isFailureBannerKind,
+} from "@/lib/rogue-mascot-state";
 
 type ChatMessagesProps = {
 	sessionId: string | null;
@@ -93,6 +99,10 @@ type ChatMessagesProps = {
 	) => void | Promise<void>;
 	/** Opens the settings page that fixes a credential failure. */
 	onFixCredentials?: (target: "account" | "models") => void;
+	/** How the latest turn ended; drives the mascot (never "done" unless "completed"). */
+	lastFinishReason?: string | null;
+	/** Kind of the routing banner above the composer, if one is shown. */
+	routingBannerKind?: string | null;
 };
 
 type AskQuestionRequestItem = {
@@ -130,6 +140,8 @@ function ChatMessagesImpl({
 	errorAction,
 	onProceedWhileRunning,
 	onFixCredentials,
+	lastFinishReason = null,
+	routingBannerKind = null,
 }: ChatMessagesProps) {
 	const hasMessages = messages.length > 0;
 	// Scanned from the tail without copying: this component re-renders on
@@ -241,7 +253,32 @@ function ChatMessagesImpl({
 	const recoveredErrors = useMemo(() => recoveredErrorIds(messages), [messages]);
 	const isRunActive =
 		status === "starting" || status === "running" || status === "stopping";
-	const lastUserItemIndex = renderItems.findLastIndex(
+	// Rogue Agent mascot: one mapping (lib/rogue-mascot-state.ts) from the real
+	// session state already in hand here; no mascot-only state or timers.
+	const latestTurn = useMemo(() => summarizeLatestTurn(messages), [messages]);
+	const mascotState = deriveMascotState({
+		status,
+		isSessionSwitching,
+		pendingToolApprovalCount: pendingToolApprovals.length,
+		lastFinishReason,
+		error,
+		latestTurnHasUnrecoveredError: latestTurn.hasUnrecoveredError,
+		latestTurnHasAssistantResult: latestTurn.hasAssistantResult,
+		lastMessageIsUserPrompt: latestTurn.lastMessageIsUserPrompt,
+		isProvisioning: Boolean(startingLabel),
+		routingBannerKind,
+	});
+	const mascotWorkingDetail =
+		status === "stopping"
+			? "Stopping"
+			: (startingLabel ??
+				activityLabel ??
+				(lastToolInProgress
+					? "Running a tool"
+					: streamingMessageId
+						? "Writing the answer"
+						: "Thinking"));
+	const lastUserItemIndex =renderItems.findLastIndex(
 		(item) =>
 			item.type === "message" &&
 			item.message.role === "user" &&
@@ -840,6 +877,17 @@ function ChatMessagesImpl({
 										) : null}
 									</div>
 								) : null}
+							</MessageScrollerItem>
+						) : null}
+						{!showIdleDetails &&
+						!showSwitchTransition &&
+						mascotState !== "idle" ? (
+							<MessageScrollerItem messageId="agent-status">
+								<AgentStatus
+									recoveryInBanner={isFailureBannerKind(routingBannerKind)}
+									state={mascotState}
+									workingDetail={mascotWorkingDetail}
+								/>
 							</MessageScrollerItem>
 						) : null}
 					</MessageScrollerContent>

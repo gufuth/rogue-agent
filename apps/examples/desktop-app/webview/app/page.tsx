@@ -2793,6 +2793,8 @@ function ChatThreadPane({
 											: undefined
 								}
 								onFixCredentials={handleFixCredentials}
+								lastFinishReason={hideDeletedSessionUi ? null : lastFinishReason}
+								routingBannerKind={routing.banner?.kind ?? null}
 								pendingToolApprovals={pendingToolApprovals}
 								pendingAskQuestions={pendingAskQuestions}
 								sessionId={displayedSessionId}

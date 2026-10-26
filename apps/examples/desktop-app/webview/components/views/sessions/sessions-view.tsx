@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { type CSSProperties, useEffect, useMemo, useState } from "react";
 import { ImportSessionsDialog } from "@/components/import-sessions-dialog";
+import { RogueMascot } from "@/components/rogue-mascot/rogue-mascot";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -474,7 +475,10 @@ export function SessionsView({ activeSessionId, history }: SessionsViewProps) {
 							</div>
 						) : null}
 						{history.hasLoadedHistory && filteredThreads.length === 0 ? (
-							<div className="border-t px-4 py-8 text-sm text-muted-foreground">
+							<div className="flex items-center gap-4 border-t px-4 py-8 text-sm text-muted-foreground">
+								{history.threads.length === 0 ? (
+									<RogueMascot size={96} state="idle" />
+								) : null}
 								{history.threads.length === 0
 									? "No sessions yet."
 									: "No sessions match the current filters."}

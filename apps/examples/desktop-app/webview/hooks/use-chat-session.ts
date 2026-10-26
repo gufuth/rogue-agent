@@ -3948,6 +3948,8 @@ export function useChatSession(environmentId: string) {
 		setMessages([]);
 		setRawTranscript("");
 		setError(null);
+		// A finish reason belongs to the session that produced it.
+		setLastFinishReason(null);
 		resetCounters();
 		setConfig((prev) => {
 			// Re-seed the composer from the remembered defaults (the same
@@ -4028,6 +4030,8 @@ export function useChatSession(environmentId: string) {
 				session.origin === "cloud" && session.status === "expired",
 			);
 			setError(null);
+			// The previous session's finish reason must not describe this one.
+			setLastFinishReason(null);
 			setStatus("starting");
 			setIsHydratingSession(true);
 			resetStreamDedupe(session.sessionId);

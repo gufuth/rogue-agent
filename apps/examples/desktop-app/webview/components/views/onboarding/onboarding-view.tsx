@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ClineLogo } from "@/components/cline-logo";
 import { ImportSessionsDialog } from "@/components/import-sessions-dialog";
+import { RogueMascot } from "@/components/rogue-mascot/rogue-mascot";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import {
@@ -308,8 +309,8 @@ function WelcomeStep({ onContinue }: { onContinue: () => void }) {
 	return (
 		<OnboardingContent surface="transparent">
 			<div className="flex flex-col items-center py-4 text-center">
-				<div className="w-full">
-					<AgentWelcomeHero variant="bot-only" />
+				<div className="flex w-full justify-center" data-onboarding-mascot>
+					<RogueMascot size={176} state="idle" />
 				</div>
 				<h1 className="mt-5 text-4xl font-semibold text-foreground">Rogue Agent</h1>
 				<p className="mt-2 text-lg text-foreground">Build software your way</p>

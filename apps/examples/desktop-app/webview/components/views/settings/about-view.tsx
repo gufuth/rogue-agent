@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { RogueMascot } from "@/components/rogue-mascot/rogue-mascot";
 import { Badge } from "@/components/ui/badge";
 import { isBetaVersion, productNameForVersion } from "@/lib/app-channel";
 import { formatBuildLabel } from "@/lib/build-info";
@@ -52,6 +53,33 @@ function UpdateRow() {
 	);
 }
 
+/**
+ * The identity pair from the Build 14 brand package: the Alias R is the
+ * signature (Windows icon, taskbar), the operative is its character.
+ */
+function IdentityRow() {
+	return (
+		<div
+			className="flex flex-wrap items-center gap-6 border-b py-4"
+			data-testid="about-identity"
+		>
+			{/* biome-ignore lint/performance/noImgElement: static export, local brand file */}
+			<img
+				alt="Rogue Agent R mark"
+				className="size-14 shrink-0"
+				draggable={false}
+				height={56}
+				src="/rogue-agent/assets/mark/app-icon-blue.svg"
+				width={56}
+			/>
+			<RogueMascot size={112} state="idle" />
+			<p className="min-w-48 flex-1 text-base text-foreground">
+				Independent of everyone else. Accountable to you.
+			</p>
+		</div>
+	);
+}
+
 export function AboutContent() {
 	const appVersion = useAppVersion();
 
@@ -76,6 +104,7 @@ export function AboutContent() {
 				title={productNameForVersion(appVersion)}
 			/>
 			<section className="max-w-344">
+				<IdentityRow />
 				<UpdateRow />
 				<div className="flex flex-col gap-1 border-b py-4">
 					<p className="text-base font-semibold text-foreground">

@@ -1,0 +1,174 @@
+/*
+ * Rogue Agent mascot (Build 14). Motion follows ANIMATION_SPEC.md:
+ * entries use cubic-bezier(.22,.7,.24,1), loops ease-in-out, displacement
+ * under 1px, no scaling, no whole-figure rotation. Every animation is off
+ * under prefers-reduced-motion and paused while the window is hidden.
+ */
+
+/* Error orange (assets/css/rogue-brand-tokens.css), mapped to the app's
+ * resolved theme class. The "!" in the SVG and the visible "Error" label use
+ * the same value within a theme. */
+:root {
+	--rogue-blue: #1f82de;
+	--rogue-error: #b65008;
+}
+.dark {
+	--rogue-error: #d67b18;
+}
+.rogue-error-label {
+	color: var(--rogue-error);
+}
+
+.rogue-mascot {
+	position: relative;
+	display: inline-block;
+	flex: 0 0 auto;
+	max-width: 100%;
+	vertical-align: middle;
+}
+.rogue-mascot__layer {
+	position: absolute;
+	inset: 0;
+	display: block;
+}
+.rogue-mascot__layer > svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+	/* No hover tooltip from the art's <title>; the mascot is decoration. */
+	pointer-events: none;
+}
+
+/* 120-180 ms crossfade between states. */
+.rogue-mascot__layer[data-layer="current"] {
+	animation: rogue-mascot-fade-in 160ms cubic-bezier(0.22, 0.7, 0.24, 1) both;
+}
+.rogue-mascot__layer[data-layer="leaving"] {
+	animation: rogue-mascot-fade-out 160ms cubic-bezier(0.22, 0.7, 0.24, 1)
+		forwards;
+}
+@keyframes rogue-mascot-fade-in {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+@keyframes rogue-mascot-fade-out {
+	from {
+		opacity: 1;
+	}
+	to {
+		opacity: 0;
+	}
+}
+
+/* Listening: arcs fade up over ~400 ms, then rest ~1.6 s. Only shown while a
+ * just-submitted request is being taken in, so the loop is short-lived. */
+.rogue-mascot__layer[data-state="listening"][data-layer="current"]
+[data-part="signal"] {
+	animation: rogue-mascot-listen 2s ease-in-out infinite;
+}
+@keyframes rogue-mascot-listen {
+	0% {
+		opacity: 0.35;
+	}
+	20%,
+	100% {
+		opacity: 1;
+	}
+}
+
+/* Working: laptop and coat stay still; a 0.5 px eye shift over ~1.8 s, then
+ * rest. Not a progress cue. */
+.rogue-mascot__layer[data-state="working"][data-layer="current"]
+[data-part="eyes"] {
+	transform-box: fill-box;
+	animation: rogue-mascot-glance 3.6s ease-in-out infinite;
+}
+@keyframes rogue-mascot-glance {
+	0%,
+	50%,
+	100% {
+		transform: translateX(0);
+	}
+	25% {
+		transform: translateX(0.5px);
+	}
+}
+
+/* Approval: one ~300 ms signal pulse on entry, then static until the owner
+ * decides. */
+.rogue-mascot__layer[data-state="approval"][data-layer="current"]
+[data-part="signal"] {
+	animation: rogue-mascot-signal-pulse 300ms cubic-bezier(0.22, 0.7, 0.24, 1) 1
+		both;
+}
+@keyframes rogue-mascot-signal-pulse {
+	0%,
+	100% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0.4;
+	}
+}
+
+/* Done: one 240 ms settle, then static. */
+.rogue-mascot__layer[data-state="done"][data-layer="current"] > svg {
+	animation: rogue-mascot-settle 240ms cubic-bezier(0.22, 0.7, 0.24, 1) 1 both;
+}
+@keyframes rogue-mascot-settle {
+	from {
+		opacity: 0.7;
+		transform: translateY(-0.6px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+/* Error: the upright "!" appears over ~220 ms, then static. No shake. */
+.rogue-mascot__layer[data-state="error"][data-layer="current"]
+[data-part="alert"] {
+	transform-box: fill-box;
+	animation: rogue-mascot-alert-in 220ms cubic-bezier(0.22, 0.7, 0.24, 1) 1 both;
+}
+@keyframes rogue-mascot-alert-in {
+	from {
+		opacity: 0;
+		transform: translateY(-1px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+/* Hidden window: hold every loop where it is. !important beats the
+ * per-state animation rules above, which are more specific. */
+/* biome-ignore-start lint/complexity/noImportantStyles: overrides must win over per-state rules */
+/* biome-ignore-start lint/style/noDescendingSpecificity: the blanket overrides come last on purpose */
+.rogue-mascot[data-paused],
+.rogue-mascot[data-paused] * {
+	animation-play-state: paused !important;
+}
+
+/* Reduced motion: no fades, pulses or loops; the static art carries state. */
+.rogue-mascot[data-reduced-motion],
+.rogue-mascot[data-reduced-motion] * {
+	animation: none !important;
+	transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+	.rogue-mascot,
+	.rogue-mascot * {
+		animation: none !important;
+		transition: none !important;
+	}
+}
+/* biome-ignore-end lint/style/noDescendingSpecificity: end */
+/* biome-ignore-end lint/complexity/noImportantStyles: end */
