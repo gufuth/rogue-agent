@@ -1,0 +1,49 @@
+// @vitest-environment jsdom
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ROGUE_BUILD_NUMBER } from "@/lib/build-info";
+import { AboutContent } from "./about-view";
+
+vi.mock("@/lib/desktop-client", () => ({
+	desktopClient: {
+		invoke: vi.fn(async () => ({ appVersion: "0.0.48" })),
+		subscribe: vi.fn(() => () => {}),
+	},
+}));
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+	Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+	container = document.createElement("div");
+	document.body.appendChild(container);
+	root = createRoot(container);
+});
+
+afterEach(async () => {
+	await act(async () => root.unmount());
+	container.remove();
+});
+
+describe("AboutContent", () => {
+	it("shows a build identifier instead of the inherited version", async () => {
+		await act(async () => root.render(<AboutContent />));
+		const text = container.textContent ?? "";
+		expect(container.querySelector('[data-testid="about-build"]')?.textContent)
+			.toContain(`Build ${ROGUE_BUILD_NUMBER}`);
+		expect(text).not.toContain("0.0.48");
+	});
+	it("names Cline only in the licenses line", async () => {
+		await act(async () => root.render(<AboutContent />));
+		const licenses = container.querySelector('[data-testid="about-licenses"]');
+		expect(licenses?.textContent).toContain("Cline");
+		const rest = (container.textContent ?? "").replace(
+			licenses?.textContent ?? "",
+			"",
+		);
+		expect(rest).not.toContain("Cline");
+	});
+});

@@ -13,7 +13,23 @@ describe("withoutClineAccountProviders", () => {
 				{ id: "cline-cloud" },
 			],
 		});
-		expect(out.providers.map((p) => p.id)).toEqual(["openrouter", "openai-codex"]);
+		expect(out.providers.map((p) => p.id)).toEqual(["openrouter"]);
 		expect(out.settingsPath).toBe("x");
+	});
+	it("also drops the sign-in-only providers and keeps API-key ones", () => {
+		const out = withoutClineAccountProviders({
+			providers: [
+				{ id: "openrouter" },
+				{ id: "openai-codex" },
+				{ id: "oca" },
+				{ id: "anthropic" },
+				{ id: "openai-native" },
+			],
+		});
+		expect(out.providers.map((p) => p.id)).toEqual([
+			"openrouter",
+			"anthropic",
+			"openai-native",
+		]);
 	});
 });

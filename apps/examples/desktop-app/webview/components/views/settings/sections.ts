@@ -44,6 +44,9 @@ export type SettingsSection =
 const HIDDEN_SECTIONS: ReadonlySet<SettingsSection> = new Set([
 	"Channels",
 	"Account",
+	// The Marketplace page loads an upstream catalog over the network, and
+	// Rogue Agent keeps its network use to the model provider.
+	"Marketplace",
 ]);
 
 export const SETTINGS_SECTIONS = ALL_SETTINGS_SECTIONS.filter(

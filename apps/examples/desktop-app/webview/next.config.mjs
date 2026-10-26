@@ -1,8 +1,23 @@
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const workspaceRoot = path.join(__dirname, "../../../..");
+
+/** Short commit of the checkout being built; empty when git is unavailable. */
+function readCommit() {
+	try {
+		return execFileSync("git", ["rev-parse", "--short=9", "HEAD"], {
+			cwd: __dirname,
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "ignore"],
+			windowsHide: true,
+		}).trim();
+	} catch {
+		return "";
+	}
+}
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -18,6 +33,7 @@ const nextConfig = {
 	allowedDevOrigins: ["localhost", "127.0.0.1"],
 	reactStrictMode: true,
 	env: {
+		NEXT_PUBLIC_ROGUE_COMMIT: readCommit(),
 		// Read by app/api/changelog at build time; the CLI's cwd differs
 		// between `next dev webview` and `next build` run inside webview/.
 		CLINE_DESKTOP_CHANGELOG_PATH: path.join(__dirname, "../CHANGELOG.md"),

@@ -117,7 +117,7 @@ export function SettingsView({
 	onOpenSession?: (sessionId: string) => void | Promise<void>;
 }) {
 	const activeNav = section;
-	const [marketplaceInitialFilter, setMarketplaceInitialFilter] =
+	const [marketplaceInitialFilter] =
 		useState<MarketplaceTypeFilter | null>(null);
 	const [providers, setProviders] = useState<Provider[]>(
 		() => providerCatalogCache?.providers ?? [],
@@ -620,10 +620,6 @@ export function SettingsView({
 		) : activeNav === "Customize" ? (
 			<CustomizeView
 				onOpenModelProviders={() => onNavigateSection("Providers")}
-				onOpenMarketplace={(filter) => {
-					setMarketplaceInitialFilter(filter ?? null);
-					onNavigateSection("Marketplace");
-				}}
 			/>
 		) : activeNav === "Marketplace" ? (
 			<MarketplaceExplorerView initialTypeFilter={marketplaceInitialFilter} />

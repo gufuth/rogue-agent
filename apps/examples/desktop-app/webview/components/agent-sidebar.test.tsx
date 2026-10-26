@@ -1250,57 +1250,34 @@ describe("AgentSidebar session organization", () => {
 		expect(onSettingsSectionChange).toHaveBeenCalledWith("Customize");
 	});
 
-	it("shows Installed and Marketplace sub-tabs under the open Customize row", async () => {
-		const onSettingsSectionChange = vi.fn();
-		const renderSidebar = async (section: "Customize" | "Marketplace") => {
-			await act(async () => {
-				root.render(
-					<AccountProvider>
-						<SidebarProvider>
-							<AgentSidebar
-								activeSessionId={null}
-								onHome={vi.fn()}
-								onSettingsSectionChange={onSettingsSectionChange}
-								sessionHistory={makeSessionHistory([], vi.fn())}
-								setView={vi.fn()}
-								settingsSection={section}
-								view="settings"
-							/>
-						</SidebarProvider>
-					</AccountProvider>,
-				);
-			});
-		};
-
-		await renderSidebar("Customize");
+	it("shows only Installed under the open Customize row; Marketplace is hidden", async () => {
+		await act(async () => {
+			root.render(
+				<AccountProvider>
+					<SidebarProvider>
+						<AgentSidebar
+							activeSessionId={null}
+							onHome={vi.fn()}
+							onSettingsSectionChange={vi.fn()}
+							sessionHistory={makeSessionHistory([], vi.fn())}
+							setView={vi.fn()}
+							settingsSection="Customize"
+							view="settings"
+						/>
+					</SidebarProvider>
+				</AccountProvider>,
+			);
+		});
 		const actionsNav = container.querySelector(
 			'[aria-label="Sidebar actions"]',
 		) as ParentNode;
 		const installedRow = buttonWithText("Installed", actionsNav);
-		const marketplaceRow = buttonWithText("Marketplace", actionsNav);
-		const customizeRow = buttonWithText("Customize", actionsNav);
-
-		// The active sub-tab carries the full selected background; the parent
-		// Customize row stays marked with a subtler highlight so the two
-		// simultaneous highlights read differently.
 		expect(installedRow.getAttribute("aria-current")).toBe("page");
-		expect(installedRow.className.split(" ")).toContain("bg-surface-hover");
-		expect(customizeRow.className.split(" ")).toContain(
-			"bg-surface-hover-lighter",
-		);
-		expect(customizeRow.className.split(" ")).not.toContain("bg-surface-hover");
-		// Sub-tabs are indented under the parent row.
-		expect(installedRow.className.split(" ")).toContain("pl-8!");
-
-		await click(marketplaceRow);
-		expect(onSettingsSectionChange).toHaveBeenCalledWith("Marketplace");
-		await renderSidebar("Marketplace");
 		expect(
-			buttonWithText("Marketplace", actionsNav).getAttribute("aria-current"),
-		).toBe("page");
-		expect(
-			buttonWithText("Installed", actionsNav).getAttribute("aria-current"),
-		).toBeNull();
+			Array.from(actionsNav.querySelectorAll("button")).some(
+				(b) => b.textContent?.trim() === "Marketplace",
+			),
+		).toBe(false);
 	});
 
 	it("highlights the New row only while the new-task page is active", async () => {

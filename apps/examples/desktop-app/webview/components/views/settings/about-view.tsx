@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { isBetaVersion, productNameForVersion } from "@/lib/app-channel";
+import { formatBuildLabel } from "@/lib/build-info";
 import { desktopClient } from "@/lib/desktop-client";
 import { PageFrame, PageHeader } from "../page-layout";
 
@@ -59,11 +60,12 @@ export function AboutContent() {
 			<PageHeader
 				meta={
 					<span className="flex items-center gap-2">
-						{appVersion ? (
-							<span className="font-mono text-base text-muted-foreground">
-								v{appVersion}
-							</span>
-						) : null}
+						<span
+							className="font-mono text-base text-muted-foreground"
+							data-testid="about-build"
+						>
+							{formatBuildLabel()}
+						</span>
 						{isBetaVersion(appVersion) ? (
 							<Badge className="uppercase tracking-wide" variant="secondary">
 								Beta
@@ -80,9 +82,16 @@ export function AboutContent() {
 						Built on open source
 					</p>
 					<p className="text-sm text-muted-foreground">
-						Rogue Agent is a Windows desktop coding agent built on the
-						Apache-2.0 licensed Cline project. It runs on your own OpenRouter
-						key and keeps its settings and history in its own folder.
+						Rogue Agent is a Windows desktop coding agent. It runs on your
+						own OpenRouter key and keeps its settings and history in its own
+						folder.
+					</p>
+				</div>
+				<div className="flex flex-col gap-1 py-4" data-testid="about-licenses">
+					<p className="text-base font-semibold text-foreground">Licenses</p>
+					<p className="text-sm text-muted-foreground">
+						Based on the Apache-2.0 licensed Cline project, with thanks to its
+						authors.
 					</p>
 				</div>
 			</section>
