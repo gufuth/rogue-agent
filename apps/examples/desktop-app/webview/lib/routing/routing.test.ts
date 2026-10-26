@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { classifyRoutingError } from "./error-taxonomy";
 import {
+	appNotePromptKind,
 	buildHandoffPackage,
 	HANDOFF_LIMITS,
 	RETRY_CONTINUATION_PROMPT,
@@ -441,6 +442,53 @@ describe("takeover is visible, recorded, and survives a restart", () => {
 });
 
 describe("handoff package", () => {
+	it("LIVE_APP_TESTS_7 new bug 7: a second Continue does not nest the first handoff note", () => {
+		const first = renderHandoffPrompt(
+			buildHandoffPackage({
+				messages: [
+					{ id: "u1", role: "user", content: "Port the parser to TypeScript" },
+					{ id: "a1", role: "assistant", content: "Done." },
+				],
+				from: KIMI,
+				to: QWEN,
+				reason: "manual",
+				workspaceRoot: "C:\work",
+				cwd: "C:\work",
+				authority: { autoApproveTools: false, mode: "act" },
+			}),
+		);
+		expect(appNotePromptKind(first)).toBe("handoff");
+		const second = buildHandoffPackage({
+			messages: [
+				{ id: "u1", role: "user", content: "Port the parser to TypeScript" },
+				{ id: "a1", role: "assistant", content: "Done." },
+				{ id: "h1", role: "user", content: first },
+				{ id: "r1", role: "user", content: RETRY_CONTINUATION_PROMPT },
+				{ id: "a2", role: "assistant", content: "Still done." },
+			],
+			from: QWEN,
+			to: KIMI,
+			reason: "manual",
+			workspaceRoot: "C:\work",
+			cwd: "C:\work",
+			authority: { autoApproveTools: false, mode: "act" },
+		});
+		expect(second.objective).toBe("Port the parser to TypeScript");
+		expect(second.objective).not.toContain("Latest request");
+		expect(second.objective).not.toContain("taking over");
+		expect(second.userInstructions).toEqual(["Port the parser to TypeScript"]);
+		const prompt = renderHandoffPrompt(second);
+		expect(prompt.match(/You are taking over this session/g)).toHaveLength(1);
+	});
+
+	it("tells the app's own notes apart from what the user typed", () => {
+		expect(appNotePromptKind(RETRY_CONTINUATION_PROMPT)).toBe("retry");
+		expect(appNotePromptKind("Port the parser")).toBeNull();
+		expect(
+			appNotePromptKind("Please, you are taking over this session from me"),
+		).toBeNull();
+	});
+
 	const toolMsg = (id: string, payload: object, extra: object = {}) => ({
 		id,
 		role: "tool",

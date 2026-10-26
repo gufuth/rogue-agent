@@ -217,8 +217,12 @@ function verificationOutcome(
 
 export function buildHandoffPackage(input: HandoffInput): HandoffPackage {
 	const now = input.now ?? new Date();
+	// The app's own notes (an earlier handoff, a retry resend) are sent as
+	// user turns but are not the user's words: leave them out, or a second
+	// Continue nests the first handoff as the "Latest request" (LIVE_APP_TESTS_7
+	// new bug 7).
 	const userMessages = input.messages.filter(
-		(m) => m.role === "user" && m.content.trim(),
+		(m) => m.role === "user" && m.content.trim() && !isAppNotePrompt(m.content),
 	);
 	const objectiveSource = userMessages[userMessages.length - 1]?.content ?? "";
 	// The first message usually states the goal; the last one the current ask.
@@ -353,7 +357,7 @@ const REASON_TEXT: Record<RoutingReason, string> = {
 export function renderHandoffPrompt(pkg: HandoffPackage): string {
 	const lines: string[] = [];
 	lines.push(
-		`You are taking over this session from ${pkg.from.modelId} because ${REASON_TEXT[pkg.reason]}. The conversation above is the real history. This note orients you; it is not a new task.`,
+		`${HANDOFF_PROMPT_PREFIX}${pkg.from.modelId} because ${REASON_TEXT[pkg.reason]}. The conversation above is the real history. This note orients you; it is not a new task.`,
 	);
 	lines.push("");
 	lines.push(`Objective: ${pkg.objective}`);
@@ -415,4 +419,27 @@ export const RETRY_CONTINUATION_PROMPT =
 /** True for the app's own retry resend (so it is not treated as a new request). */
 export function isRetryContinuationPrompt(text: string): boolean {
 	return text.trim() === RETRY_CONTINUATION_PROMPT;
+}
+
+/** First words of every handoff note (renderHandoffPrompt). */
+export const HANDOFF_PROMPT_PREFIX = "You are taking over this session from ";
+
+/** True for a handoff note the app sent to the next model. */
+export function isHandoffPrompt(text: string): boolean {
+	return text.trimStart().startsWith(HANDOFF_PROMPT_PREFIX);
+}
+
+/**
+ * The app's own notes that travel as user turns: a handoff to another model
+ * or a retry resend. They are shown as system notes, not user bubbles, and
+ * never count as the user's request.
+ */
+export function appNotePromptKind(text: string): "handoff" | "retry" | null {
+	if (isRetryContinuationPrompt(text)) return "retry";
+	if (isHandoffPrompt(text)) return "handoff";
+	return null;
+}
+
+export function isAppNotePrompt(text: string): boolean {
+	return appNotePromptKind(text) !== null;
 }

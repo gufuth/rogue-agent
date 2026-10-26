@@ -30,7 +30,7 @@ import {
 	profileForOpenRouterModelId,
 } from "@/lib/model-profiles";
 import {
-	isRetryContinuationPrompt,
+	isAppNotePrompt,
 	RETRY_CONTINUATION_PROMPT,
 } from "@/lib/routing/handoff";
 import type { ProviderSignal } from "@/lib/routing/provider-signals";
@@ -241,7 +241,9 @@ export function useRoutingEngine(params: Params) {
 		beganRef.current = key;
 		// The app's own retry resend continues the same request. Beginning a new
 		// one here reset the retry count, so automatic retry could loop (bug 10).
-		if (isRetryContinuationPrompt(lastUserContent)) return;
+		// A handoff note continues it too: beginning a new request there reset
+		// the tried models and the one-automatic-takeover limit.
+		if (isAppNotePrompt(lastUserContent)) return;
 		controller.beginRequest(sessionId, lastUserContent);
 		if (!pendingSendRef.current) internalAbortRef.current = false;
 	}, [controller, lastUserContent, lastUserId, sessionId]);
