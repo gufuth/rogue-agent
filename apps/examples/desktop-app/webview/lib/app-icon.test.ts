@@ -30,13 +30,14 @@ afterEach(() => {
 });
 
 describe("app icon", () => {
-	it("defaults to the bundled midnight icon and validates stored values", () => {
-		expect(DEFAULT_APP_ICON).toBe("midnight");
+	it("defaults to the bundled Alias R icon and validates stored values", () => {
+		expect(DEFAULT_APP_ICON).toBe("alias");
 		expect(readStoredAppIcon()).toBe(DEFAULT_APP_ICON);
 		window.localStorage.setItem(APP_ICON_STORAGE_KEY, "bogus");
 		expect(readStoredAppIcon()).toBe(DEFAULT_APP_ICON);
 		window.localStorage.setItem(APP_ICON_STORAGE_KEY, "toString");
 		expect(readStoredAppIcon()).toBe(DEFAULT_APP_ICON);
+		expect(isAppIconId("alias")).toBe(true);
 		expect(isAppIconId("midnight")).toBe(true);
 		expect(isAppIconId("hologram")).toBe(false);
 		expect(isAppIconId("classic")).toBe(false);
@@ -55,10 +56,10 @@ describe("app icon", () => {
 	});
 
 	it.each([
-		["sunrise", "midnight"],
-		["steel", "midnight"],
-		["classic", "midnight"],
-		["hologram", "midnight"],
+		["sunrise", "alias"],
+		["steel", "alias"],
+		["classic", "alias"],
+		["hologram", "alias"],
 	])("migrates the retired %s preference to %s", (retired, replacement) => {
 		window.localStorage.setItem(APP_ICON_STORAGE_KEY, retired);
 
