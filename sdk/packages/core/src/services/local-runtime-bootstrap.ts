@@ -185,7 +185,7 @@ function resolveBootstrapSystemPrompt(
 	});
 }
 
-function buildProviderConfig(
+export function buildProviderConfig(
 	config: CoreSessionConfig,
 	sessionId: string,
 	source: ResolvedStartSessionInput["source"],
@@ -201,8 +201,14 @@ function buildProviderConfig(
 					...(stored?.modelCatalog ?? {}),
 				}
 			: undefined;
+	// Rogue Agent: a providerConfig with no providerId is a host overlay for
+	// the session's provider (the desktop app sends `{ openRouterRouting }`).
+	// It used to be dropped here, so routing preferences never reached the
+	// request body (LIVE_APP_TESTS_6 bug 1).
 	const sessionProviderConfig =
-		config.providerConfig?.providerId === config.providerId
+		config.providerConfig &&
+		(config.providerConfig.providerId === config.providerId ||
+			!config.providerConfig.providerId)
 			? config.providerConfig
 			: undefined;
 	const resolvedHeaders = resolveProviderRequestHeaders({

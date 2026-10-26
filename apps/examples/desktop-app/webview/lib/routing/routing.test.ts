@@ -94,8 +94,21 @@ describe("settings defaults", () => {
 		);
 	});
 
-	it("sends no provider preferences until the user sets one", () => {
-		expect(toOpenRouterRouting(DEFAULT_ROUTING_SETTINGS)).toBeUndefined();
+	it("always allows same-model fallbacks by default and adds what the user set", () => {
+		expect(toOpenRouterRouting(DEFAULT_ROUTING_SETTINGS)).toEqual({
+			allowFallbacks: true,
+		});
+		expect(
+			toOpenRouterRouting(
+				parseRoutingSettings({
+					provider: { order: ["siliconflow", "atlas-cloud"], dataCollection: "deny" },
+				}),
+			),
+		).toEqual({
+			allowFallbacks: true,
+			dataCollection: "deny",
+			order: ["siliconflow", "atlas-cloud"],
+		});
 		const s = parseRoutingSettings({
 			provider: {
 				dataCollection: "deny",

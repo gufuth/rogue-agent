@@ -339,7 +339,7 @@ describe("routing engine hook", () => {
 			});
 		});
 		expect(probe.config.providerConfig).toEqual({
-			openRouterRouting: { dataCollection: "deny" },
+			openRouterRouting: { allowFallbacks: true, dataCollection: "deny" },
 		});
 		expect(JSON.stringify(probe.config)).not.toMatch(/sk-/);
 	});

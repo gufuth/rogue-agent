@@ -108,3 +108,28 @@ export function normalizeConnectionUpdate(
 
 	return normalized;
 }
+
+/**
+ * Rogue Agent: applies a `providerConfig` connection update.
+ *
+ * A providerConfig without a `providerId` is a partial overlay sent by a host
+ * (for example the desktop app's `{ openRouterRouting }`) and is merged over
+ * the session's current providerConfig, so it cannot wipe the full config the
+ * session was bootstrapped with. One that names a provider replaces it as
+ * before. (LIVE_APP_TESTS_6 bug 1: routing preferences never reached the
+ * request because the partial object was dropped or replaced everything.)
+ */
+export function applyProviderConfigUpdate<T>(
+	current: T | undefined,
+	update: T | undefined,
+): T | undefined {
+	if (!update || typeof update !== "object") return update;
+	const overlay = update as { providerId?: unknown };
+	if (typeof overlay.providerId === "string" && overlay.providerId) {
+		return update;
+	}
+	return {
+		...((current ?? {}) as object),
+		...(update as object),
+	} as T;
+}

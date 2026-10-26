@@ -81,6 +81,7 @@ import {
 } from "../config/agent-message-codec";
 import { createAgentRuntimeConfig } from "../config/agent-runtime-config-builder";
 import {
+	applyProviderConfigUpdate,
 	type ConnectionUpdate,
 	normalizeConnectionUpdate,
 } from "../config/connection-update";
@@ -574,7 +575,10 @@ export class SessionRuntime {
 		if (updates.baseUrl !== undefined) next.baseUrl = updates.baseUrl;
 		if (updates.headers !== undefined) next.headers = updates.headers;
 		if (updates.providerConfig !== undefined)
-			next.providerConfig = updates.providerConfig;
+			next.providerConfig = applyProviderConfigUpdate(
+				next.providerConfig,
+				updates.providerConfig,
+			);
 		if (Object.hasOwn(updates, "reasoningEffort")) {
 			next.reasoningEffort = updates.reasoningEffort ?? undefined;
 		}

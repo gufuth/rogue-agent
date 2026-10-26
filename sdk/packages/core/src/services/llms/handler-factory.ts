@@ -198,7 +198,12 @@ export function resolveConnectionProviderConfig(
 	config: ConnectionConfig,
 ): ProviderConfig {
 	const pc = config.providerConfig as ProviderConfig | undefined;
-	const base = pc?.providerId === config.providerId ? pc : undefined;
+	// A providerConfig with no providerId is a host overlay for the current
+	// provider (Rogue Agent: `{ openRouterRouting }`), not a stale snapshot.
+	const base =
+		pc && (pc.providerId === config.providerId || !pc.providerId)
+			? pc
+			: undefined;
 	return {
 		...(base ?? {}),
 		providerId: config.providerId,

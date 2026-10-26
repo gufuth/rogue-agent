@@ -108,19 +108,21 @@ export function writeRoutingSettings(
 
 /**
  * The `openRouterRouting` object carried in the session's providerConfig.
- * Returns undefined when everything is at its default so the request body is
- * unchanged from a stock OpenRouter call.
+ * Always sends `allowFallbacks` (true unless the user turned failover off), so
+ * OpenRouter may serve the SAME model from another provider; the model id is
+ * never changed and no `models` / `route` list is ever sent.
  */
 export function toOpenRouterRouting(
 	settings: RoutingSettings,
-): Record<string, unknown> | undefined {
+): Record<string, unknown> {
 	const p = settings.provider;
-	const out: Record<string, unknown> = {};
-	if (p.allowFallbacks === false) out.allowFallbacks = false;
+	const out: Record<string, unknown> = {
+		allowFallbacks: p.allowFallbacks !== false,
+	};
 	if (p.dataCollection) out.dataCollection = p.dataCollection;
 	if (p.zdr) out.zdr = true;
 	if (p.ignore.length) out.ignore = p.ignore;
 	if (p.order.length) out.order = p.order;
 	if (p.maxPrice) out.maxPrice = p.maxPrice;
-	return Object.keys(out).length > 0 ? out : undefined;
+	return out;
 }

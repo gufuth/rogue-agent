@@ -101,7 +101,10 @@ import type { ActiveSession, PreparedTurnInput } from "../../types/session";
 import type { SessionRecord } from "../../types/sessions";
 import type { RuntimeCapabilities } from "../capabilities";
 import { normalizeRuntimeCapabilities } from "../capabilities";
-import { normalizeConnectionUpdate } from "../config/connection-update";
+import {
+	applyProviderConfigUpdate,
+	normalizeConnectionUpdate,
+} from "../config/connection-update";
 import { DefaultRuntimeBuilder } from "../orchestration/runtime-builder";
 import {
 	OAuthReauthRequiredError,
@@ -1665,8 +1668,13 @@ export class LocalRuntimeHost implements RuntimeHost {
 		if (updates.apiKey !== undefined) session.config.apiKey = updates.apiKey;
 		if (updates.baseUrl !== undefined) session.config.baseUrl = updates.baseUrl;
 		if (updates.headers !== undefined) session.config.headers = updates.headers;
-		if (updates.providerConfig !== undefined)
+		if (updates.providerConfig !== undefined) {
+			updates.providerConfig = applyProviderConfigUpdate(
+				session.config.providerConfig,
+				updates.providerConfig,
+			);
 			session.config.providerConfig = updates.providerConfig;
+		}
 		if (Object.hasOwn(updates, "reasoningEffort")) {
 			session.config.reasoningEffort = updates.reasoningEffort ?? undefined;
 		}
