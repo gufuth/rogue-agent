@@ -47,7 +47,9 @@ describe("provider notices", () => {
 			{ type: "text-delta", text: "ok" },
 			{ type: "finish", reason: "stop" },
 		]);
-		expect(notices.filter((n) => n?.kind === "provider_request_retries")).toEqual([]);
+		expect(
+			notices.filter((n) => n?.kind === "provider_request_retries"),
+		).toEqual([]);
 	});
 
 	it("marks a failed turn's attempts as failed", async () => {
@@ -57,10 +59,15 @@ describe("provider notices", () => {
 				reason: "error",
 				error: "Provider returned error",
 				errorRetryable: false,
-				providerAttempts: { count: 6, intervalsMs: [2000, 4000, 8000, 16000, 32000] },
+				providerAttempts: {
+					count: 6,
+					intervalsMs: [2000, 4000, 8000, 16000, 32000],
+				},
 			},
 		]);
-		expect(notices.find((n) => n?.kind === "provider_request_retries")).toMatchObject({
+		expect(
+			notices.find((n) => n?.kind === "provider_request_retries"),
+		).toMatchObject({
 			attempts: 6,
 			outcome: "failed",
 		});
@@ -76,5 +83,67 @@ describe("provider notices", () => {
 			kind: "provider_content_filter",
 			reason: "provider_content_filter",
 		});
+	});
+});
+
+describe("live provider retry notices", () => {
+	it("relays the model layer's resend waits while the request runs", async () => {
+		const model: AgentModel = {
+			stream: async function* (request) {
+				request.onProviderRetry?.({
+					phase: "waiting",
+					attempt: 3,
+					maxAttempts: 6,
+					delayMs: 4_000,
+				});
+				request.onProviderRetry?.({ phase: "waiting", delayMs: 812 });
+				request.onProviderRetry?.({ phase: "recovered" });
+				yield { type: "text-delta", text: "ok" };
+				yield { type: "finish", reason: "stop" };
+			},
+		};
+		const runtime = new AgentRuntime({ model });
+		const notices: Array<{
+			message: string;
+			metadata?: Record<string, unknown>;
+		}> = [];
+		runtime.subscribe((event) => {
+			if (
+				event.type === "status-notice" &&
+				event.metadata?.kind === "provider_retry_wait"
+			) {
+				notices.push({ message: event.message, metadata: event.metadata });
+			}
+		});
+		const result = await runtime.run("hi");
+		expect(result.status).toBe("completed");
+		expect(notices.map((n) => n.metadata)).toEqual([
+			{
+				kind: "provider_retry_wait",
+				reason: "provider_retry_wait",
+				phase: "started",
+				iteration: 1,
+				attempt: 3,
+				maxAttempts: 6,
+				delayMs: 4_000,
+			},
+			{
+				kind: "provider_retry_wait",
+				reason: "provider_retry_wait",
+				phase: "started",
+				iteration: 1,
+				delayMs: 812,
+			},
+			{
+				kind: "provider_retry_wait",
+				reason: "provider_retry_wait",
+				phase: "finished",
+				iteration: 1,
+			},
+		]);
+		expect(notices[0]?.message).toBe(
+			"provider request failed — retrying (attempt 3/6)",
+		);
+		expect(notices[1]?.message).toBe("provider request failed — retrying");
 	});
 });

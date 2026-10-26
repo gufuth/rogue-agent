@@ -237,6 +237,27 @@ export interface AgentModelRequest {
 	modelTools?: readonly import("./llms/model-tools").ModelTool[];
 	signal?: AbortSignal;
 	options?: Record<string, unknown>;
+	/**
+	 * Rogue Agent: called by the model layer while it waits to resend a failed
+	 * request on its own (provider 5xx, rate limit), and again once a resend
+	 * goes through. Optional; models that do not retry never call it.
+	 */
+	onProviderRetry?: (notice: ProviderRetryNotice) => void;
+}
+
+/**
+ * Rogue Agent: one live retry update from the model layer. Fields are set only
+ * when the model layer actually knows them; nothing here is estimated.
+ */
+export interface ProviderRetryNotice {
+	/** "waiting": a resend is coming; "recovered": a resend went through. */
+	phase: "waiting" | "recovered";
+	/** Number of the send that is about to go out (2 = first resend). */
+	attempt?: number;
+	/** Total sends allowed in this retry chain, the first send included. */
+	maxAttempts?: number;
+	/** How long the model layer waits before that send, in ms. */
+	delayMs?: number;
 }
 
 export interface AgentRuntimePrepareTurnContext {

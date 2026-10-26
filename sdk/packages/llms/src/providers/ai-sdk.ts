@@ -66,6 +66,10 @@ import {
 	wrapFetchForProviderRequestCapture,
 } from "./provider-request-capture";
 import {
+	createProviderRetryNotifier,
+	withProviderRetryNotices,
+} from "./provider-retry-notices";
+import {
 	appendRequestId,
 	extractResponseRequestId,
 	findRequestIdHeader,
@@ -2331,8 +2335,14 @@ function createAiSdkProvider(
 			let stream: AiSdkStreamResult | undefined;
 			const attemptStarts: number[] = [];
 			// Rogue Agent: waits between the SDK's in-stream retries (bug 3).
+			// Rogue Agent: tell the host while the SDK waits to resend.
+			const retryNotifier = createProviderRetryNotifier({
+				maxRetries: MODEL_REQUEST_MAX_RETRIES,
+				notify: request.onProviderRetry,
+			});
 			const streamRetryGate = createStreamRetryGate({
 				maxRetries: MODEL_STREAM_MAX_RETRIES,
+				onWait: (delayMs) => retryNotifier.noteStreamRetryWait(delayMs),
 			});
 			const capturedError: { current: CapturedStreamError | undefined } = {
 				current: undefined,
@@ -2594,13 +2604,17 @@ function createAiSdkProvider(
 					() =>
 						streamText({
 							model: withStreamRetryBackoff(
-								withAttemptTracking(
-									withEmptyResponseRetry(
-										provider.operations.language(context.model.id),
-										provider.retryEmptyResponses,
-										context.logger,
+								withProviderRetryNotices(
+									withAttemptTracking(
+										withEmptyResponseRetry(
+											provider.operations.language(context.model.id),
+											provider.retryEmptyResponses,
+											context.logger,
+										),
+										attemptStarts,
 									),
-									attemptStarts,
+									retryNotifier,
+									request.signal,
 								),
 								streamRetryGate,
 								request.signal,

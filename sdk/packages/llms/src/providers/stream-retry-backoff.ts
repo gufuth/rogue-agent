@@ -30,7 +30,9 @@ function headerValue(headers: HeaderBag, name: string): string | undefined {
 		const value = (headers as Headers).get(name);
 		return value ?? undefined;
 	}
-	for (const [key, value] of Object.entries(headers as Record<string, unknown>)) {
+	for (const [key, value] of Object.entries(
+		headers as Record<string, unknown>,
+	)) {
 		if (key.toLowerCase() === name && typeof value === "string") return value;
 		if (key.toLowerCase() === name && typeof value === "number")
 			return String(value);
@@ -74,11 +76,10 @@ export function retryAfterMsFromError(
 		const data = (record.data ?? record.error) as
 			| Record<string, unknown>
 			| undefined;
-		const metadata = (
-			(data?.error as Record<string, unknown> | undefined)?.metadata ??
+		const metadata = ((data?.error as Record<string, unknown> | undefined)
+			?.metadata ??
 			data?.metadata ??
-			record.metadata
-		) as Record<string, unknown> | undefined;
+			record.metadata) as Record<string, unknown> | undefined;
 		const fromMetadata = metadata?.retry_after ?? metadata?.retryAfter;
 		if (typeof fromMetadata === "number" || typeof fromMetadata === "string") {
 			const parsed = parseRetryAfter(String(fromMetadata), now, 1_000);
@@ -176,6 +177,8 @@ export function createStreamRetryGate(options: {
 	random?: () => number;
 	sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 	now?: () => number;
+	/** Called with the exact wait just before the gate sleeps. */
+	onWait?: (delayMs: number) => void;
 }): StreamRetryGate {
 	const sleep = options.sleep ?? sleepOverride ?? sleepUnlessAborted;
 	const now = options.now ?? Date.now;
@@ -198,6 +201,7 @@ export function createStreamRetryGate(options: {
 				options.random,
 			);
 			waitsMs.push(delay);
+			options.onWait?.(delay);
 			await sleep(delay, signal);
 		},
 		waitsMs,

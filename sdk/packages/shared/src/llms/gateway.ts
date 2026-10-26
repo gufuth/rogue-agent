@@ -2,6 +2,7 @@ import type {
 	AgentMessage,
 	AgentModelEvent,
 	AgentToolDefinition,
+	ProviderRetryNotice,
 } from "../agent";
 import type { BasicLogger } from "../logging/logger";
 import type { ProviderCapability, ProviderConfigField } from "../rpc/runtime";
@@ -262,6 +263,8 @@ export interface GatewayStreamRequest {
 		budgetTokens?: number;
 	};
 	signal?: AbortSignal;
+	/** Rogue Agent: see `AgentModelRequest.onProviderRetry`. */
+	onProviderRetry?: (notice: ProviderRetryNotice) => void;
 }
 
 export interface GatewayProvider {

@@ -28,6 +28,7 @@ import type {
 	AgentRuntimeConfig as BaseAgentRuntimeConfig,
 	CaptureTaskLifecycleEventInput,
 	ProviderErrorClass,
+	ProviderRetryNotice,
 	TelemetryProperties,
 	ToolApprovalResult,
 	ToolPolicy,
@@ -1238,6 +1239,38 @@ export class AgentRuntime {
 	}
 
 	/**
+	 * Rogue Agent: one live status notice per model-layer retry update
+	 * (`kind: "provider_retry_wait"`). Only fields the model layer reported
+	 * are copied; nothing is filled in here.
+	 */
+	private emitProviderRetryNotice(notice: ProviderRetryNotice): void {
+		const metadata: Record<string, unknown> = {
+			kind: "provider_retry_wait",
+			reason: "provider_retry_wait",
+			phase: notice.phase === "recovered" ? "finished" : "started",
+			iteration: this.state.iteration,
+		};
+		if (typeof notice.attempt === "number") metadata.attempt = notice.attempt;
+		if (typeof notice.maxAttempts === "number") {
+			metadata.maxAttempts = notice.maxAttempts;
+		}
+		if (typeof notice.delayMs === "number") metadata.delayMs = notice.delayMs;
+		const message =
+			notice.phase === "recovered"
+				? "provider request went through after a retry"
+				: typeof notice.attempt === "number" &&
+						typeof notice.maxAttempts === "number"
+					? `provider request failed — retrying (attempt ${notice.attempt}/${notice.maxAttempts})`
+					: "provider request failed — retrying";
+		void this.emit({
+			type: "status-notice",
+			snapshot: this.snapshot(),
+			message,
+			metadata,
+		});
+	}
+
+	/**
 	 * Run `issue`, re-running it with backoff while it returns a turn that
 	 * failed with a transient, retryable provider error (see
 	 * {@link isRetryableProviderErrorTurn}), up to PROVIDER_ERROR_MAX_RETRIES
@@ -1685,6 +1718,9 @@ export class AgentRuntime {
 			options: mergeModelOptions(this.config.modelOptions, {
 				metadata: modelRequestMetadata,
 			}),
+			// Rogue Agent: relay the model layer's own resend waits live, so the
+			// host can say "retrying" instead of "thinking" while they run.
+			onProviderRetry: (notice) => this.emitProviderRetryNotice(notice),
 		};
 
 		const startedAt = Date.now();
