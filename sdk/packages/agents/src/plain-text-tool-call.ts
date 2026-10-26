@@ -41,7 +41,33 @@ export interface PlainTextToolCallMatch {
 export const PLAIN_TEXT_TOOL_CALL_MAX_LEAD_CHARS = 160;
 
 const EXAMPLE_LEAD_PATTERN =
-	/\b(example|e\.g\.|for instance|looks like|look like|format|schema|sample|syntax|shape|template)\b/i;
+	/\b(example|e\.g\.|for instance|looks like|look like|like this|format|schema|sample|syntax|shape|template)\b/i;
+
+/**
+ * A prompt that asks ABOUT calls (show me one, as JSON, its format) makes a
+ * call-shaped JSON answer the requested content, not a leak.
+ */
+const PROMPT_ASKS_ABOUT_CALLS_PATTERN =
+	/\b(json|example|format|schema|syntax|sample|template|tool[ _-]?calls?|function[ _-]?calls?|show me)\b|look like/i;
+
+export interface PlainTextToolCallOptions {
+	/**
+	 * The latest prompt the person typed. When it names the matched tool or
+	 * asks about calls, the weak (JSON / fence) tier stays silent.
+	 */
+	userPrompt?: string;
+}
+
+function promptAsksAboutCall(
+	prompt: string | undefined,
+	toolName: string,
+): boolean {
+	if (!prompt?.trim()) return false;
+	if (PROMPT_ASKS_ABOUT_CALLS_PATTERN.test(prompt)) return true;
+	return new RegExp(`(^|\\W)${escapeRegExp(toolName)}($|\\W)`, "i").test(
+		prompt,
+	);
+}
 
 const ARG_KEYS = ["arguments", "input", "parameters", "args", "params"];
 
@@ -262,11 +288,18 @@ function detectWeak(
 export function detectPlainTextToolCall(
 	text: string,
 	knownToolNames: Iterable<string>,
+	options: PlainTextToolCallOptions = {},
 ): PlainTextToolCallMatch | undefined {
 	if (!text || !text.trim()) return undefined;
 	const known = buildKnownMap(knownToolNames);
 	if (known.size === 0) return undefined;
-	return detectStrong(stripFences(text), known) ?? detectWeak(text, known);
+	const strong = detectStrong(stripFences(text), known);
+	if (strong) return strong;
+	const weak = detectWeak(text, known);
+	if (weak && promptAsksAboutCall(options.userPrompt, weak.toolName)) {
+		return undefined;
+	}
+	return weak;
 }
 
 /**
@@ -276,6 +309,7 @@ export function detectPlainTextToolCall(
 export function findPlainTextToolCallInParts(
 	parts: ReadonlyArray<{ type: string; text?: unknown }>,
 	knownToolNames: Iterable<string>,
+	options: PlainTextToolCallOptions = {},
 ): PlainTextToolCallMatch | undefined {
 	if (parts.some((part) => part.type === "tool-call")) return undefined;
 	const text = parts
@@ -285,5 +319,5 @@ export function findPlainTextToolCallInParts(
 		)
 		.map((part) => part.text)
 		.join("");
-	return detectPlainTextToolCall(text, knownToolNames);
+	return detectPlainTextToolCall(text, knownToolNames, options);
 }

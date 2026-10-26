@@ -182,6 +182,45 @@ describe("detectPlainTextToolCall: true negatives", () => {
 	});
 });
 
+describe("detectPlainTextToolCall: the person asked for a call sample", () => {
+	const bareFence = `${FENCE}json\n{"name": "read_files", "arguments": {"paths": ["a.ts"]}}\n${FENCE}`;
+	const bareJson = '{"name": "read_files", "arguments": {"paths": ["a.ts"]}}';
+	const strong =
+		'<tool_call>{"name": "read_files", "arguments": {"paths": ["a"]}}</tool_call>';
+
+	it.each([
+		["show me a read_files call as JSON", bareFence],
+		["Show me what a tool call looks like", bareFence],
+		["what does the read_files input look like?", bareJson],
+		["give me the json for that", `Sure, here you go:\n${bareFence}`],
+		["write the call for read_files", bareJson],
+	])("prompt %j: no match for a JSON/fence answer", (userPrompt, text) => {
+		expect(
+			detectPlainTextToolCall(text, TOOLS, { userPrompt }),
+		).toBeUndefined();
+	});
+
+	it("still matches a JSON answer to an ordinary task prompt", () => {
+		expect(
+			detectPlainTextToolCall(bareFence, TOOLS, { userPrompt: "read a.ts" }),
+		).toEqual({ toolName: "read_files", format: "json_object" });
+	});
+
+	it("keeps the strong tier regardless of the prompt", () => {
+		expect(
+			detectPlainTextToolCall(strong, TOOLS, {
+				userPrompt: "show me a read_files call as JSON",
+			}),
+		).toEqual({ toolName: "read_files", format: "tool_call_tag" });
+	});
+
+	it("does not match a 'like this' intro", () => {
+		expect(
+			detectPlainTextToolCall(`Like this:\n${bareFence}`, TOOLS),
+		).toBeUndefined();
+	});
+});
+
 describe("findPlainTextToolCallInParts", () => {
 	const leaked =
 		'<tool_call>{"name": "read_files", "arguments": {"paths": ["a"]}}</tool_call>';

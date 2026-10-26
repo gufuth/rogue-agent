@@ -152,6 +152,31 @@ describe("plain-text tool-call guard", () => {
 		expect(requests).toHaveLength(1);
 	});
 
+	const fencedCall =
+		'```json\n{"name": "read_files", "arguments": {"paths": ["a.ts"]}}\n```';
+
+	it("leaves a JSON sample alone when the person asked for one", async () => {
+		const { model, requests } = scriptedModel([textTurn(fencedCall)]);
+		const runtime = new AgentRuntime({ model, tools: [readFiles] });
+		const notices = collectNotices(runtime, "plain_text_tool_call");
+		await runtime.run("show me a read_files call as JSON");
+		expect(requests).toHaveLength(1);
+		expect(notices).toEqual([]);
+	});
+
+	it("nudges once for the same JSON reply to an ordinary task", async () => {
+		const { model, requests } = scriptedModel([
+			textTurn(fencedCall),
+			textTurn("It is empty."),
+		]);
+		const runtime = new AgentRuntime({ model, tools: [readFiles] });
+		const notices = collectNotices(runtime, "plain_text_tool_call");
+		await runtime.run("read a.ts");
+		expect(requests).toHaveLength(2);
+		expect(notices).toHaveLength(1);
+		expect(notices[0]?.metadata).toMatchObject({ format: "json_object" });
+	});
+
 	it("does nothing for normal prose that names a tool", async () => {
 		const { model, requests } = scriptedModel([
 			textTurn("I used read_files on a.ts; it is empty."),

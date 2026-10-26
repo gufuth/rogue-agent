@@ -1241,6 +1241,7 @@ export class AgentRuntime {
 		const match = findPlainTextToolCallInParts(
 			message.content,
 			this.tools.keys(),
+			{ userPrompt: this.latestPersonPromptText() },
 		);
 		if (!match) return false;
 		this.plainTextToolCallNudged = true;
@@ -1269,6 +1270,19 @@ export class AgentRuntime {
 			displayRole: "system",
 		});
 		return true;
+	}
+
+	/** Text of the latest user message the person wrote (not a reminder). */
+	private latestPersonPromptText(): string | undefined {
+		for (let index = this.state.messages.length - 1; index >= 0; index -= 1) {
+			const candidate = this.state.messages[index];
+			if (candidate?.role !== "user") continue;
+			if (candidate.metadata?.userRunSpan === 0) continue;
+			return candidate.content
+				.map((part) => (part.type === "text" ? part.text : ""))
+				.join("");
+		}
+		return undefined;
 	}
 
 	/**
