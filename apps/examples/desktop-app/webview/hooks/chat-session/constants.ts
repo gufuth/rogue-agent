@@ -11,6 +11,7 @@ import {
 	readModelSelectionStorageFromWindow,
 } from "@/lib/model-selection";
 import { routingSettingsStore } from "@/lib/routing/settings-store";
+import { autoApproveToolsForNewSession } from "@/lib/tool-approval-setting";
 import {
 	LOCAL_WORKSPACE_ENVIRONMENT_ID,
 	readWorkspaceSelectionFromWindow,
@@ -66,6 +67,8 @@ export function getInitialChatConfig(
 		model,
 		workspaceRoot: workspaceSelection.lastWorkspace,
 		cwd: workspaceSelection.lastWorkspace,
+		// Settings > General "Ask before running commands and edits".
+		autoApproveTools: autoApproveToolsForNewSession(),
 	};
 	// Cloud preferences apply only to the local environment.
 	const executionTarget =

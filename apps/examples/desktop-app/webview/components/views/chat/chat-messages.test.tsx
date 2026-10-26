@@ -2501,6 +2501,26 @@ describe("ChatMessages thinking indicator", () => {
 		);
 	});
 
+	it("shows the approval strip from a real pending approval", async () => {
+		await renderMessages([userMessage], {
+			status: "running",
+			pendingToolApprovals: [
+				{
+					requestId: "req-1",
+					sessionId: "session-1",
+					createdAt: new Date(1).toISOString(),
+					toolCallId: "call-1",
+					toolName: "execute_command",
+				},
+			],
+		});
+		expect(strip()?.getAttribute("data-mascot-state")).toBe("approval");
+		expect(strip()?.textContent).toContain("Waiting for your approval");
+		expect(
+			container.querySelector(".cline-ui-agent-approval-card"),
+		).not.toBeNull();
+	});
+
 	it("hides while a tool approval is pending", async () => {
 		await renderMessages([userMessage], {
 			status: "running",

@@ -55,6 +55,10 @@ import {
 	setStoredHubAccent,
 	setStoredHubTheme,
 } from "@/lib/theme";
+import {
+	readAskBeforeTools,
+	setAskBeforeTools,
+} from "@/lib/tool-approval-setting";
 import { cn } from "@/lib/utils";
 import {
 	MarketplaceExplorerView,
@@ -117,8 +121,9 @@ export function SettingsView({
 	onOpenSession?: (sessionId: string) => void | Promise<void>;
 }) {
 	const activeNav = section;
-	const [marketplaceInitialFilter] =
-		useState<MarketplaceTypeFilter | null>(null);
+	const [marketplaceInitialFilter] = useState<MarketplaceTypeFilter | null>(
+		null,
+	);
 	const [providers, setProviders] = useState<Provider[]>(
 		() => providerCatalogCache?.providers ?? [],
 	);
@@ -682,6 +687,10 @@ function GeneralSettingsContent({
 		if (typeof window === "undefined") return DEFAULT_APP_FONT_SIZE;
 		return readStoredAppFontSize();
 	});
+	const [askBeforeTools, setAskBeforeToolsState] = useState(() => {
+		if (typeof window === "undefined") return false;
+		return readAskBeforeTools();
+	});
 	const [appIcon, setAppIcon] = useState<AppIconId>(() => {
 		if (typeof window === "undefined") return DEFAULT_APP_ICON;
 		return readStoredAppIcon();
@@ -797,6 +806,24 @@ function GeneralSettingsContent({
 			/>
 			<section className="max-w-344">
 				<NotificationSettings />
+				<div className="flex py-4 items-center justify-between gap-5 border-b max-[720px]:flex-col max-[720px]:items-stretch max-[720px]:py-4">
+					<div className="flex flex-col gap-1">
+						<p className="text-base font-semibold text-foreground">
+							Ask before running commands and edits
+						</p>
+						<p className="text-sm text-muted-foreground">
+							Tools wait for your OK before they run a command or change a file.
+							Applies to sessions you start after changing it.
+						</p>
+					</div>
+					<Switch
+						aria-label="Ask before running commands and edits"
+						checked={askBeforeTools}
+						onCheckedChange={(next) =>
+							setAskBeforeToolsState(setAskBeforeTools(next))
+						}
+					/>
+				</div>
 				<div className="flex py-4 items-center justify-between gap-5 border-b max-[720px]:flex-col max-[720px]:items-stretch max-[720px]:py-4">
 					<div className="flex flex-col gap-1">
 						<p className="text-base font-semibold text-foreground">Dark mode</p>

@@ -7,6 +7,10 @@ import {
 	APP_FONT_SIZE_STORAGE_KEY,
 	applyAppZoomAction,
 } from "@/lib/app-font-size";
+import {
+	ASK_BEFORE_TOOLS_STORAGE_KEY,
+	autoApproveToolsForNewSession,
+} from "@/lib/tool-approval-setting";
 import { SettingsView } from "./settings-view";
 
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
@@ -145,5 +149,54 @@ describe("SettingsView telemetry and updates", () => {
 	it("no longer offers the inert CLI auto-update switch", async () => {
 		await render();
 		expect(container.textContent).not.toContain("Keep CLI up to date");
+	});
+});
+
+describe("SettingsView ask before running tools", () => {
+	const render = async () => {
+		await act(async () => {
+			root.render(
+				<SettingsView
+					onExportDiagnostics={vi.fn()}
+					onNavigateSection={vi.fn()}
+					section="General"
+				/>,
+			);
+		});
+	};
+	const askSwitch = () =>
+		container.querySelector<HTMLButtonElement>(
+			'[aria-label="Ask before running commands and edits"]',
+		);
+
+	it("is off by default and saves the choice for new sessions", async () => {
+		await render();
+		expect(container.textContent).toContain(
+			"Applies to sessions you start after changing it.",
+		);
+		const sw = askSwitch();
+		expect(sw).not.toBeNull();
+		expect((sw as HTMLInputElement).checked).toBe(false);
+		expect(autoApproveToolsForNewSession()).toBe(true);
+
+		await act(async () => sw?.click());
+
+		expect((askSwitch() as HTMLInputElement).checked).toBe(true);
+		expect(window.localStorage.getItem(ASK_BEFORE_TOOLS_STORAGE_KEY)).toBe(
+			"true",
+		);
+		expect(autoApproveToolsForNewSession()).toBe(false);
+
+		await act(async () => askSwitch()?.click());
+		expect(
+			window.localStorage.getItem(ASK_BEFORE_TOOLS_STORAGE_KEY),
+		).toBeNull();
+		expect(autoApproveToolsForNewSession()).toBe(true);
+	});
+
+	it("shows a saved choice as on", async () => {
+		window.localStorage.setItem(ASK_BEFORE_TOOLS_STORAGE_KEY, "true");
+		await render();
+		expect((askSwitch() as HTMLInputElement).checked).toBe(true);
 	});
 });

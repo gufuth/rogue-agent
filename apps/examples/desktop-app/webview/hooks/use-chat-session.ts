@@ -84,6 +84,7 @@ import {
 } from "@/lib/session-history";
 import { eventEnvironmentId } from "@/lib/session-identity";
 import { readImportedHistorySummaryActivity } from "@/lib/session-import";
+import { autoApproveToolsForNewSession } from "@/lib/tool-approval-setting";
 import {
 	isTaskWorktreePath,
 	LOCAL_WORKSPACE_ENVIRONMENT_ID,
@@ -657,6 +658,8 @@ export function useChatSession(environmentId: string) {
 	// The retry wait label currently shown as the activity label, if any, so
 	// model output clears it without wiping a different label.
 	const providerRetryLabelRef = useRef<string | null>(null);
+	// Tool auto-approval each session started with in this window.
+	const sessionAutoApproveRef = useRef<Record<string, boolean>>({});
 	const clearProviderRetryLabel = useCallback(() => {
 		const label = providerRetryLabelRef.current;
 		if (label === null) return;
@@ -1151,10 +1154,22 @@ export function useChatSession(environmentId: string) {
 				!Array.isArray(body.config)
 					? (body.config as Record<string, unknown>)
 					: {};
+			// A session keeps the tool-approval choice it started with, even when
+			// a send carries a config snapshot taken before the start.
+			const startedAutoApprove =
+				body.action === "send" && typeof body.sessionId === "string"
+					? sessionAutoApproveRef.current[body.sessionId]
+					: undefined;
 			const request = {
 				request: {
 					...body,
-					config: { ...bodyConfig, environmentId },
+					config: {
+						...bodyConfig,
+						environmentId,
+						...(body.config && typeof startedAutoApprove === "boolean"
+							? { autoApproveTools: startedAutoApprove }
+							: {}),
+					},
 				},
 			};
 			if (
@@ -2760,7 +2775,13 @@ export function useChatSession(environmentId: string) {
 		): Promise<string> => {
 			hydrationRequestIdRef.current += 1;
 			setIsHydratingSession(false);
-			const boundConfig = { ...validatedConfig, environmentId };
+			// Settings > General "Ask before running commands and edits" applies
+			// to sessions started from now on.
+			const boundConfig = {
+				...validatedConfig,
+				environmentId,
+				autoApproveTools: autoApproveToolsForNewSession(),
+			};
 			const payload = await postSession({
 				action: "start",
 				config: boundConfig,
@@ -2778,6 +2799,7 @@ export function useChatSession(environmentId: string) {
 			}
 			const id = payload.sessionId;
 			if (!id) throw new Error("Missing session id from server");
+			sessionAutoApproveRef.current[id] = boundConfig.autoApproveTools;
 			if (
 				validatedConfig.executionTarget === "cloud" &&
 				id !== validatedConfig.sessionId

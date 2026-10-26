@@ -5276,6 +5276,47 @@ describe("useChatSession", () => {
 		expect(current.status).toBe("cancelled");
 	});
 
+	it("starts new sessions with the Ask-before-tools choice and keeps it on sends", async () => {
+		const requests: Array<{
+			action?: string;
+			sessionId?: string;
+			config?: { autoApproveTools?: boolean; sessionId?: string };
+		}> = [];
+		invokeMock.mockImplementation(
+			async (command: string, args?: Record<string, unknown>) => {
+				if (command === "get_process_context") {
+					return { cwd: "/workspace/cline", workspaceRoot: "/workspace/cline" };
+				}
+				if (command === "chat_session_command") {
+					const request = args?.request as (typeof requests)[number];
+					requests.push(request);
+					if (request?.action === "start") {
+						return { sessionId: request.config?.sessionId };
+					}
+					if (request?.action === "send") return { ok: true };
+				}
+				return [];
+			},
+		);
+		window.localStorage.setItem("cline.code.ask-before-tools.v1", "true");
+		try {
+			await act(async () => current.sendPrompt("Run pwd"));
+			const start = requests.find((r) => r.action === "start");
+			const send = requests.find((r) => r.action === "send");
+			expect(start?.config?.autoApproveTools).toBe(false);
+			expect(send?.config?.autoApproveTools).toBe(false);
+			expect(current.config.autoApproveTools).toBe(false);
+
+			// Turning it off mid-session does not change the running session.
+			window.localStorage.removeItem("cline.code.ask-before-tools.v1");
+			await act(async () => current.sendPrompt("Again"));
+			const sends = requests.filter((r) => r.action === "send");
+			expect(sends.at(-1)?.config?.autoApproveTools).toBe(false);
+		} finally {
+			window.localStorage.removeItem("cline.code.ask-before-tools.v1");
+		}
+	});
+
 	it("names a pending provider resend live and clears it when output arrives", async () => {
 		invokeMock.mockImplementation(
 			async (command: string, args?: Record<string, unknown>) => {
