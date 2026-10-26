@@ -12,6 +12,8 @@ import {
 	writeExecutionTargetToWindow,
 	writeModelSelectionStorageToWindow,
 } from "@/lib/model-selection";
+import { summarizeLatestTurn } from "@/components/rogue-mascot/latest-turn";
+import { deriveMascotState } from "@/lib/rogue-mascot-state";
 import { startsNewThread } from "@/lib/work-in-selection";
 import { writeWorkspaceSelectionToWindow } from "@/lib/workspace-paths";
 import {
@@ -3209,6 +3211,155 @@ describe("useChatSession", () => {
 		expect(current.pendingToolApprovals).toHaveLength(1);
 		expect(current.error).toContain("approval acknowledgement failed");
 		expect(current.status).toBe("idle");
+	});
+
+	it.each([
+		{
+			ending: "answers after the rejection",
+			finalText: "Okay, I will not run it.",
+			expectedMascot: "done",
+		},
+		{
+			ending: "ends without an answer",
+			finalText: "",
+			expectedMascot: "idle",
+		},
+	])("Reject ends the tool call cleanly when the model $ending", async ({
+		finalText,
+		expectedMascot,
+	}) => {
+		const sendResponse = deferred<unknown>();
+		const responds: Array<Record<string, unknown>> = [];
+		invokeMock.mockImplementation(
+			async (command: string, args?: Record<string, unknown>) => {
+				if (command === "get_process_context") {
+					return { cwd: "/workspace/cline", workspaceRoot: "/workspace/cline" };
+				}
+				if (command === "chat_session_command") {
+					const request = args?.request as
+						| { action?: string; config?: { sessionId?: string } }
+						| undefined;
+					if (request?.action === "start") {
+						return { sessionId: request.config?.sessionId };
+					}
+					if (request?.action === "send") return await sendResponse.promise;
+				}
+				if (command === "respond_tool_approval") {
+					responds.push(args ?? {});
+					return { ok: true };
+				}
+				return [];
+			},
+		);
+
+		let sendTask!: Promise<void>;
+		await act(async () => {
+			sendTask = current.sendPrompt("Delete the build folder");
+			await Promise.resolve();
+		});
+		const sessionId = current.sessionId as string;
+		const chatEventHandler = handlerFor("chat_event");
+		const approvalHandler = handlerFor("tool_approval_state");
+		const mascot = () => {
+			const turn = summarizeLatestTurn(current.messages);
+			return deriveMascotState({
+				status: current.status,
+				pendingToolApprovalCount: current.pendingToolApprovals.length,
+				lastFinishReason: current.lastFinishReason,
+				error: current.error,
+				latestTurnHasUnrecoveredError: turn.hasUnrecoveredError,
+				latestTurnHasAssistantResult: turn.hasAssistantResult,
+				lastMessageIsUserPrompt: turn.lastMessageIsUserPrompt,
+			});
+		};
+
+		await act(async () => {
+			chatEventHandler({
+				sessionId,
+				stream: "chat_tool_call_start",
+				chunk: JSON.stringify({
+					toolCallId: "call-rm",
+					toolName: "run_commands",
+					input: { commands: ["rm -rf build"] },
+				}),
+				ts: Date.now(),
+				index: 1,
+			});
+			approvalHandler({
+				sessionId,
+				items: [
+					{
+						requestId: "approval-rm",
+						sessionId,
+						toolCallId: "call-rm",
+						toolName: "run_commands",
+						input: { commands: ["rm -rf build"] },
+					},
+				],
+			});
+		});
+		expect(current.pendingToolApprovals).toHaveLength(1);
+		expect(mascot()).toBe("approval");
+
+		await act(async () => {
+			await current.rejectToolApproval("approval-rm");
+		});
+		expect(responds).toEqual([
+			expect.objectContaining({
+				sessionId,
+				requestId: "approval-rm",
+				approved: false,
+				reason: "Tool call rejected from desktop approval prompt",
+			}),
+		]);
+		// The card is gone and the run is still going: the strip leaves
+		// "Waiting for your approval" for Working, not Done.
+		expect(current.pendingToolApprovals).toHaveLength(0);
+		expect(["starting", "running"]).toContain(current.status);
+		expect(mascot()).toBe("working");
+
+		// The runtime finishes the skipped call with the rejection as its error.
+		await act(async () => {
+			approvalHandler({ sessionId, items: [] });
+			chatEventHandler({
+				sessionId,
+				stream: "chat_tool_call_end",
+				chunk: JSON.stringify({
+					toolCallId: "call-rm",
+					toolName: "run_commands",
+					error:
+						"Tool call rejected from desktop approval prompt -- NOT a tool or system failure. Clarify with user before proceeding.",
+				}),
+				ts: Date.now(),
+				index: 2,
+			});
+			if (finalText) {
+				chatEventHandler({
+					sessionId,
+					stream: "chat_text",
+					chunk: finalText,
+					ts: Date.now(),
+					index: 3,
+				});
+			}
+		});
+		const toolRow = current.messages.find((m) => m.role === "tool");
+		expect(toolRow?.meta?.hookEventName).toBe("tool_call_end");
+		expect(toolRow?.content).toContain("Tool call rejected");
+		// A rejection is not an error row, so it never reads as a failed run.
+		expect(current.messages.some((m) => m.role === "error")).toBe(false);
+		expect(mascot()).toBe("working");
+
+		await act(async () => {
+			sendResponse.resolve({
+				ok: true,
+				result: { text: finalText, finishReason: "completed" },
+			});
+			await sendTask;
+		});
+		expect(current.status).toBe("completed");
+		expect(current.error).toBeNull();
+		expect(mascot()).toBe(expectedMascot);
 	});
 
 	it.each([
