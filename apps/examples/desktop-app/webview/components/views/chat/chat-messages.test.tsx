@@ -3,9 +3,12 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HANDOFF_PROMPT_PREFIX, RETRY_CONTINUATION_PROMPT } from "@/lib/routing/handoff";
 import type { ChatMessage } from "@/lib/chat-schema";
 import { MAX_LIVE_COMMAND_OUTPUT_CHARS } from "@/lib/command-output";
+import {
+	HANDOFF_PROMPT_PREFIX,
+	RETRY_CONTINUATION_PROMPT,
+} from "@/lib/routing/handoff";
 import { ChatMessages } from "./chat-messages";
 
 // @pierre/diffs' custom element adopts constructable stylesheets, which jsdom
@@ -2333,19 +2336,60 @@ describe("ChatMessages thinking indicator", () => {
 		createdAt: 1,
 	};
 
-	it("shows while starting", async () => {
+	// The run strip (AgentStatus) now carries "Thinking" / the activity
+	// label, so the separate "Thinking..." row is hidden while it shows the
+	// same thing; one status, not two.
+	const strip = () =>
+		container.querySelector<HTMLElement>('[data-testid="agent-status"]');
+	const stripDetail = () =>
+		container.querySelector('[data-testid="agent-status-detail"]')?.textContent;
+
+	it("shows the strip, not a duplicate Thinking row, while starting", async () => {
 		await renderMessages([userMessage], { status: "starting" });
-		expect(container.textContent).toContain("Thinking...");
-		expect(
-			[...container.querySelectorAll("span")]
-				.find((element) => element.textContent === "Thinking...")
-				?.classList.contains("cline-chat-streaming-title"),
-		).toBe(true);
+		expect(strip()?.getAttribute("data-mascot-state")).toBe("listening");
+		expect(container.textContent).not.toContain("Thinking...");
 	});
 
-	it("keeps showing while running until the first assistant output arrives", async () => {
+	it("says Thinking once, in the strip, until the first assistant output arrives", async () => {
 		await renderMessages([userMessage], { status: "running" });
-		expect(container.textContent).toContain("Thinking...");
+		expect(strip()?.getAttribute("data-mascot-state")).toBe("working");
+		expect(stripDetail()).toBe("Thinking");
+		expect(container.textContent).not.toContain("Thinking...");
+	});
+
+	it("puts the runtime's activity label in the strip instead of a second row", async () => {
+		await renderMessages([userMessage], {
+			status: "running",
+			activityLabel: "Reconnecting to Cline Hub...",
+		});
+		expect(stripDetail()).toBe("Reconnecting to Cline Hub...");
+		expect(
+			container.textContent?.split("Reconnecting to Cline Hub...").length,
+		).toBe(2);
+	});
+
+	it("names the app's own retry resend in the strip while it waits for output", async () => {
+		await renderMessages(
+			[
+				userMessage,
+				{
+					id: "error-1",
+					sessionId: "session-1",
+					role: "error",
+					content: "Provider timed out",
+					createdAt: 2,
+				},
+				{
+					id: "retry-1",
+					sessionId: "session-1",
+					role: "user",
+					content: RETRY_CONTINUATION_PROMPT,
+					createdAt: 3,
+				},
+			],
+			{ status: "running" },
+		);
+		expect(stripDetail()).toBe("Retrying after a temporary provider error");
 	});
 
 	it("ignores trailing status messages when deciding to show", async () => {
@@ -2363,7 +2407,8 @@ describe("ChatMessages thinking indicator", () => {
 			{ status: "running" },
 		);
 
-		expect(container.textContent).toContain("Thinking...");
+		expect(stripDetail()).toBe("Thinking");
+		expect(container.textContent).not.toContain("Thinking...");
 	});
 
 	it("hides once assistant output is streaming", async () => {
@@ -2428,7 +2473,8 @@ describe("ChatMessages thinking indicator", () => {
 			{ status: "running" },
 		);
 
-		expect(container.textContent).toContain("Thinking...");
+		expect(stripDetail()).toBe("Thinking");
+		expect(container.textContent).not.toContain("Thinking...");
 	});
 
 	it("hides while a tool approval is pending", async () => {
@@ -2637,7 +2683,13 @@ describe("ChatMessages credential failures", () => {
 
 describe("ChatMessages app notes (LIVE_APP_TESTS_7 new bugs 5 and 7)", () => {
 	const base = { sessionId: "session-1" } as const;
-	const prompt: ChatMessage = { ...base, id: "u1", role: "user", content: "Fix the build", createdAt: 1 };
+	const prompt: ChatMessage = {
+		...base,
+		id: "u1",
+		role: "user",
+		content: "Fix the build",
+		createdAt: 1,
+	};
 	const failure: ChatMessage = {
 		...base,
 		id: "e1",
@@ -2645,24 +2697,46 @@ describe("ChatMessages app notes (LIVE_APP_TESTS_7 new bugs 5 and 7)", () => {
 		content: "The run failed: Upstream error from provider",
 		createdAt: 2,
 	};
-	const retry: ChatMessage = { ...base, id: "r1", role: "user", content: RETRY_CONTINUATION_PROMPT, createdAt: 3 };
-	const answer: ChatMessage = { ...base, id: "a1", role: "assistant", content: "Fixed it.", createdAt: 4 };
+	const retry: ChatMessage = {
+		...base,
+		id: "r1",
+		role: "user",
+		content: RETRY_CONTINUATION_PROMPT,
+		createdAt: 3,
+	};
+	const answer: ChatMessage = {
+		...base,
+		id: "a1",
+		role: "assistant",
+		content: "Fixed it.",
+		createdAt: 4,
+	};
 
 	it("after a recovered retry: no red box, and the retry reads as a system note", async () => {
 		await renderMessages([prompt, failure, retry, answer], { status: "idle" });
-		expect(container.querySelector('.cline-chat-message[data-role="error"]')).toBeNull();
-		const recovered = container.querySelector('[data-app-note="recovered-error"]');
+		expect(
+			container.querySelector('.cline-chat-message[data-role="error"]'),
+		).toBeNull();
+		const recovered = container.querySelector(
+			'[data-app-note="recovered-error"]',
+		);
 		expect(recovered?.getAttribute("data-role")).toBe("status");
 		const note = container.querySelector('[data-app-note="retry"]');
 		expect(note?.getAttribute("data-role")).toBe("system");
-		expect(note?.textContent).toContain("Retried after a temporary provider error");
-		const userBubbles = container.querySelectorAll('.cline-chat-message[data-role="user"]');
+		expect(note?.textContent).toContain(
+			"Retried after a temporary provider error",
+		);
+		const userBubbles = container.querySelectorAll(
+			'.cline-chat-message[data-role="user"]',
+		);
 		expect(userBubbles).toHaveLength(1);
 	});
 
 	it("an unrecovered failure keeps its red box", async () => {
 		await renderMessages([prompt, failure], { status: "failed" });
-		expect(container.querySelector('.cline-chat-message[data-role="error"]')).not.toBeNull();
+		expect(
+			container.querySelector('.cline-chat-message[data-role="error"]'),
+		).not.toBeNull();
 	});
 
 	it("a handoff note is a system note, not a user bubble", async () => {
@@ -2676,6 +2750,8 @@ describe("ChatMessages app notes (LIVE_APP_TESTS_7 new bugs 5 and 7)", () => {
 		await renderMessages([prompt, handoff, answer], { status: "idle" });
 		const note = container.querySelector('[data-app-note="handoff"]');
 		expect(note?.textContent).toContain("Handoff note sent to the next model");
-		expect(container.querySelectorAll('.cline-chat-message[data-role="user"]')).toHaveLength(1);
+		expect(
+			container.querySelectorAll('.cline-chat-message[data-role="user"]'),
+		).toHaveLength(1);
 	});
 });

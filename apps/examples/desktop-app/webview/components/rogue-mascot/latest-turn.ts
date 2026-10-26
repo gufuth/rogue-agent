@@ -1,4 +1,7 @@
-import { isMachineryUserMessage } from "@/components/views/chat/messages/group-messages";
+import {
+	appNoteKind,
+	isMachineryUserMessage,
+} from "@/components/views/chat/messages/group-messages";
 import type { ChatMessage } from "@/lib/chat-schema";
 
 export type LatestTurnSummary = {
@@ -8,6 +11,12 @@ export type LatestTurnSummary = {
 	hasAssistantResult: boolean;
 	/** The latest turn has an error row no later answer recovered from. */
 	hasUnrecoveredError: boolean;
+	/**
+	 * The newest non-status row is the app's own retry resend
+	 * (RETRY_CONTINUATION_PROMPT, sent by use-routing-engine retryNow after a
+	 * temporary provider error) and nothing has answered it yet.
+	 */
+	isAwaitingRetryResend: boolean;
 };
 
 /**
@@ -21,6 +30,7 @@ export function summarizeLatestTurn(
 	messages: readonly ChatMessage[],
 ): LatestTurnSummary {
 	let lastMessageIsUserPrompt = false;
+	let isAwaitingRetryResend = false;
 	let sawConversationRow = false;
 	let hasAssistantResult = false;
 	let hasUnrecoveredError = false;
@@ -32,6 +42,7 @@ export function summarizeLatestTurn(
 		if (!sawConversationRow) {
 			sawConversationRow = true;
 			lastMessageIsUserPrompt = isOwnerPrompt;
+			isAwaitingRetryResend = appNoteKind(message) === "retry";
 		}
 		if (isOwnerPrompt) break;
 		if (message.role === "assistant" && message.content.trim()) {
@@ -41,5 +52,10 @@ export function summarizeLatestTurn(
 			hasUnrecoveredError = true;
 		}
 	}
-	return { lastMessageIsUserPrompt, hasAssistantResult, hasUnrecoveredError };
+	return {
+		lastMessageIsUserPrompt,
+		hasAssistantResult,
+		hasUnrecoveredError,
+		isAwaitingRetryResend,
+	};
 }

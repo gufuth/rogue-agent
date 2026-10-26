@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { summarizeLatestTurn } from "@/components/rogue-mascot/latest-turn";
 import { MASCOT_SVG } from "@/components/rogue-mascot/mascot-svgs.generated";
 import type { ChatMessage, ChatSessionStatus } from "@/lib/chat-schema";
+import { RETRY_CONTINUATION_PROMPT } from "@/lib/routing/handoff";
 import {
 	deriveMascotState,
 	isFailureBannerKind,
@@ -275,7 +276,26 @@ describe("summarizeLatestTurn", () => {
 			lastMessageIsUserPrompt: true,
 			hasAssistantResult: false,
 			hasUnrecoveredError: false,
+			isAwaitingRetryResend: false,
 		});
+	});
+
+	it("flags the app's own retry resend until something answers it", () => {
+		const waiting = summarizeLatestTurn([
+			msg("user", "fix it"),
+			msg("error", "Provider timed out"),
+			msg("user", RETRY_CONTINUATION_PROMPT),
+		]);
+		expect(waiting.isAwaitingRetryResend).toBe(true);
+		expect(waiting.lastMessageIsUserPrompt).toBe(false);
+
+		const answered = summarizeLatestTurn([
+			msg("user", "fix it"),
+			msg("error", "Provider timed out"),
+			msg("user", RETRY_CONTINUATION_PROMPT),
+			msg("assistant", "Done after retry."),
+		]);
+		expect(answered.isAwaitingRetryResend).toBe(false);
 	});
 
 	it("counts an error after the last answer as unrecovered", () => {

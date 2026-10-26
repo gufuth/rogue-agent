@@ -11,6 +11,8 @@ import {
 } from "@cline/ui/components/message-scroller";
 import { Loader2 } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { AgentStatus } from "@/components/rogue-mascot/agent-status";
+import { summarizeLatestTurn } from "@/components/rogue-mascot/latest-turn";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -28,8 +30,11 @@ import type {
 	ChatMessageImage,
 	ChatSessionStatus,
 } from "@/lib/chat-schema";
+import {
+	deriveMascotState,
+	isFailureBannerKind,
+} from "@/lib/rogue-mascot-state";
 import { formatRunError } from "@/lib/run-error";
-import { RunErrorText } from "./run-error-text";
 import type { SessionImportTool } from "@/lib/session-import";
 import { cn } from "@/lib/utils";
 import { ImportedSessionNotice } from "./imported-session-notice";
@@ -52,13 +57,8 @@ import {
 import { ToolMessageBlock } from "./messages/tool-message-block";
 import { buildToolPresentation } from "./messages/tool-summaries";
 import { WorkBlock } from "./messages/work-block";
+import { RunErrorText } from "./run-error-text";
 import { TranscriptOutline } from "./transcript-outline";
-import { AgentStatus } from "@/components/rogue-mascot/agent-status";
-import { summarizeLatestTurn } from "@/components/rogue-mascot/latest-turn";
-import {
-	deriveMascotState,
-	isFailureBannerKind,
-} from "@/lib/rogue-mascot-state";
 
 type ChatMessagesProps = {
 	sessionId: string | null;
@@ -250,7 +250,10 @@ function ChatMessagesImpl({
 			}),
 		[messages, collapseTrailingRun],
 	);
-	const recoveredErrors = useMemo(() => recoveredErrorIds(messages), [messages]);
+	const recoveredErrors = useMemo(
+		() => recoveredErrorIds(messages),
+		[messages],
+	);
 	const isRunActive =
 		status === "starting" || status === "running" || status === "stopping";
 	// Rogue Agent mascot: one mapping (lib/rogue-mascot-state.ts) from the real
@@ -268,6 +271,10 @@ function ChatMessagesImpl({
 		isProvisioning: Boolean(startingLabel),
 		routingBannerKind,
 	});
+	// Truthful working detail. The app's own retry resend is the only retry
+	// the webview can see while it runs; the SDK's internal provider retries
+	// are reported only after the turn ends (provider_request_retries), so
+	// they cannot be named here without inventing state.
 	const mascotWorkingDetail =
 		status === "stopping"
 			? "Stopping"
@@ -277,8 +284,18 @@ function ChatMessagesImpl({
 					? "Running a tool"
 					: streamingMessageId
 						? "Writing the answer"
-						: "Thinking"));
-	const lastUserItemIndex =renderItems.findLastIndex(
+						: latestTurn.isAwaitingRetryResend
+							? "Retrying after a temporary provider error"
+							: "Thinking"));
+	const showAgentStatus =
+		!showIdleDetails && !showSwitchTransition && mascotState !== "idle";
+	// The run strip already says what the activity row would ("Thinking",
+	// the starting label or the runtime's activity label), so the row is
+	// hidden while the strip shows a working or listening state.
+	const agentStatusCoversActivity =
+		showAgentStatus &&
+		(mascotState === "working" || mascotState === "listening");
+	const lastUserItemIndex = renderItems.findLastIndex(
 		(item) =>
 			item.type === "message" &&
 			item.message.role === "user" &&
@@ -774,7 +791,8 @@ function ChatMessagesImpl({
 								    min-height, padding), so the first real row replaces it
 								    in place with no jump. */}
 								{(status === "starting" || isAwaitingFirstOutput) &&
-								!isSessionSwitching ? (
+								!isSessionSwitching &&
+								!agentStatusCoversActivity ? (
 									<MessageScrollerItem
 										messageId="activity"
 										className={cn(
@@ -879,9 +897,7 @@ function ChatMessagesImpl({
 								) : null}
 							</MessageScrollerItem>
 						) : null}
-						{!showIdleDetails &&
-						!showSwitchTransition &&
-						mascotState !== "idle" ? (
+						{showAgentStatus ? (
 							<MessageScrollerItem messageId="agent-status">
 								<AgentStatus
 									recoveryInBanner={isFailureBannerKind(routingBannerKind)}
