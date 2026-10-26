@@ -223,7 +223,16 @@ function ChangeRow({
 	const [content, setContent] = useState<FileChangeContent | null>(null);
 	const [confirmForce, setConfirmForce] = useState(false);
 	const confirmRef = useRef<HTMLDivElement>(null);
-	const warning = changeWarning(change);
+	// Once the user picked "Keep my edits", the orange "file changed after the
+	// agent's edit" line has done its job. It stays hidden for that disk state;
+	// Undo still asks again, and a different state (or a later agent change)
+	// brings the warning back.
+	const [keptDiskState, setKeptDiskState] = useState<string | null>(null);
+	const keptEdits =
+		keptDiskState !== null &&
+		needsForceToUndo(change) &&
+		keptDiskState === change.diskState;
+	const warning = keptEdits ? null : changeWarning(change);
 
 	// On a short window the confirm buttons appear below the visible part of
 	// the list. Bring them into view so they are never out of sight.
@@ -252,6 +261,7 @@ function ChangeRow({
 
 	const undo = async (force: boolean) => {
 		if (!force && needsForceToUndo(change)) {
+			setKeptDiskState(null);
 			setConfirmForce(true);
 			return;
 		}
@@ -330,7 +340,7 @@ function ChangeRow({
 			)}
 			{confirmForce && (
 				<div
-					className="mt-1 flex flex-wrap items-center gap-2"
+					className="sticky bottom-0 z-10 -mx-4 mt-1 flex flex-wrap items-center gap-2 border-t border-border bg-background px-4 py-2"
 					data-testid="confirm-undo-row"
 					ref={confirmRef}
 				>
@@ -348,7 +358,10 @@ function ChangeRow({
 						Undo anyway
 					</Button>
 					<Button
-						onClick={() => setConfirmForce(false)}
+						onClick={() => {
+							setConfirmForce(false);
+							setKeptDiskState(change.diskState);
+						}}
 						size="sm"
 						type="button"
 						variant="ghost"

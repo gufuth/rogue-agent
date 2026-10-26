@@ -4,6 +4,7 @@ import {
 	lineDelta,
 	loadJournalDiffSummary,
 	summarizeJournal,
+	withoutUndoneFiles,
 } from "./journal-diff-summary";
 
 const change = (over: Partial<FileChangeView>): FileChangeView => ({
@@ -102,5 +103,48 @@ describe("journal summary follows undo", () => {
 	it("summarizeJournal asks for content it has not counted", () => {
 		expect(summarizeJournal([change({ id: "z" })], new Map())).toBe("needs_content");
 		expect(summarizeJournal([], new Map())).toBeNull();
+	});
+});
+
+describe("withoutUndoneFiles", () => {
+	const diff = (path: string) => ({ path, additions: 1, deletions: 0, hunks: [] });
+	it("drops a file whose only change was undone", () => {
+		const out = withoutUndoneFiles(
+			[diff("one.txt"), diff("two.txt")],
+			[
+				change({ id: "1", path: "C:\\work\\one.txt", status: "reverted" }),
+				change({ id: "2", path: "C:\\work\\two.txt" }),
+			],
+			"C:\\work",
+		);
+		expect(out.map((f) => f.path)).toEqual(["two.txt"]);
+	});
+	it("keeps a file that still has an active change", () => {
+		const out = withoutUndoneFiles(
+			[diff("C:/work/a.txt")],
+			[
+				change({ id: "1", path: "c:\\work\\a.txt", status: "reverted" }),
+				change({ id: "2", path: "c:\\work\\a.txt", status: "applied" }),
+			],
+			"C:\\work",
+		);
+		expect(out).toHaveLength(1);
+	});
+	it("leaves everything alone when the journal is empty or does not know the file", () => {
+		expect(withoutUndoneFiles([diff("x")], [], "C:\\w")).toHaveLength(1);
+		expect(
+			withoutUndoneFiles([diff("x")], [change({ path: "C:\\w\\y", status: "reverted" })], "C:\\w"),
+		).toHaveLength(1);
+	});
+	it("returns nothing after Undo all", () => {
+		const out = withoutUndoneFiles(
+			[diff("a"), diff("b")],
+			[
+				change({ id: "1", path: "/w/a", status: "reverted" }),
+				change({ id: "2", path: "/w/b", status: "reverted" }),
+			],
+			"/w",
+		);
+		expect(out).toEqual([]);
 	});
 });

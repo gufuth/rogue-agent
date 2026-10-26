@@ -65,6 +65,7 @@ import type { ProcessContext } from "@/hooks/chat-session/types";
 import { checkForUpdateAndNotify, useAppUpdate } from "@/hooks/use-app-update";
 import { useChatSession } from "@/hooks/use-chat-session";
 import { useJournalDiffSummary } from "@/hooks/use-journal-diff-summary";
+import { withoutUndoneFiles } from "@/lib/journal-diff-summary";
 import { usePendingAttachments } from "@/hooks/use-pending-attachments";
 import { usePromptDraft } from "@/hooks/use-prompt-draft";
 import { useRoutingEngine } from "@/hooks/use-routing-engine";
@@ -2405,12 +2406,23 @@ function ChatThreadPane({
 		}),
 		[journalDiff.summary, summary.additions, summary.deletions],
 	);
+	// The chip-opened diff follows the journal: files whose changes were all
+	// undone are dropped, so it matches the chip.
+	const journalFilteredDiffs = useMemo(
+		() =>
+			withoutUndoneFiles(
+				fileDiffs,
+				journalDiff.changes,
+				config.cwd || config.workspaceRoot,
+			),
+		[fileDiffs, journalDiff.changes, config.cwd, config.workspaceRoot],
+	);
 	const handleOpenDiff = useCallback(() => {
-		if (summary.additions + summary.deletions > 0) {
+		if (headerDiff.additions + headerDiff.deletions > 0) {
 			setShowChangesView(false);
 			setShowDiffView(true);
 		}
-	}, [summary.additions, summary.deletions]);
+	}, [headerDiff.additions, headerDiff.deletions]);
 
 	const activeSessionForTitle = hideDeletedSessionUi
 		? null
@@ -2731,7 +2743,7 @@ function ChatThreadPane({
 							<DiffView
 								cwd={config.cwd || config.workspaceRoot}
 								environmentId={environmentId}
-								fileDiffs={fileDiffs}
+								fileDiffs={journalFilteredDiffs}
 								onClose={() => setShowDiffView(false)}
 							/>
 						) : (

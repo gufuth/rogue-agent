@@ -4,6 +4,7 @@
  * used to stay at "+3 -0" after "Undo all". Only changes that are still in
  * effect count; undone and failed ones do not.
  */
+import type { SessionFileDiff } from "@/lib/session-diff";
 import {
 	type FileChangeContent,
 	type FileChangeView,
@@ -71,17 +72,26 @@ type Client = {
 	content: (sessionId: string, changeId: string) => Promise<FileChangeContent>;
 };
 
+export type JournalState = {
+	summary: JournalDiffSummary | null;
+	changes: FileChangeView[];
+};
+
 /**
  * One refresh: list the journal, fetch the content of any active change not
- * yet counted, then sum. Returns null when the journal is off or empty.
+ * yet counted, then sum. `summary` is null when the journal is off or empty.
+ * `changes` is the journal list as read, so callers can tell which files were
+ * undone.
  */
-export async function loadJournalDiffSummary(
+export async function loadJournalState(
 	client: Client,
 	sessionId: string,
 	cache: ChangeDeltaCache,
-): Promise<JournalDiffSummary | null> {
+): Promise<JournalState> {
 	const res = await client.list(sessionId);
-	if (!res || res.enabled === false || !Array.isArray(res.changes)) return null;
+	if (!res || res.enabled === false || !Array.isArray(res.changes)) {
+		return { summary: null, changes: [] };
+	}
 	for (const change of res.changes) {
 		if (!isActiveChange(change) || cache.has(change.id)) continue;
 		let content: FileChangeContent | null = null;
@@ -102,5 +112,52 @@ export async function loadJournalDiffSummary(
 		}
 	}
 	const sum = summarizeJournal(res.changes, cache);
-	return sum === "needs_content" ? null : sum;
+	return {
+		summary: sum === "needs_content" ? null : sum,
+		changes: res.changes,
+	};
+}
+
+export async function loadJournalDiffSummary(
+	client: Client,
+	sessionId: string,
+	cache: ChangeDeltaCache,
+): Promise<JournalDiffSummary | null> {
+	return (await loadJournalState(client, sessionId, cache)).summary;
+}
+
+function normPath(path: string, cwd?: string): string {
+	const slash = (v: string) => v.split("\\").join("/").replace(/\/+$/, "");
+	let p = slash(path);
+	const isAbs = /^([a-zA-Z]:)?\//.test(p);
+	if (!isAbs && cwd) p = `${slash(cwd)}/${p}`;
+	p = p.replace(/\/\.\//g, "/");
+	return /^[a-zA-Z]:/.test(p) ? p.toLowerCase() : p;
+}
+
+/**
+ * Drops files from the chip-opened diff when the journal says every recorded
+ * change to them was undone. The diff itself is built from the session's
+ * tool-call log, which never shrinks, so without this it kept listing a file
+ * that "Undo this change" had already removed. A file with at least one active
+ * change stays. Files the journal does not know are left alone. With no
+ * journal changes the list is returned as is.
+ */
+export function withoutUndoneFiles(
+	fileDiffs: readonly SessionFileDiff[],
+	changes: readonly FileChangeView[],
+	cwd?: string,
+): SessionFileDiff[] {
+	if (changes.length === 0) return [...fileDiffs];
+	const active = new Set<string>();
+	const undone = new Set<string>();
+	for (const change of changes) {
+		const key = normPath(change.path, cwd);
+		if (isActiveChange(change)) active.add(key);
+		else if (change.status === "reverted") undone.add(key);
+	}
+	return fileDiffs.filter((file) => {
+		const key = normPath(file.path, cwd);
+		return active.has(key) || !undone.has(key);
+	});
 }

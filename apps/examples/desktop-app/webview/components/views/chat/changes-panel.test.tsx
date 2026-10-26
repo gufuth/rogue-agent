@@ -136,6 +136,25 @@ describe("ChangesPanel", () => {
 		expect(container.textContent).toContain("recovery folder");
 	});
 
+	it("clears the orange warning once the user chose Keep my edits, and asks again on Undo", async () => {
+		const client = makeClient([change({ diskState: "modified" })]);
+		await act(async () => {
+			root.render(<ChangesPanel client={client} onClose={() => {}} sessionId="s1" />);
+		});
+		await flush();
+		const warn = "This file changed after the agent's edit";
+		expect(container.textContent).toContain(warn);
+		await act(async () => buttonByText("Undo this change")?.click());
+		await act(async () => buttonByText("Keep my edits")?.click());
+		expect(container.textContent).not.toContain(warn);
+		expect(container.textContent).not.toContain("Replace the newer edits");
+		expect(client.revert).not.toHaveBeenCalled();
+		// Undo is still guarded: it asks again.
+		await act(async () => buttonByText("Undo this change")?.click());
+		expect(container.textContent).toContain("Replace the newer edits");
+		expect(container.textContent).toContain(warn);
+	});
+
 	it("undo all reports a conflict, then offers Undo anyway", async () => {
 		const client = makeClient([change({})]);
 		await act(async () => {

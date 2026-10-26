@@ -4,9 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	type ChangeDeltaCache,
 	type JournalDiffSummary,
-	loadJournalDiffSummary,
+	loadJournalState,
 } from "@/lib/journal-diff-summary";
-import { createFileChangesClient } from "@/lib/file-changes";
+import { createFileChangesClient, type FileChangeView } from "@/lib/file-changes";
 
 const POLL_MS = 4000;
 
@@ -26,6 +26,7 @@ export function useJournalDiffSummary(
 		[injected],
 	);
 	const [summary, setSummary] = useState<JournalDiffSummary | null>(null);
+	const [changes, setChanges] = useState<FileChangeView[]>([]);
 	const cache = useRef<ChangeDeltaCache>(new Map());
 	const current = useRef<string | null | undefined>(sessionId);
 	current.current = sessionId;
@@ -34,8 +35,11 @@ export function useJournalDiffSummary(
 		const id = sessionId;
 		if (!id || !enabled) return;
 		try {
-			const next = await loadJournalDiffSummary(client, id, cache.current);
-			if (current.current === id) setSummary(next);
+			const next = await loadJournalState(client, id, cache.current);
+			if (current.current === id) {
+				setSummary(next.summary);
+				setChanges(next.changes);
+			}
 		} catch {
 			// Keep the last figure; the next poll tries again.
 		}
@@ -44,11 +48,12 @@ export function useJournalDiffSummary(
 	useEffect(() => {
 		cache.current = new Map();
 		setSummary(null);
+		setChanges([]);
 		if (!sessionId || !enabled) return;
 		void refresh();
 		const timer = window.setInterval(() => void refresh(), POLL_MS);
 		return () => window.clearInterval(timer);
 	}, [sessionId, enabled, refresh]);
 
-	return { summary, refresh };
+	return { summary, changes, refresh };
 }
