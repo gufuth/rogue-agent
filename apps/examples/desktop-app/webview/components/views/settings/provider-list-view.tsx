@@ -954,7 +954,10 @@ export function ProviderDetailContent({
 				isPanel ? "px-6" : "px-18 max-[1200px]:px-8",
 			)}
 		>
-			<div className="max-h-1/2 shrink-0 overflow-y-auto overscroll-contain">
+			{/* Natural height, no inner scroll. Capped at half the pane, this block
+			    scrolled on its own and the Models panel drew over the API Key and
+			    Base URL fields (LIVE_APP_TESTS_6 bug 15). The outer pane scrolls. */}
+			<div className="shrink-0">
 				{/* Back + title (the panel variant is always open, so no close button) */}
 				<div className="mb-8 flex items-center gap-3">
 					{isPanel ? null : (

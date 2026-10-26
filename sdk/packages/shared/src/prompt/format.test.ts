@@ -38,6 +38,27 @@ describe("prompt format helpers", () => {
 		);
 	});
 
+	it("drops a closing wrapper tag cut off by a length limit (bug 14)", () => {
+		const wrapped = formatUserInputBlock(
+			"Reply with exactly the word PONG. No tools.",
+			"act",
+		);
+		// A title stored as the first N characters of the wrapped prompt.
+		const cut = wrapped.slice(0, wrapped.lastIndexOf("</user_input>") + 4);
+		expect(cut.endsWith("</us")).toBe(true);
+		expect(formatDisplayUserInput(cut)).toBe(
+			"Reply with exactly the word PONG. No tools.",
+		);
+		expect(normalizeUserInput(`${cut}er_inp`)).toBe(
+			"Reply with exactly the word PONG. No tools.",
+		);
+		// Ordinary text is left alone.
+		expect(normalizeUserInput("compare a</b and a<c")).toBe(
+			"compare a</b and a<c",
+		);
+		expect(normalizeUserInput("ends with </")).toBe("ends with </");
+	});
+
 	it("formats wrapped team commands for display", () => {
 		const wrapped = formatUserCommandBlock(
 			"spawn a team of agents for the following task: inspect rpc startup",

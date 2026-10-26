@@ -131,6 +131,23 @@ export function parseUserCommandEnvelope(
 	};
 }
 
+/**
+ * Removes a closing wrapper tag that was cut off by a length limit, e.g. a
+ * title stored as the first 120 characters of a wrapped prompt ends in
+ * "</us" (LIVE_APP_TESTS_6 bug 14). Only a prefix of the given closing tag at
+ * the very end is removed, so ordinary text ending in "<" is left alone.
+ */
+function stripTruncatedClosingTag(input: string, tag: string): string {
+	const close = `</${tag}>`;
+	const at = input.lastIndexOf("</");
+	if (at === -1) return input;
+	const tail = input.slice(at);
+	// At least "</u": a bare trailing "</" could be the user's own text.
+	return tail.length >= 3 && tail.length < close.length && close.startsWith(tail)
+		? input.slice(0, at)
+		: input;
+}
+
 export function normalizeUserInput(input?: string): string {
 	if (!input?.trim()) return "";
 	let next = input.trim();
@@ -139,7 +156,12 @@ export function normalizeUserInput(input?: string): string {
 		next = (
 			extracted !== next
 				? extracted
-				: next.replace(new RegExp(`<${tag}[^>]*>`, "g"), "")
+				: stripTruncatedClosingTag(
+						next
+							.replace(new RegExp(`<${tag}[^>]*>`, "g"), "")
+							.replace(new RegExp(`</${tag}>`, "g"), ""),
+						tag,
+					)
 		).trim();
 	}
 	return next;
