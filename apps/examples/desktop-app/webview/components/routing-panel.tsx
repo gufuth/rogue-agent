@@ -12,7 +12,8 @@ import {
 import type { RoutingEvent } from "@/lib/routing/types";
 import { formatRoutingEventCost } from "@/lib/routing/format-cost";
 
-const usd = (value: number) => `$${value.toFixed(2)}`;
+const usd = (value: number) =>
+	`$${value.toFixed(Math.abs(value) < 1 ? 3 : 2)}`;
 
 /** Plain label for who started an event: "automatic" for app/SDK retries. */
 export function initiatorLabel(initiator: RoutingEvent["initiator"]): string {
