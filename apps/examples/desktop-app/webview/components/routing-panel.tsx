@@ -10,6 +10,7 @@ import {
 	spendSourceLabel,
 } from "@/lib/routing/spend-ledger";
 import type { RoutingEvent } from "@/lib/routing/types";
+import { formatRoutingEventCost } from "@/lib/routing/format-cost";
 
 const usd = (value: number) => `$${value.toFixed(2)}`;
 
@@ -207,7 +208,7 @@ export function RoutingDiagnostics({
 							? ` ${event.previous?.modelId ?? "-"} -> ${event.next?.modelId ?? "-"}`
 							: ""}
 						{event.usage?.costUsd !== undefined
-							? ` ${usd(event.usage.costUsd)} ${event.usage.costKind === "confirmed" ? "from OpenRouter" : "estimated"}`
+							? ` ${formatRoutingEventCost({ costUsd: event.usage.costUsd, costKind: event.usage.costKind })}`
 							: ""}
 						{event.error
 							? ` [${event.error.kind}${event.error.status ? ` ${event.error.status}` : ""}]`
