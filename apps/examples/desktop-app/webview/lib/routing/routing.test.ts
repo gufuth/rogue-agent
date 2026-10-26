@@ -771,7 +771,9 @@ describe("no unapproved substitution", () => {
 			signal: null,
 		});
 		expect(unsure.mode).toBe("offer");
-		expect(unsure.notice).toMatch(/cannot tell for sure/);
+		// Nothing structural said it declined: the notice does not guess one.
+		expect(unsure.notice).not.toMatch(/declin|refus|cannot tell/i);
+		expect(unsure.notice).toMatch(/^You can continue with /);
 	});
 });
 

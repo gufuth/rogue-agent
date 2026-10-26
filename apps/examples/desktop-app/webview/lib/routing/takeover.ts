@@ -115,12 +115,13 @@ export function decideTakeover(ctx: TakeoverContext): TakeoverDecision {
 			notice: `Switching to ${first.displayName} automatically (auto takeover is on).`,
 		};
 	}
+	// A decline with no structural signal only happens when the person pressed
+	// "Continue with another model": the app has no evidence of a refusal, so
+	// the notice stays neutral and never guesses one (LIVE_APP_TESTS_7 new
+	// bug 6: a plain answer was logged as "may have declined").
 	return {
 		mode: "offer",
 		candidates,
-		notice:
-			ctx.reason === "model_declined" && !ctx.structuralSignal
-				? "The model may have declined, but the app cannot tell for sure. You can continue with another model."
-				: `You can continue with ${first.displayName}.`,
+		notice: `You can continue with ${first.displayName}.`,
 	};
 }

@@ -194,6 +194,9 @@ describe("controller (bugs 4, 5, 6, 7, 11, 12)", () => {
 		controller.handleDecline({ sessionId: "s", current: KIMI, signal: null });
 		const offered = log.events("s").find((e) => e.type === "takeover-offered");
 		expect(offered?.reason).toBe("manual");
+		// LIVE_APP_TESTS_7 new bug 6: after a neutral answer the log text must
+		// not claim the model may have declined.
+		expect(offered?.notice).not.toMatch(/declin|refus|cannot tell/i);
 		const structural = rig();
 		structural.controller.handleDecline({
 			sessionId: "s",
