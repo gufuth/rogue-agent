@@ -1309,7 +1309,7 @@ fn handle_check_for_updates_menu(app: &tauri::AppHandle) {
 /// webview/lib/app-icon.ts. Every id has a matching bundled resource at
 /// icons/app/<id>.png, plus a macOS variant at icons/app/macos/<id>.png with
 /// the transparent margin the Dock expects (artwork fills ~80% of the canvas).
-const APP_ICONS: [&str; 4] = ["classic", "midnight", "hologram", "chip"];
+const APP_ICONS: [&str; 2] = ["midnight", "chip"];
 
 #[cfg(target_os = "macos")]
 const APP_ICON_RESOURCE_DIR: &str = "icons/app/macos";

@@ -38,7 +38,8 @@ describe("app icon", () => {
 		window.localStorage.setItem(APP_ICON_STORAGE_KEY, "toString");
 		expect(readStoredAppIcon()).toBe(DEFAULT_APP_ICON);
 		expect(isAppIconId("midnight")).toBe(true);
-		expect(isAppIconId("hologram")).toBe(true);
+		expect(isAppIconId("hologram")).toBe(false);
+		expect(isAppIconId("classic")).toBe(false);
 		expect(isAppIconId("chip")).toBe(true);
 		expect(isAppIconId("steel")).toBe(false);
 		expect(isAppIconId("sunrise")).toBe(false);
@@ -54,8 +55,10 @@ describe("app icon", () => {
 	});
 
 	it.each([
-		["sunrise", "hologram"],
+		["sunrise", "midnight"],
 		["steel", "midnight"],
+		["classic", "midnight"],
+		["hologram", "midnight"],
 	])("migrates the retired %s preference to %s", (retired, replacement) => {
 		window.localStorage.setItem(APP_ICON_STORAGE_KEY, retired);
 
@@ -64,13 +67,13 @@ describe("app icon", () => {
 	});
 
 	it("persists the choice and swaps the favicon in browser mode", async () => {
-		await setStoredAppIcon("classic");
-		expect(window.localStorage.getItem(APP_ICON_STORAGE_KEY)).toBe("classic");
+		await setStoredAppIcon("chip");
+		expect(window.localStorage.getItem(APP_ICON_STORAGE_KEY)).toBe("chip");
 		expect(
 			document
 				.querySelector<HTMLLinkElement>('link[rel="icon"]')
 				?.getAttribute("href"),
-		).toBe(appIconAssetPath("classic"));
+		).toBe(appIconAssetPath("chip"));
 		expect(invoke).not.toHaveBeenCalled();
 	});
 
@@ -85,7 +88,7 @@ describe("app icon", () => {
 		isTauriAvailable.mockReturnValue(true);
 		invoke.mockRejectedValue(new Error("native update failed"));
 
-		await expect(setStoredAppIcon("classic")).rejects.toThrow(
+		await expect(setStoredAppIcon("chip")).rejects.toThrow(
 			"native update failed",
 		);
 		expect(window.localStorage.getItem(APP_ICON_STORAGE_KEY)).toBeNull();
@@ -95,7 +98,7 @@ describe("app icon", () => {
 		isTauriAvailable.mockReturnValue(true);
 		invoke.mockRejectedValue(new Error("native update failed"));
 
-		await expect(setStoredAppIcon("classic")).rejects.toThrow();
+		await expect(setStoredAppIcon("chip")).rejects.toThrow();
 		expect(document.querySelector('link[rel="icon"]')).toBeNull();
 	});
 
@@ -105,8 +108,8 @@ describe("app icon", () => {
 		await syncAppIcon();
 		expect(invoke).not.toHaveBeenCalled();
 
-		window.localStorage.setItem(APP_ICON_STORAGE_KEY, "classic");
+		window.localStorage.setItem(APP_ICON_STORAGE_KEY, "chip");
 		await syncAppIcon();
-		expect(invoke).toHaveBeenCalledWith("set_app_icon", { icon: "classic" });
+		expect(invoke).toHaveBeenCalledWith("set_app_icon", { icon: "chip" });
 	});
 });

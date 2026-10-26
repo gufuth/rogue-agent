@@ -8,9 +8,7 @@ export const APP_ICON_STORAGE_KEY = "cline.code.app-icon.v1";
  * browser favicon) and src-tauri/icons/app (runtime app icon resources).
  */
 export const APP_ICONS = [
-	{ id: "classic", label: "Classic" },
 	{ id: "midnight", label: "Midnight" },
-	{ id: "hologram", label: "Hologram" },
 	{ id: "chip", label: "Chip" },
 ] as const;
 
@@ -19,8 +17,11 @@ export type AppIconId = (typeof APP_ICONS)[number]["id"];
 export const DEFAULT_APP_ICON: AppIconId = "midnight";
 
 const RETIRED_APP_ICON_MIGRATIONS = {
-	sunrise: "hologram",
+	sunrise: DEFAULT_APP_ICON,
 	steel: DEFAULT_APP_ICON,
+	// Removed in Rogue Agent: their artwork used the violet Cline palette.
+	classic: DEFAULT_APP_ICON,
+	hologram: DEFAULT_APP_ICON,
 } as const satisfies Record<string, AppIconId>;
 
 type RetiredAppIconId = keyof typeof RETIRED_APP_ICON_MIGRATIONS;
