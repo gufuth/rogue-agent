@@ -211,14 +211,18 @@ describe("delete_chat_session worktree cleanup", () => {
 		const { deleted, events } = await deleteSession(store, "session-wt");
 
 		expect(deleted).toBe(true);
-		// The UI needs both paths to move off the vanished workspace.
-		expect(events).toContainEqual({
-			name: "session_deleted",
-			payload: expect.objectContaining({
-				sessionId: "session-wt",
-				removedWorktree: { path: worktree.path, repoRoot: repo },
-			}),
-		});
+		// The UI needs both paths to move off the vanished workspace. repoRoot
+		// comes from git, which prints forward slashes on Windows too.
+		const event = events.find((e) => e.name === "session_deleted");
+		const payload = event?.payload as {
+			sessionId?: string;
+			removedWorktree?: { path?: string; repoRoot?: string };
+		};
+		expect(payload?.sessionId).toBe("session-wt");
+		expect(payload?.removedWorktree?.path).toBe(worktree.path);
+		expect(toPosix(payload?.removedWorktree?.repoRoot ?? "")).toBe(
+			toPosix(repo),
+		);
 		expect(existsSync(worktree.path)).toBe(false);
 		expect(existsSync(dirname(worktree.path))).toBe(false);
 		expect(worktreeList()).not.toContain(toPosix(worktree.path));

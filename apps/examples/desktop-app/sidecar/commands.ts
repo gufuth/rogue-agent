@@ -971,7 +971,14 @@ async function removeTaskWorktree(
 			"--git-common-dir",
 		]);
 		repoRoot = dirname(commonDir);
-		await git(["worktree", "remove", "--force", worktreePath]);
+		// Run from the main repo, not from inside the worktree: on Windows a
+		// git process whose working directory is the worktree cannot delete
+		// that folder, so the remove fails and the branch delete never runs.
+		await execFileAsync(
+			"git",
+			["-C", repoRoot, "worktree", "remove", "--force", worktreePath],
+			{ encoding: "utf8" },
+		);
 		await execFileAsync("git", ["-C", repoRoot, "branch", "-D", branch], {
 			encoding: "utf8",
 		}).catch(() => undefined);
@@ -2731,6 +2738,7 @@ export async function handleCommand(
 			}
 		}
 		if (!deleted && deleteError) {
+			store.close();
 			ctx.logger?.error?.("Failed to delete desktop chat session", {
 				sessionId,
 				error: deleteError,
@@ -2754,6 +2762,8 @@ export async function handleCommand(
 			})
 				? await removeTaskWorktree(ctx, sessionCwd)
 				: undefined;
+		// Release the database file; an open handle keeps it locked on Windows.
+		store.close();
 		if (deleted) {
 			broadcastEvent(ctx, "session_deleted", {
 				sessionId,
