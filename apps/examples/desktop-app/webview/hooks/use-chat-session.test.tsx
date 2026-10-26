@@ -5369,6 +5369,12 @@ describe("useChatSession", () => {
 		expect(current.activityLabel).toBe(
 			"Provider is slow to respond. Waiting 4 s, then retrying (attempt 3 of 6).",
 		);
+		// The strip counts this wait down from when the notice arrived.
+		expect(current.providerRetryCountdown).toMatchObject({
+			wait: { attempt: 3, maxAttempts: 6, delayMs: 4000 },
+			label: current.activityLabel,
+		});
+		expect(typeof current.providerRetryCountdown?.receivedAt).toBe("number");
 
 		await act(async () => {
 			chatEventHandler?.({
@@ -5380,6 +5386,7 @@ describe("useChatSession", () => {
 			});
 		});
 		expect(current.activityLabel).toBeNull();
+		expect(current.providerRetryCountdown).toBeNull();
 
 		await act(async () => {
 			retryLog({ kind: "provider_retry_wait", phase: "started" }, 3);

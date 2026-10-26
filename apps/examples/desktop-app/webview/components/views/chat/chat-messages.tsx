@@ -30,6 +30,7 @@ import type {
 	ChatMessageImage,
 	ChatSessionStatus,
 } from "@/lib/chat-schema";
+import type { ProviderRetryCountdown } from "@/lib/provider-retry-notice";
 import {
 	deriveMascotState,
 	isFailureBannerKind,
@@ -75,6 +76,8 @@ type ChatMessagesProps = {
 	importedFromTool?: SessionImportTool;
 	/** Replaces "Thinking..." while the runtime reports a named pre-output step. */
 	activityLabel?: string | null;
+	/** A pending provider resend, for the run strip's live countdown. */
+	providerRetryCountdown?: ProviderRetryCountdown | null;
 	streamingMessageId?: string | null;
 	pendingToolApprovals: ToolApprovalRequestItem[];
 	pendingAskQuestions: AskQuestionRequestItem[];
@@ -127,6 +130,7 @@ function ChatMessagesImpl({
 	error,
 	importedFromTool,
 	activityLabel = null,
+	providerRetryCountdown = null,
 	streamingMessageId = null,
 	pendingToolApprovals,
 	pendingAskQuestions,
@@ -289,6 +293,15 @@ function ChatMessagesImpl({
 						: latestTurn.isAwaitingRetryResend
 							? "Retrying after a temporary provider error"
 							: "Thinking"));
+	// The strip counts the resend wait down only while that wait is what it
+	// says; any later label, Stopping, or a clear hides the countdown.
+	const liveRetryCountdown =
+		providerRetryCountdown &&
+		status !== "stopping" &&
+		!startingLabel &&
+		activityLabel === providerRetryCountdown.label
+			? providerRetryCountdown
+			: null;
 	const showAgentStatus =
 		!showIdleDetails && !showSwitchTransition && mascotState !== "idle";
 	// The run strip already says what the activity row would ("Thinking",
@@ -904,6 +917,7 @@ function ChatMessagesImpl({
 								<AgentStatus
 									listeningDetail={startingLabel ?? activityLabel}
 									recoveryInBanner={isFailureBannerKind(routingBannerKind)}
+									retryCountdown={liveRetryCountdown}
 									state={mascotState}
 									workingDetail={mascotWorkingDetail}
 								/>

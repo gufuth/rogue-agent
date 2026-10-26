@@ -1207,6 +1207,7 @@ function ChatThreadPane({
 		isCloudSessionExpired,
 		activeAssistantMessageId,
 		activityLabel,
+		providerRetryCountdown,
 		config,
 		messages,
 		error,
@@ -2766,6 +2767,7 @@ function ChatThreadPane({
 								onRejectToolApproval={handleRejectToolApproval}
 								chatTransportState={chatTransportState}
 								activityLabel={activityLabel}
+								providerRetryCountdown={providerRetryCountdown}
 								error={cloudSessionError?.message ?? displayedError}
 								errorAction={
 									cloudConnectUrl

@@ -1,6 +1,11 @@
 "use client";
 
-import { memo } from "react";
+import { memo, useEffect, useState } from "react";
+import {
+	describeProviderRetryCountdown,
+	type ProviderRetryCountdown,
+	providerRetrySecondsLeft,
+} from "@/lib/provider-retry-notice";
 import type { RogueMascotState } from "@/lib/rogue-mascot-state";
 import { RogueStatusModule } from "./rogue-stage";
 
@@ -56,6 +61,34 @@ export function agentStatusCopy(
 }
 
 /**
+ * The resend wait, counted down once a second from when the notice arrived.
+ * Only this text re-renders; its one timer runs while seconds are left and
+ * stops at 0 or when the wait clears (unmount). Text only, so nothing moves
+ * under reduced motion.
+ */
+function ProviderRetryCountdownText({
+	countdown,
+}: {
+	countdown: ProviderRetryCountdown;
+}) {
+	const { wait, receivedAt } = countdown;
+	const [now, setNow] = useState(() => Date.now());
+	useEffect(() => {
+		setNow(Date.now());
+		if (providerRetrySecondsLeft(wait, Date.now() - receivedAt) <= 0) return;
+		const timer = window.setInterval(() => {
+			const current = Date.now();
+			setNow(current);
+			if (providerRetrySecondsLeft(wait, current - receivedAt) <= 0) {
+				window.clearInterval(timer);
+			}
+		}, 1000);
+		return () => window.clearInterval(timer);
+	}, [wait, receivedAt]);
+	return <>{describeProviderRetryCountdown(wait, now - receivedAt)}</>;
+}
+
+/**
  * The live mascot for a chat pane: one per pane, at the end of the
  * transcript. A two-tone module: the mascot on its pale Stage bay at the
  * left, the native panel with what is happening at the right. The mascot is
@@ -66,11 +99,14 @@ function AgentStatusImpl({
 	workingDetail,
 	listeningDetail,
 	recoveryInBanner,
+	retryCountdown,
 }: {
 	state: RogueMascotState;
 	workingDetail?: string | null;
 	listeningDetail?: string | null;
 	recoveryInBanner?: boolean;
+	/** A pending provider resend; its seconds count down in the detail. */
+	retryCountdown?: ProviderRetryCountdown | null;
 }) {
 	const copy = agentStatusCopy(state, {
 		workingDetail,
@@ -78,6 +114,10 @@ function AgentStatusImpl({
 		recoveryInBanner,
 	});
 	if (!copy) return null;
+	const countdown =
+		retryCountdown && (state === "working" || state === "listening")
+			? retryCountdown
+			: null;
 	// The orange "Error" label lives on the Stage, beside the art's "!", where
 	// #B65008 reads 4.64:1 in both themes; on the native panel it would fail
 	// contrast in dark mode, so the title here stays in neutral body text.
@@ -96,7 +136,18 @@ function AgentStatusImpl({
 					{copy.title}
 				</p>
 				<p className="text-foreground" data-testid="agent-status-detail">
-					{copy.detail}
+					{countdown ? (
+						<>
+							{/* The ticking seconds are not re-announced every second;
+							    screen readers get the wait once, as it arrived. */}
+							<span aria-hidden="true" data-testid="agent-status-countdown">
+								<ProviderRetryCountdownText countdown={countdown} />
+							</span>
+							<span className="sr-only">{copy.detail}</span>
+						</>
+					) : (
+						copy.detail
+					)}
 				</p>
 			</div>
 		</RogueStatusModule>

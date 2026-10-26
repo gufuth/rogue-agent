@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentStatus, agentStatusCopy } from "./agent-status";
 import { MASCOT_SVG } from "./mascot-svgs.generated";
 import { mascotAspectRatio, RogueMascot } from "./rogue-mascot";
@@ -151,6 +151,124 @@ describe("Stage CSS", () => {
 		expect(css).toMatch(
 			/@media \(max-height: 620px\) \{\s*\.ra-welcome-hero \.ra-stage--hero \{\s*min-height: 0;/,
 		);
+	});
+});
+
+describe("AgentStatus provider retry countdown", () => {
+	const wait = {
+		phase: "started" as const,
+		attempt: 4,
+		maxAttempts: 6,
+		delayMs: 3000,
+	};
+	const label =
+		"Provider is slow to respond. Waiting 3 s, then retrying (attempt 4 of 6).";
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	function countdownText(): string | null | undefined {
+		return container.querySelector('[data-testid="agent-status-countdown"]')
+			?.textContent;
+	}
+
+	it("counts the seconds down from the receive time, stops at 0, and clears its timer", async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(10_000);
+		const countdown = { wait, receivedAt: 10_000, label };
+		await act(async () =>
+			root.render(
+				<AgentStatus
+					retryCountdown={countdown}
+					state="working"
+					workingDetail={label}
+				/>,
+			),
+		);
+		const baseline = vi.getTimerCount();
+		expect(countdownText()).toBe(label);
+		expect(baseline).toBeGreaterThanOrEqual(1);
+		// The live region gets the wait once; the ticking copy is hidden from it.
+		expect(
+			container
+				.querySelector('[data-testid="agent-status-countdown"]')
+				?.getAttribute("aria-hidden"),
+		).toBe("true");
+		expect(container.querySelector(".sr-only")?.textContent).toBe(label);
+
+		await act(async () => vi.advanceTimersByTime(1000));
+		expect(countdownText()).toBe(
+			"Provider is slow to respond. Waiting 2 s, then retrying (attempt 4 of 6).",
+		);
+		await act(async () => vi.advanceTimersByTime(1000));
+		expect(countdownText()).toContain("Waiting 1 s");
+		await act(async () => vi.advanceTimersByTime(1000));
+		expect(countdownText()).toBe(
+			"Provider is slow to respond. Retrying (attempt 4 of 6).",
+		);
+		// At 0 the one timer is gone and the copy never goes negative.
+		expect(vi.getTimerCount()).toBe(baseline - 1);
+		await act(async () => vi.advanceTimersByTime(5000));
+		expect(countdownText()).toBe(
+			"Provider is slow to respond. Retrying (attempt 4 of 6).",
+		);
+	});
+
+	it("starts from the receive time, not from when the strip mounted", async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(12_000);
+		await act(async () =>
+			root.render(
+				<AgentStatus
+					retryCountdown={{ wait, receivedAt: 10_000, label }}
+					state="working"
+					workingDetail={label}
+				/>,
+			),
+		);
+		expect(countdownText()).toContain("Waiting 1 s");
+	});
+
+	it("drops its timer when the wait clears", async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(10_000);
+		await act(async () =>
+			root.render(<AgentStatus state="working" workingDetail="Thinking" />),
+		);
+		const withoutCountdown = vi.getTimerCount();
+		await act(async () =>
+			root.render(
+				<AgentStatus
+					retryCountdown={{ wait, receivedAt: 10_000, label }}
+					state="working"
+					workingDetail={label}
+				/>,
+			),
+		);
+		expect(vi.getTimerCount()).toBe(withoutCountdown + 1);
+		await act(async () =>
+			root.render(<AgentStatus state="working" workingDetail="Thinking" />),
+		);
+		expect(vi.getTimerCount()).toBe(withoutCountdown);
+		expect(countdownText()).toBeUndefined();
+		expect(
+			container.querySelector('[data-testid="agent-status-detail"]')
+				?.textContent,
+		).toBe("Thinking");
+	});
+
+	it("keeps the static wait when the countdown does not apply", async () => {
+		vi.useFakeTimers();
+		await act(async () =>
+			root.render(
+				<AgentStatus
+					retryCountdown={{ wait, receivedAt: Date.now(), label }}
+					state="approval"
+				/>,
+			),
+		);
+		expect(countdownText()).toBeUndefined();
 	});
 });
 

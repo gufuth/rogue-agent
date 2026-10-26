@@ -21,6 +21,15 @@ export type ProviderRetryWait = {
 	delayMs?: number;
 };
 
+/** A pending resend as the webview received it, for the live countdown. */
+export type ProviderRetryCountdown = {
+	wait: ProviderRetryWait;
+	/** Date.now() when the notice arrived; the countdown starts here. */
+	receivedAt: number;
+	/** The static activity label set for this wait (its first frame). */
+	label: string;
+};
+
 function positiveInteger(value: unknown): number | undefined {
 	return typeof value === "number" && Number.isInteger(value) && value > 0
 		? value
@@ -73,6 +82,34 @@ export function readProviderRetryWait(
 
 function seconds(ms: number): string {
 	return `${Math.max(1, Math.round(ms / 1000))} s`;
+}
+
+/** Whole seconds left of a wait `elapsedMs` after it was reported, never below 0. */
+export function providerRetrySecondsLeft(
+	wait: ProviderRetryWait,
+	elapsedMs: number,
+): number {
+	const delayMs = wait.delayMs ?? 0;
+	return Math.max(0, Math.ceil((delayMs - Math.max(0, elapsedMs)) / 1000));
+}
+
+/**
+ * Run strip detail `elapsedMs` after the notice arrived: the seconds count
+ * down to 0, then the copy says only "Retrying" (the resend is going out).
+ */
+export function describeProviderRetryCountdown(
+	wait: ProviderRetryWait,
+	elapsedMs: number,
+): string {
+	const count =
+		wait.attempt !== undefined && wait.maxAttempts !== undefined
+			? ` (attempt ${wait.attempt} of ${wait.maxAttempts})`
+			: "";
+	const left = providerRetrySecondsLeft(wait, elapsedMs);
+	if (left > 0) {
+		return `Provider is slow to respond. Waiting ${left} s, then retrying${count}.`;
+	}
+	return `Provider is slow to respond. Retrying${count}.`;
 }
 
 /** Run strip detail while a resend is pending. */

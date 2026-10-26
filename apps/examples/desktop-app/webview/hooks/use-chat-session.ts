@@ -63,6 +63,7 @@ import { desktopClient } from "@/lib/desktop-client";
 import { imageAttachmentMediaType } from "@/lib/image-attachments";
 import {
 	describeProviderRetryWait,
+	type ProviderRetryCountdown,
 	readProviderRetryWait,
 } from "@/lib/provider-retry-notice";
 import {
@@ -660,10 +661,15 @@ export function useChatSession(environmentId: string) {
 	const providerRetryLabelRef = useRef<string | null>(null);
 	// Tool auto-approval each session started with in this window.
 	const sessionAutoApproveRef = useRef<Record<string, boolean>>({});
+	// The pending wait with its receive time, so the run strip can count the
+	// seconds down itself; shown only while its label is the activity label.
+	const [providerRetryCountdown, setProviderRetryCountdown] =
+		useState<ProviderRetryCountdown | null>(null);
 	const clearProviderRetryLabel = useCallback(() => {
 		const label = providerRetryLabelRef.current;
 		if (label === null) return;
 		providerRetryLabelRef.current = null;
+		setProviderRetryCountdown(null);
 		setActivityLabel((current) => (current === label ? null : current));
 	}, []);
 	const [hydratedHistorySessionId, setHydratedHistorySessionId] = useState<
@@ -2142,6 +2148,11 @@ export function useChatSession(environmentId: string) {
 					if (retryWait?.phase === "started") {
 						const label = describeProviderRetryWait(retryWait);
 						providerRetryLabelRef.current = label;
+						setProviderRetryCountdown({
+							wait: retryWait,
+							receivedAt: Date.now(),
+							label,
+						});
 						setActivityLabel(label);
 					} else if (retryWait?.phase === "finished") {
 						clearProviderRetryLabel();
@@ -4490,6 +4501,7 @@ export function useChatSession(environmentId: string) {
 		isHydratingSession,
 		activeAssistantMessageId,
 		activityLabel,
+		providerRetryCountdown,
 		config,
 		messages,
 		rawTranscript,

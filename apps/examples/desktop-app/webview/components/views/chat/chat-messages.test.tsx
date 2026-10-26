@@ -2521,6 +2521,44 @@ describe("ChatMessages thinking indicator", () => {
 		).not.toBeNull();
 	});
 
+	it("counts the resend wait down only while that wait is the activity label", async () => {
+		const label =
+			"Provider is slow to respond. Waiting 8 s, then retrying (attempt 4 of 6).";
+		const providerRetryCountdown = {
+			wait: {
+				phase: "started" as const,
+				attempt: 4,
+				maxAttempts: 6,
+				delayMs: 8000,
+			},
+			receivedAt: Date.now(),
+			label,
+		};
+		const countdown = () =>
+			container.querySelector('[data-testid="agent-status-countdown"]');
+		await renderMessages([userMessage], {
+			status: "running",
+			activityLabel: label,
+			providerRetryCountdown,
+		});
+		expect(countdown()?.textContent).toBe(label);
+		// A different label took over (or the wait cleared): no countdown.
+		await renderMessages([userMessage], {
+			status: "running",
+			activityLabel: "Reconnecting to Cline Hub...",
+			providerRetryCountdown,
+		});
+		expect(countdown()).toBeNull();
+		expect(stripDetail()).toBe("Reconnecting to Cline Hub...");
+		await renderMessages([userMessage], {
+			status: "stopping",
+			activityLabel: label,
+			providerRetryCountdown,
+		});
+		expect(countdown()).toBeNull();
+		expect(stripDetail()).toBe("Stopping");
+	});
+
 	it("hides while a tool approval is pending", async () => {
 		await renderMessages([userMessage], {
 			status: "running",
