@@ -2304,6 +2304,38 @@ describe("ChatMessages work collapse", () => {
 		await act(async () => trigger?.click());
 		expect(trigger?.getAttribute("aria-expanded")).toBe("true");
 		expect(container.querySelectorAll(".cline-chat-tool")).toHaveLength(2);
+		// No usage on any row: no cost line.
+		expect(container.querySelector('[data-testid="turn-usage"]')).toBeNull();
+	});
+
+	it("shows the run's cost and tokens under the work summary", async () => {
+		const withUsage = completedRun.map((message) =>
+			message.id === "assistant-run"
+				? {
+						...message,
+						meta: {
+							inputTokens: 4100,
+							outputTokens: 380,
+							cacheReadTokens: 2542,
+							totalCost: 0.012,
+							estimatedCost: 0.002,
+						},
+					}
+				: message,
+		);
+		await renderMessages(withUsage);
+
+		const line = container.querySelector('[data-testid="turn-usage"]');
+		expect(line?.textContent).toBe(
+			"$0.012 est. · 4.1k in / 380 out · 62% cached",
+		);
+		expect(line?.getAttribute("title")).toBe(
+			"Cost of this turn, partly estimated.",
+		);
+		// The line sits outside the toggle button, so the label is unchanged.
+		expect(
+			container.querySelector("button.cline-chat-work-trigger")?.textContent,
+		).toContain("Worked for 4s and made 2 tool calls");
 	});
 
 	it("keeps the live run's rows visible while the session is active", async () => {

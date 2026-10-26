@@ -37,6 +37,7 @@ import {
 } from "@/lib/rogue-mascot-state";
 import { formatRunError } from "@/lib/run-error";
 import type { SessionImportTool } from "@/lib/session-import";
+import { formatTurnUsage, turnUsageTitle } from "@/lib/turn-usage";
 import { cn } from "@/lib/utils";
 import { ImportedSessionNotice } from "./imported-session-notice";
 import { STREAMING_TITLE_CLASS } from "./messages/constants";
@@ -715,6 +716,8 @@ function ChatMessagesImpl({
 													durationMilliseconds={item.durationMilliseconds}
 													key={`work_${item.id}`}
 													toolCallCount={item.toolCallCount}
+													usageLabel={formatTurnUsage(item.usage)}
+													usageTitle={turnUsageTitle(item.usage)}
 												>
 													{item.items.map(renderWorkingRow)}
 												</WorkBlock>

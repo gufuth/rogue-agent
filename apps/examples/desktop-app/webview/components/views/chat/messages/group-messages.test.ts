@@ -170,6 +170,72 @@ describe("collapseCompletedWork", () => {
 		expect(work.durationMilliseconds).toBe(4_000);
 		expect(work.id).toBe("t1");
 		expect(work.items.map((item) => item.type)).toEqual(["tools"]);
+		// No row carried usage, so the work item has none.
+		expect(work).not.toHaveProperty("usage");
+	});
+
+	it("adds the run's usage, counting reasoning rows and the answer once each", () => {
+		const items = collapse(
+			[
+				makeMessage({ id: "u1", role: "user", content: "go", createdAt: 1 }),
+				// A thinking-only request that issued the tool call.
+				makeMessage({
+					id: "r1",
+					reasoning: "plan",
+					createdAt: 2,
+					meta: { inputTokens: 1000, outputTokens: 40, totalCost: 0.004 },
+				}),
+				makeTool("t1", 3),
+				// The answer request carries reasoning too, so it rides in its
+				// own reasoningMessages as well as being the message.
+				makeMessage({
+					id: "a1",
+					content: "Done.",
+					reasoning: "wrap up",
+					createdAt: 4,
+					meta: {
+						inputTokens: 1100,
+						outputTokens: 60,
+						cacheReadTokens: 900,
+						totalCost: 0.006,
+						estimatedCost: 0.001,
+					},
+				}),
+			],
+			true,
+		);
+
+		const work = items.find((item) => item.type === "work");
+		if (work?.type !== "work") throw new Error("expected work item");
+		expect(work.usage?.inputTokens).toBe(2100);
+		expect(work.usage?.outputTokens).toBe(100);
+		expect(work.usage?.cacheReadTokens).toBe(900);
+		expect(work.usage?.costUsd).toBeCloseTo(0.01, 10);
+		expect(work.usage?.estimatedUsd).toBeCloseTo(0.001, 10);
+	});
+
+	it("gives a live turn the total booked on its answer row", () => {
+		const items = collapse(
+			[
+				makeMessage({ id: "u1", role: "user", content: "go", createdAt: 1 }),
+				makeTool("t1", 2),
+				makeMessage({
+					id: "a1",
+					content: "Done.",
+					createdAt: 3,
+					meta: { inputTokens: 4100, outputTokens: 380, totalCost: 0.012 },
+				}),
+			],
+			true,
+		);
+
+		const work = items.find((item) => item.type === "work");
+		if (work?.type !== "work") throw new Error("expected work item");
+		expect(work.usage).toEqual({
+			costUsd: 0.012,
+			inputTokens: 4100,
+			outputTokens: 380,
+		});
 	});
 
 	it("groups a live run's working rows into a tight run item", () => {

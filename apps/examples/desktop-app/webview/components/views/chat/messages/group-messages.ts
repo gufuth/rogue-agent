@@ -1,6 +1,7 @@
 import type { AgentMessageRole } from "@cline/ui/components/agent-chat";
 import type { ChatMessage } from "@/lib/chat-schema";
 import { appNotePromptKind } from "@/lib/routing/handoff";
+import { sumTurnUsage, type TurnUsage } from "@/lib/turn-usage";
 import { parseToolPayload } from "./tool-summaries";
 
 export type ChatRenderItem =
@@ -18,6 +19,8 @@ export type ChatRenderItem =
 			items: ChatRenderItem[];
 			durationMilliseconds?: number;
 			toolCallCount: number;
+			/** The run's cost and tokens, including its answer row. */
+			usage?: TurnUsage;
 	  }
 	| {
 			type: "run";
@@ -226,6 +229,17 @@ function isSubmitAndExitMessage(message: ChatMessage): boolean {
 	return toolName?.toLowerCase() === "submit_and_exit";
 }
 
+/** Every message row in the items, reasoning rows included. */
+function* itemMessages(items: ChatRenderItem[]): Generator<ChatMessage> {
+	for (const item of items) {
+		if (item.type === "tools") yield* item.messages;
+		else if (item.type === "message") {
+			yield* item.reasoningMessages;
+			yield item.message;
+		} else yield* itemMessages(item.items);
+	}
+}
+
 function firstMessageId(item: ChatRenderItem): string | undefined {
 	if (item.type === "tools") return item.messages[0]?.id;
 	if (item.type === "message") {
@@ -357,12 +371,18 @@ export function collapseCompletedWork(
 				endTimestamp >= startTimestamp
 					? endTimestamp - startTimestamp
 					: undefined;
+			// A live turn books its whole usage on the answer row, so the
+			// answer counts toward the run it closes.
+			const usage = sumTurnUsage(
+				itemMessages(answer ? [...collapsed, answer] : collapsed),
+			);
 			out.push({
 				type: "work",
 				id: firstMessageId(firstCollapsed) ?? "work",
 				items: collapsed,
 				durationMilliseconds,
 				toolCallCount,
+				...(usage ? { usage } : {}),
 			});
 			if (answer) {
 				out.push(answer);
