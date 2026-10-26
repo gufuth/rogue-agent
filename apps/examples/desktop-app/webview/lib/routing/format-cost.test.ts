@@ -17,4 +17,10 @@ describe("routing log cost text (LIVE_APP_TESTS_7 new bug 8)", () => {
 			"session total so far $0.50 (includes estimates)",
 		);
 	});
+
+	it("the spend-limit line says today's spend, not a session total", () => {
+		expect(
+			formatRoutingEventCost({ costUsd: 3, costKind: "estimated" }, "today"),
+		).toBe("spent today $3.00 (includes estimates)");
+	});
 });

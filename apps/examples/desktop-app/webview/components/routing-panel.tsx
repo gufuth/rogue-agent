@@ -208,7 +208,13 @@ export function RoutingDiagnostics({
 							? ` ${event.previous?.modelId ?? "-"} -> ${event.next?.modelId ?? "-"}`
 							: ""}
 						{event.usage?.costUsd !== undefined
-							? ` ${formatRoutingEventCost({ costUsd: event.usage.costUsd, costKind: event.usage.costKind })}`
+							? ` ${formatRoutingEventCost(
+										{
+											costUsd: event.usage.costUsd,
+											costKind: event.usage.costKind,
+										},
+										event.type === "spend-limit-reached" ? "today" : "session",
+									)}`
 							: ""}
 						{event.error
 							? ` [${event.error.kind}${event.error.status ? ` ${event.error.status}` : ""}]`

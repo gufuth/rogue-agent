@@ -75,8 +75,8 @@ export type TakeoverContext = {
 	spendLimitReached: boolean;
 	/**
 	 * For declines: true only when a structural signal (a refusal field or a
-	 * provider filter flag) identified it. Text that merely sounds like a
-	 * refusal is `false`: the app says it is unsure and the user decides.
+	 * provider filter flag) identified it. `false` means the person pressed
+	 * "Continue with another model": never auto, and the notice stays neutral.
 	 */
 	structuralSignal: boolean;
 	/** Auto takeovers already made for this request. Capped at one. */

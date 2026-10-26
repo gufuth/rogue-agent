@@ -10,11 +10,16 @@ export function formatUsdPrecise(value: number): string {
 	return `$${value.toFixed(2)}`;
 }
 
-export function formatRoutingEventCost(usage: {
-	costUsd: number;
-	costKind?: string;
-}): string {
+/**
+ * `scope` says what the amount covers: takeover events carry the session's
+ * running total; the spend-limit event carries today's spend across sessions.
+ */
+export function formatRoutingEventCost(
+	usage: { costUsd: number; costKind?: string },
+	scope: "session" | "today" = "session",
+): string {
 	const source =
 		usage.costKind === "confirmed" ? "from OpenRouter" : "includes estimates";
-	return `session total so far ${formatUsdPrecise(usage.costUsd)} (${source})`;
+	const label = scope === "today" ? "spent today" : "session total so far";
+	return `${label} ${formatUsdPrecise(usage.costUsd)} (${source})`;
 }

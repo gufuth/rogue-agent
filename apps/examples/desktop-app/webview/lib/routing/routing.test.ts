@@ -752,7 +752,7 @@ describe("no unapproved substitution", () => {
 		}
 	});
 
-	it("separates a provider filter from a model refusal, and says when unsure", () => {
+	it("separates a provider filter from a model refusal, and stays neutral without a signal", () => {
 		const { controller } = rig({ autoTakeover: true });
 		controller.beginRequest("s1", "go");
 		const filtered = controller.handleFailure({
