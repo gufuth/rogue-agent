@@ -25,6 +25,32 @@ export function isPlainTextToolCallNotice(metadata: unknown): boolean {
 	);
 }
 
+/**
+ * Rogue Agent build 23: the plain-text status line is shown live only; it is
+ * never saved with the transcript. At turn end the chat is replaced by the
+ * saved transcript, which wiped the line (measured live in Build 23: the
+ * notice reached the webview, then was gone after the turn). Put the live
+ * lines back into the saved transcript at their place in time. History order
+ * is kept as is.
+ */
+export function keepLiveGuardNotices<
+	T extends { id: string; createdAt: number; meta?: { messageKind?: string } },
+>(live: readonly T[], history: readonly T[]): T[] {
+	const notices = live.filter(
+		(message) =>
+			message.meta?.messageKind === "plain_text_tool_call" &&
+			!history.some((entry) => entry.id === message.id),
+	);
+	if (notices.length === 0) return [...history];
+	const out = [...history];
+	for (const notice of notices) {
+		const at = out.findIndex((entry) => entry.createdAt > notice.createdAt);
+		if (at < 0) out.push(notice);
+		else out.splice(at, 0, notice);
+	}
+	return out;
+}
+
 export type ReasoningRunawayNotice =
 	| { phase: "finished" }
 	| {

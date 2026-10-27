@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	describeReasoningRunaway,
 	isPlainTextToolCallNotice,
+	keepLiveGuardNotices,
 	readReasoningRunaway,
 	reasoningRunawaySeconds,
 } from "./model-guard-notices";
@@ -80,5 +81,41 @@ describe("describeReasoningRunaway", () => {
 		).toBe(
 			"Still thinking: 30 seconds, 7,250 reasoning tokens, no output yet. Stop it any time.",
 		);
+	});
+});
+
+describe("keepLiveGuardNotices", () => {
+	const row = (id: string, createdAt: number, messageKind?: string) => ({
+		id,
+		createdAt,
+		...(messageKind ? { meta: { messageKind } } : {}),
+	});
+
+	it("puts a live plain-text status line back into the saved transcript", () => {
+		const history = [row("u", 1), row("a1", 10), row("sys", 30), row("a2", 40)];
+		const live = [row("u", 1), row("guard", 20, "plain_text_tool_call")];
+		expect(keepLiveGuardNotices(live, history).map((m) => m.id)).toEqual([
+			"u",
+			"a1",
+			"guard",
+			"sys",
+			"a2",
+		]);
+	});
+
+	it("drops other live-only rows as before", () => {
+		const history = [row("u", 1), row("a", 10)];
+		const live = [row("draft", 5)];
+		expect(keepLiveGuardNotices(live, history).map((m) => m.id)).toEqual([
+			"u",
+			"a",
+		]);
+	});
+
+	it("does not add the line twice", () => {
+		const guard = row("guard", 20, "plain_text_tool_call");
+		expect(
+			keepLiveGuardNotices([guard], [row("u", 1), guard]).map((m) => m.id),
+		).toEqual(["u", "guard"]);
 	});
 });

@@ -69,6 +69,7 @@ import { imageAttachmentMediaType } from "@/lib/image-attachments";
 import {
 	describeReasoningRunaway,
 	isPlainTextToolCallNotice,
+	keepLiveGuardNotices,
 	PLAIN_TEXT_TOOL_CALL_STATUS,
 	type ReasoningRunawayLive,
 	readReasoningRunaway,
@@ -1114,7 +1115,7 @@ export function useChatSession(environmentId: string) {
 				// until canonical history contains this run's terminal error.
 				if (!canReplaceFailedTurn(sessionMessages, historyMessages))
 					return prev;
-				return historyMessages;
+				return keepLiveGuardNotices(sessionMessages, historyMessages);
 			});
 		},
 		[],
