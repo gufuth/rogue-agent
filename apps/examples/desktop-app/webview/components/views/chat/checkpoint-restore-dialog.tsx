@@ -165,8 +165,9 @@ export function CheckpointRestoreDialog({
 						) : (
 							<div className="space-y-1" data-testid="compare-files">
 								<p className="text-muted-foreground">
-									{compare.total} {compare.total === 1 ? "file goes" : "files go"}{" "}
-									back to how they were.
+									{compare.total === 1
+										? "1 file goes back to how it was."
+										: `${compare.total} files go back to how they were.`}
 									{compare.total > compare.files.length
 										? ` Showing the first ${compare.files.length}.`
 										: ""}

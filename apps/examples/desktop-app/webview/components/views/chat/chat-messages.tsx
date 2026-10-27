@@ -240,8 +240,9 @@ function ChatMessagesImpl({
 		messageId: string;
 		runCount: number;
 	} | null>(null);
-	// Messages a chat restore takes out of this chat: the checkpoint's own
-	// prompt and everything said after it.
+	// Messages a chat restore takes out of this chat: everything said after
+	// the checkpoint's prompt. The prompt itself stays (measured live in
+	// Build 23), so it is not counted.
 	const checkpointLaterMessageCount = useMemo(() => {
 		if (!checkpointConfirmation) return 0;
 		const start = messages.findIndex(
@@ -249,7 +250,7 @@ function ChatMessagesImpl({
 		);
 		if (start < 0) return 0;
 		let count = 0;
-		for (let index = start; index < messages.length; index++) {
+		for (let index = start + 1; index < messages.length; index++) {
 			const role = messages[index].role;
 			if (role === "user" || role === "assistant") count++;
 		}

@@ -1166,9 +1166,11 @@ describe("ChatMessages tool disclosures", () => {
 		await open();
 		expect(onCompareCheckpoint).toHaveBeenCalledWith(2);
 		expect(document.body.textContent).toContain("src/app.ts");
-		expect(document.body.textContent).toContain("1 file goes back to how they were.");
+		expect(document.body.textContent).toContain("1 file goes back to how it was.");
 		expect(document.body.textContent).toContain(
-			"2 messages from this point on leave this chat.",
+			// The checkpoint's own prompt stays after a restore (measured live in
+			// Build 23), so only the reply after it is counted.
+			"1 message from this point on leaves this chat.",
 		);
 		expect(document.body.textContent).toContain("A restore did not finish last time.");
 

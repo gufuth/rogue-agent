@@ -356,6 +356,29 @@ function mapHistoryStatusToChatStatus(
 	}
 }
 
+/** True when the transcript ends on a tool call whose result reports an abort. */
+export function endsOnAbortedToolCall(messages: ChatMessage[]): boolean {
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const message = messages[i];
+		if (!message) continue;
+		if (message.role === "assistant" && !message.content.trim()) continue;
+		if (message.role !== "tool") return false;
+		try {
+			const parsed = JSON.parse(message.content) as { result?: unknown };
+			const results = Array.isArray(parsed.result) ? parsed.result : [];
+			return results.some(
+				(entry) =>
+					!!entry &&
+					typeof entry === "object" &&
+					/\babort/i.test(String((entry as { error?: unknown }).error ?? "")),
+			);
+		} catch {
+			return false;
+		}
+	}
+	return false;
+}
+
 export function inferHydratedChatStatus(
 	fallback: SessionHistoryStatus,
 	messages: ChatMessage[],
@@ -364,6 +387,14 @@ export function inferHydratedChatStatus(
 		return "failed";
 	}
 	if (fallback === "cancelled") {
+		return "cancelled";
+	}
+	// Rogue Agent: a turn the user stopped leaves the session "idle", and the
+	// hub reports every idle session as "completed", so a reopened stopped run
+	// used to read "Session status: completed". The saved transcript still
+	// shows the stop: its last row is a tool call whose result says it was
+	// aborted, with no answer after it.
+	if (fallback !== "running" && endsOnAbortedToolCall(messages)) {
 		return "cancelled";
 	}
 	const meaningfulMessages = messages.filter((message) => {

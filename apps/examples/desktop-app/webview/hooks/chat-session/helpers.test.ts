@@ -291,6 +291,45 @@ describe("inferHydratedChatStatus", () => {
 			]),
 		).toBe("completed");
 	});
+
+	const stoppedTranscript = (error: string) => [
+		{ id: "u", sessionId: "s", role: "user" as const, content: "p", createdAt: 1 },
+		{ id: "r", sessionId: "s", role: "assistant" as const, content: "", createdAt: 2 },
+		{
+			id: "t",
+			sessionId: "s",
+			role: "tool" as const,
+			content: JSON.stringify({
+				toolName: "run_commands",
+				result: [{ query: "x", result: "", error, success: false }],
+			}),
+			createdAt: 3,
+		},
+	];
+
+	it("reads a reopened stopped run as cancelled, not completed", () => {
+		expect(
+			inferHydratedChatStatus(
+				"completed",
+				stoppedTranscript("Command failed: Command was aborted"),
+			),
+		).toBe("cancelled");
+	});
+
+	it("keeps an ordinary tool failure as completed", () => {
+		expect(
+			inferHydratedChatStatus("completed", stoppedTranscript("exit code 1")),
+		).toBe("completed");
+	});
+
+	it("does not touch a running record", () => {
+		expect(
+			inferHydratedChatStatus(
+				"running",
+				stoppedTranscript("Command failed: Command was aborted"),
+			),
+		).toBe("running");
+	});
 });
 
 describe("extractAssistantTurnDataFromRpcMessages", () => {
