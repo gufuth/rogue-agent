@@ -167,6 +167,11 @@ export function latestUndoable(
 	);
 	const last = entries[entries.length - 1];
 	if (!last || last.state === "undone" || last.state === "failed") return undefined;
+	// Rogue Agent build 24: a finished undo is the newest entry right after an
+	// undo. Offering to "undo" it made the offer come back (measured live in
+	// Build 23). An undo that did not finish stays offered, so a crash during
+	// the undo can still be put right.
+	if (last.mode === "undo" && last.state === "finished") return undefined;
 	return last;
 }
 

@@ -58,10 +58,12 @@ import {
 	type ChatSessionStatus,
 } from "@/lib/chat-schema";
 import { humanizeCloudSessionError } from "@/lib/cloud-session-error";
-import type {
-	CheckpointCompare,
-	CheckpointRestoreMode,
-	RestoreJournalEntry,
+import {
+	type CheckpointCompare,
+	type CheckpointRestoreMode,
+	FILES_RESTORED_TEXT,
+	type RestoreJournalEntry,
+	reconcileDiffsWithWorkspace,
 } from "@/lib/checkpoint-restore";
 import { appendCappedCommandOutput } from "@/lib/command-output";
 import { desktopClient } from "@/lib/desktop-client";
@@ -1309,16 +1311,47 @@ export function useChatSession(environmentId: string) {
 	);
 
 	const sessionDiffCwd = (config.cwd || config.workspaceRoot || "").trim();
+	// Latest values for the restore-time recount, kept in refs so the refresh
+	// callback (an effect dependency) does not change on every config edit.
+	const postSessionRef = useRef(postSession);
+	postSessionRef.current = postSession;
+	const configRef = useRef(config);
+	configRef.current = config;
 	const refreshSessionDiffSummary = useCallback(
-		async (targetSessionId: string) => {
+		async (targetSessionId: string, options?: { fromWorkspace?: boolean }) => {
 			try {
 				const events = await desktopClient.invoke<ChatSessionHookEvent[]>(
 					"read_session_hooks",
 					{ environmentId, sessionId: targetSessionId, limit: MAX_MESSAGES },
 				);
 				const diffState = buildSessionDiffState(events, sessionDiffCwd);
-				setFileDiffs(diffState.fileDiffs);
-				setDiffSummary(diffState.summary);
+				let fileDiffsNow = diffState.fileDiffs;
+				let summaryNow = diffState.summary;
+				if (options?.fromWorkspace) {
+					// Rogue Agent build 24: the hook log still lists edits a files
+					// restore just took back, so after a restore or undo the header
+					// counts come from the real files (what differs from the session's
+					// first checkpoint), not from the log. Measured live in Build 23:
+					// the badge kept the old counts after a restore.
+					try {
+						const compared = (await postSessionRef.current({
+							action: "compare_checkpoint",
+							sessionId: targetSessionId,
+							checkpointRunCount: 1,
+							config: configRef.current,
+						})) as CheckpointCompare;
+						const reconciled = reconcileDiffsWithWorkspace(
+							fileDiffsNow,
+							compared,
+						);
+						fileDiffsNow = reconciled.fileDiffs;
+						summaryNow = reconciled.summary;
+					} catch {
+						// No checkpoint or not a git folder: keep the log's numbers.
+					}
+				}
+				setFileDiffs(fileDiffsNow);
+				setDiffSummary(summaryNow);
 				setToolCalls(
 					events.filter(
 						(e) =>
@@ -3978,7 +4011,13 @@ export function useChatSession(environmentId: string) {
 					restoreMode: "files",
 					config,
 				});
-				void refreshSessionDiffSummary(activeSessionId);
+				void refreshSessionDiffSummary(activeSessionId, { fromWorkspace: true });
+				// Rogue Agent build 24: a files-only restore changes nothing in the
+				// chat, so say plainly that it worked (Build 23 showed nothing).
+				toast({
+					title: "Files restored",
+					description: FILES_RESTORED_TEXT,
+				});
 				return;
 			}
 
@@ -4021,7 +4060,9 @@ export function useChatSession(environmentId: string) {
 			setRawTranscript("");
 			setStatus(nextMessages.length > 0 ? "completed" : "idle");
 			resetCounters();
-			void refreshSessionDiffSummary(nextSessionId);
+			void refreshSessionDiffSummary(nextSessionId, {
+				fromWorkspace: mode !== "chat",
+			});
 			void refreshPromptsInQueue(nextSessionId);
 		},
 		[
@@ -4066,7 +4107,12 @@ export function useChatSession(environmentId: string) {
 		async (restoreId: string) => {
 			await postSession({ action: "undo_restore", restoreId, config });
 			const activeSessionId = activeSessionIdRef.current;
-			if (activeSessionId) void refreshSessionDiffSummary(activeSessionId);
+			if (activeSessionId)
+				void refreshSessionDiffSummary(activeSessionId, { fromWorkspace: true });
+			toast({
+				title: "Restore undone",
+				description: "Your files are back to how they were before the restore.",
+			});
 		},
 		[config, postSession, refreshSessionDiffSummary],
 	);

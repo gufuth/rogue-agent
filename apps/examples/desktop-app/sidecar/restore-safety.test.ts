@@ -68,7 +68,24 @@ describe("restore safety net", () => {
 		await undoRestore(dataDir, entry!.id);
 		expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("one\ntwo (unsaved work)\n");
 		expect(readFileSync(join(repo, "new.txt"), "utf8")).toBe("brand new\n");
-		expect(latestUndoable(dataDir, repo)?.mode).toBe("undo");
+		// Build 24: once undone there is nothing left to offer (Build 23 offered
+		// to undo the undo, so the offer came back).
+		expect(latestUndoable(dataDir, repo)).toBeUndefined();
+	});
+
+	it("still offers an undo that did not finish", async () => {
+		const { entry } = await withRestoreSafety(input(), async () => fakeRestore());
+		await undoRestore(dataDir, entry!.id);
+		const entries = readJournal(dataDir);
+		const undo = entries[entries.length - 1]!;
+		expect(undo.mode).toBe("undo");
+		// Simulate a crash during the undo: the entry never reached "finished".
+		const { writeJournal } = await import("./restore-safety");
+		writeJournal(dataDir, [
+			...entries.slice(0, -1),
+			{ ...undo, state: "started", finishedAt: undefined },
+		]);
+		expect(latestUndoable(dataDir, repo)?.id).toBe(undo.id);
 	});
 
 	it("does not touch the user's index or stash list", async () => {
