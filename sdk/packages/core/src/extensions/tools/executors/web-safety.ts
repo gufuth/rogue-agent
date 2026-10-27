@@ -22,6 +22,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { pinnedFetch } from "./web-pinned-fetch";
 
 // ---------------------------------------------------------------------------
 // SSRF guard
@@ -208,6 +209,17 @@ export async function assertSafeWebUrl(
 	rawUrl: string,
 	resolver: HostResolver = defaultHostResolver,
 ): Promise<URL> {
+	return (await checkWebUrl(rawUrl, resolver)).url;
+}
+
+/**
+ * The same checks as `assertSafeWebUrl`, also returning the addresses that
+ * were checked, so the connection can be pinned to them.
+ */
+export async function checkWebUrl(
+	rawUrl: string,
+	resolver: HostResolver = defaultHostResolver,
+): Promise<{ url: URL; addresses: string[] }> {
 	let url: URL;
 	try {
 		url = new URL(rawUrl);
@@ -236,8 +248,8 @@ export async function assertSafeWebUrl(
 	const bare = url.hostname.startsWith("[")
 		? url.hostname.slice(1, -1)
 		: url.hostname;
+	let addresses: string[] = [bare];
 	if (isIP(bare) === 0) {
-		let addresses: string[];
 		try {
 			addresses = await resolver(url.hostname);
 		} catch (error) {
@@ -260,7 +272,7 @@ export async function assertSafeWebUrl(
 			);
 		}
 	}
-	return url;
+	return { url, addresses };
 }
 
 // ---------------------------------------------------------------------------
@@ -306,7 +318,20 @@ export async function guardedFetch(
 	startUrl: string,
 	options: GuardedFetchOptions,
 ): Promise<GuardedFetchResult> {
-	const doFetch = options.fetchImpl ?? fetch;
+	// Without an injected fetch (tests inject one), connect only to the
+	// addresses the guard just checked, so a second DNS answer cannot steer
+	// the request to a local address (KNOWN_ISSUES 8).
+	const fetchFor = (
+		url: URL,
+		addresses: string[],
+		init: RequestInit & { headers: Record<string, string> },
+	): Promise<Response> =>
+		options.fetchImpl
+			? options.fetchImpl(url.toString(), init)
+			: pinnedFetch(url, addresses, {
+					headers: init.headers,
+					signal: init.signal ?? undefined,
+				});
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), options.timeoutMs);
 	const onOuterAbort = () => controller.abort();
@@ -315,10 +340,10 @@ export async function guardedFetch(
 	try {
 		let current = startUrl;
 		for (let hop = 0; hop <= options.maxRedirects; hop++) {
-			const url = await assertSafeWebUrl(current, options.resolver);
+			const { url, addresses } = await checkWebUrl(current, options.resolver);
 			let response: Response;
 			try {
-				response = await doFetch(url.toString(), {
+				response = await fetchFor(url, addresses, {
 					method: "GET",
 					redirect: "manual",
 					signal: controller.signal,
