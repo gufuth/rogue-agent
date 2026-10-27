@@ -36,6 +36,11 @@ function errorText(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
+/** Short install commands get a copyable code chip; longer advice wraps as text. */
+function isCommandHint(hint: string): boolean {
+	return /^(winget|pip|brew|choco|scoop)\s/.test(hint) && hint.length <= 48;
+}
+
 function toolSummary(tool: MediaToolEntry): string {
 	if (!tool.found) return "Not found";
 	if (tool.id === "ffmpeg") {
@@ -51,7 +56,11 @@ function toolSummary(tool: MediaToolEntry): string {
 			typeof tool.details.vramMiB === "number"
 				? `, ${Math.round(tool.details.vramMiB / 1024)} GB`
 				: "";
-		return `${tool.version ?? "Found"}${memory}`;
+		const name =
+			typeof tool.details.name === "string" && tool.details.name
+				? tool.details.name
+				: (tool.version ?? "Found");
+		return `${name}${memory}`;
 	}
 	return tool.version ?? "Found";
 }
@@ -150,7 +159,7 @@ export function MediaToolsSettings() {
 								<ul className="flex flex-col gap-1">
 									{tools.map((tool) => (
 										<li
-											className="flex items-baseline gap-2.5 text-sm"
+											className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-sm"
 											data-found={tool.found ? "true" : "false"}
 											key={tool.id}
 										>
@@ -163,7 +172,7 @@ export function MediaToolsSettings() {
 											/>
 											<span
 												className={cn(
-													"w-44 shrink-0 font-medium",
+													"w-64 shrink-0 font-medium max-[720px]:w-auto",
 													tool.found ? "text-foreground" : "text-muted-foreground",
 												)}
 											>
@@ -181,9 +190,15 @@ export function MediaToolsSettings() {
 												{tool.found ? toolSummary(tool) : "Not found"}
 											</span>
 											{!tool.found && tool.installHint ? (
-												<code className="ml-auto shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground select-all">
-													{tool.installHint}
-												</code>
+												isCommandHint(tool.installHint) ? (
+													<code className="ml-auto shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground select-all">
+														{tool.installHint}
+													</code>
+												) : (
+													<span className="basis-full pl-[1.125rem] text-xs text-muted-foreground">
+														{tool.installHint}
+													</span>
+												)
 											) : null}
 										</li>
 									))}
