@@ -125,6 +125,27 @@ export function parseToolPayload(raw: string): ToolPayload | null {
 	return payload;
 }
 
+const IN_PROGRESS_VERB =
+	/^(Running|Reading|Editing|Searching|Fetching|Spawning|Using|Asking|Calling|Applying|Completing|Writing|Listing|Generating|Checking)\b\s*/;
+
+/**
+ * Label for a call that has no result and whose run is no longer active: the
+ * app stopped or crashed while it ran, so its outcome is unknown. Never says
+ * "Running" (it is not) or a past-tense verb (it may not have finished).
+ */
+export function interruptedLabelParts(
+	parts: readonly { text: string; code?: boolean }[],
+): { text: string; code?: boolean }[] {
+	const [first, ...rest] = parts;
+	if (!first) return [{ text: "Interrupted" }];
+	const remainder = first.code ? first.text : first.text.replace(IN_PROGRESS_VERB, "");
+	return [
+		{ text: "Interrupted: " },
+		...(remainder ? [{ ...first, text: remainder }] : []),
+		...rest,
+	];
+}
+
 export type ToolPresentation = {
 	message: ChatMessage;
 	payload: ToolPayload | null;

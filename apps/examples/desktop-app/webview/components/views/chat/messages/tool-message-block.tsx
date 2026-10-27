@@ -27,6 +27,7 @@ import { MessageImageCarousel } from "./image-carousel";
 import { getToolNameIcon } from "./tool-icons";
 import {
 	buildToolPresentation,
+	interruptedLabelParts,
 	extractRunCommandOutput,
 	extractSubmitSummaryText,
 	formatToolValue,
@@ -75,6 +76,8 @@ const ToolCallRow = memo(function ToolCallRow({
 	// A missing result can outlive its run. Only gate the running display;
 	// keep the message intact so a later result can still replace it.
 	const isRunning = inProgress && isRunActive;
+	// No result and the run is over: the app stopped or crashed mid-call.
+	const isInterrupted = inProgress && !isRunActive;
 	const isCommand = summary.kind === "command";
 	// submit_and_exit carries the run's final answer (scheduled tasks end with
 	// it), so surface it expanded and rendered as markdown rather than leaving
@@ -85,7 +88,9 @@ const ToolCallRow = memo(function ToolCallRow({
 		: "";
 	// The generic fallback label ("Submit and exit") describes the tool, not
 	// the moment; name the milestone the row represents instead.
-	const labelParts = isSubmit
+	const labelParts = isInterrupted
+		? interruptedLabelParts(summary.labelParts)
+		: isSubmit
 		? [
 				{
 					text: inProgress
@@ -217,13 +222,24 @@ const ToolCallRow = memo(function ToolCallRow({
 				icon={
 					hasError ? (
 						<AlertCircle className="size-4 text-destructive/80" />
+					) : isInterrupted ? (
+						<AlertCircle
+							aria-label="Interrupted"
+							className="size-4 text-amber-500/90"
+						/>
 					) : (
 						<Icon className="size-4" />
 					)
 				}
 				label={<ToolLabel isRunning={isRunning} parts={labelParts} />}
 				showDisclosureIcon={false}
-				status={hasError ? "error" : isRunning ? "running" : "success"}
+				status={
+					hasError || isInterrupted
+						? "error"
+						: isRunning
+							? "running"
+							: "success"
+				}
 			/>
 			<ToolActivityContent presentation="rail">
 				{details.length > 0 ? (

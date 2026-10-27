@@ -247,6 +247,33 @@ describe("ChatMessages tool disclosures", () => {
 		expect(container.querySelector(".cline-chat-tool-progress")).toBeNull();
 	});
 
+	it.each(["failed", "cancelled", "idle", "completed"] as const)(
+		"labels a call left without a result as Interrupted after a crash (%s)",
+		async (status) => {
+			const tool: ChatMessage = {
+				id: "crashed",
+				sessionId: "session-1",
+				role: "tool",
+				createdAt: 1,
+				content: JSON.stringify({
+					toolName: "run_commands",
+					input: { commands: ["Start-Sleep -Seconds 90"] },
+					result: null,
+				}),
+				meta: { toolName: "run_commands", hookEventName: "history_tool_use" },
+			};
+			await renderMessages([tool], { status });
+			const text = container.textContent ?? "";
+			expect(text).toContain("Interrupted");
+			expect(text).not.toMatch(/Running command|Ran command/);
+			expect(container.querySelector('[aria-label="Interrupted"]')).not.toBeNull();
+			// While its run is live the same call still reads as running.
+			await renderMessages([tool], { status: "running" });
+			expect(container.textContent ?? "").toContain("Running command");
+			expect(container.textContent ?? "").not.toContain("Interrupted");
+		},
+	);
+
 	it("keeps late results renderable after an inactive status", async () => {
 		const tool: ChatMessage = {
 			id: "late-result",

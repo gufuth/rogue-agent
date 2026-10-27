@@ -5,8 +5,29 @@ import {
 	buildToolPresentation,
 	extractSubmitSummaryText,
 	formatToolValue,
+	interruptedLabelParts,
 	parseToolPayload,
 } from "./tool-summaries";
+
+describe("interruptedLabelParts", () => {
+	it("drops the in-progress verb and says Interrupted", () => {
+		expect(
+			interruptedLabelParts([
+				{ text: "Running command " },
+				{ text: "npm test", code: true },
+			]),
+		).toEqual([
+			{ text: "Interrupted: " },
+			{ text: "command " },
+			{ text: "npm test", code: true },
+		]);
+		expect(interruptedLabelParts([{ text: "Reading file" }])).toEqual([
+			{ text: "Interrupted: " },
+			{ text: "file" },
+		]);
+		expect(interruptedLabelParts([])).toEqual([{ text: "Interrupted" }]);
+	});
+});
 
 // Label/parser/team behavior lives in the shared module and is covered by
 // sdk/packages/ui/tests/tool-summary.test.ts; these tests cover the app-local
