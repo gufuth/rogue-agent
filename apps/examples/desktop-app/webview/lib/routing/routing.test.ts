@@ -130,6 +130,8 @@ describe("error taxonomy", () => {
 		const kind = (message: string, status?: number) =>
 			classifyRoutingError({ message, status }).kind;
 		expect(kind("401 No auth credentials found")).toBe("auth");
+		// OpenRouter's reply to an unknown key, as the app saw it in Build 24.
+		expect(kind("User not found.")).toBe("auth");
 		expect(kind("Insufficient credits. Add more", 402)).toBe(
 			"insufficient_credit",
 		);
