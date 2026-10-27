@@ -37,6 +37,7 @@ import {
 	ToolPresets,
 	type ToolRoutingRule,
 } from "../../extensions/tools";
+import { createCommandApprovalFloorExtension } from "../../extensions/tools/command-approval-floor";
 import { createPlanModeCommandGuardExtension } from "../../extensions/tools/command-guard-extension";
 import {
 	AgentTeamsRuntime,
@@ -556,9 +557,16 @@ export class DefaultRuntimeBuilder implements RuntimeBuilder {
 						telemetry: telemetry ?? config.telemetry,
 					})
 				: undefined;
+		// Approval floor for run_commands (command-approval-floor.ts): known
+		// read-only commands never ask, a short deny list always asks. Added
+		// last so its policy wins over earlier hooks.
+		const commandApprovalFloor = normalized.enableTools
+			? createCommandApprovalFloorExtension()
+			: undefined;
 		const injectedExtensions = [
 			userInstructionPlugin,
 			planModeCommandGuard,
+			commandApprovalFloor,
 		].filter((extension) => extension !== undefined);
 		const runtimeExtensions =
 			injectedExtensions.length > 0
