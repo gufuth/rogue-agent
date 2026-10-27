@@ -29,7 +29,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useOAuthUserCode } from "@/hooks/use-oauth-user-code";
-import { openExternalUrl } from "@/lib/desktop-client";
+import { desktopClient, openExternalUrl } from "@/lib/desktop-client";
 import {
 	getProviderAuthKind,
 	isProviderConnected,
@@ -715,7 +715,62 @@ export function ProviderDetailContent({
 			updates.baseUrl = fieldValueToString(value);
 		}
 		onUpdate(updates);
+		if (field.path === "apiKey") checkSavedKey(fieldValueToString(value) ?? "");
 	};
+
+	// One cheap provider call right after a key is saved, so a bad key shows a
+	// plain error here instead of failing the first chat (KNOWN_ISSUES 7).
+	const [keyCheck, setKeyCheck] = useState<{
+		providerId: string;
+		state: "checking" | "ok" | "bad";
+		message: string;
+	} | null>(null);
+	const keyCheckSeqRef = useRef(0);
+	const checkSavedKey = (key: string) => {
+		const seq = ++keyCheckSeqRef.current;
+		const providerId = provider.id;
+		if (!key.trim()) {
+			setKeyCheck(null);
+			return;
+		}
+		setKeyCheck({ providerId, state: "checking", message: "Checking the key..." });
+		void desktopClient
+			.invoke<
+				| { checked: false }
+				| { checked: true; ok: boolean; message: string }
+			>("check_provider_key", { provider: providerId, api_key: key })
+			.then((result) => {
+				if (seq !== keyCheckSeqRef.current) return;
+				if (!result || !result.checked) {
+					setKeyCheck(null);
+					return;
+				}
+				setKeyCheck({
+					providerId,
+					state: result.ok ? "ok" : "bad",
+					message: result.message,
+				});
+			})
+			.catch(() => {
+				if (seq !== keyCheckSeqRef.current) return;
+				setKeyCheck(null);
+			});
+	};
+	const keyCheckNotice =
+		keyCheck && keyCheck.providerId === provider.id ? (
+			<p
+				className={cn(
+					"mt-2 text-xs",
+					keyCheck.state === "bad"
+						? "text-destructive"
+						: "text-muted-foreground",
+				)}
+				data-testid="provider-key-check"
+				role={keyCheck.state === "bad" ? "alert" : "status"}
+			>
+				{keyCheck.message}
+			</p>
+		) : null;
 
 	const handleDisconnect = () => {
 		// The persisted entry is being removed; clear the local drafts so
@@ -1006,6 +1061,7 @@ export function ProviderDetailContent({
 				</div>
 
 				{connectionSection}
+				{keyCheckNotice}
 			</div>
 
 			{/* Reserve usable space for model controls and rows. If the pane is too

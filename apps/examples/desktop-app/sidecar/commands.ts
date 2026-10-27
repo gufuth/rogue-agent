@@ -9,6 +9,7 @@ import {
 	statSync,
 } from "node:fs";
 import { homedir } from "node:os";
+import { checkProviderKey } from "./provider-key-check";
 import {
 	basename,
 	dirname,
@@ -3083,6 +3084,14 @@ export async function handleCommand(
 			configured: Boolean(result.voiceInput),
 		});
 		return result;
+	}
+	if (command === "check_provider_key") {
+		// One cheap call that says whether a just-saved key works (KNOWN_ISSUES
+		// 7). OpenRouter's key endpoint costs nothing. The key is never logged.
+		return await checkProviderKey(
+			String(args?.provider ?? "").trim(),
+			typeof args?.api_key === "string" ? args.api_key : "",
+		);
 	}
 	if (command === "save_provider_settings") {
 		const manager = new ProviderSettingsManager();
