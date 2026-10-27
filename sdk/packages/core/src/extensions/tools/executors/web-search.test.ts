@@ -6,7 +6,10 @@ import { DDG_SAMPLE_HTML } from "./__fixtures__/ddg-sample";
 import { type HostResolver, WebSourceLedger } from "./web-safety";
 import {
 	createWebSearchExecutor,
+	braveApiErrorMessage,
+	parseBraveApiJson,
 	parseBraveHtml,
+	readBraveApiKey,
 	parseDuckDuckGoHtml,
 	parseSearxngJson,
 	unwrapDuckDuckGoUrl,
@@ -271,6 +274,80 @@ describe("createWebSearchExecutor", () => {
 		await expect(missing("hello", undefined, ctx())).rejects.toThrow(
 			/ROGUE_SEARXNG_URL/,
 		);
+	});
+});
+
+describe("Brave Search API route", () => {
+	// Built at run time so no key-shaped literal sits in the source.
+	const fakeKey = ["test", "key", String(Date.now())].join("-");
+	const apiBody = JSON.stringify({
+		web: {
+			results: [
+				{ title: "Tauri <strong>CSP</strong>", url: "https://v2.tauri.app/security/csp/", description: "Content <strong>security</strong> policy" },
+				{ title: "bad", url: "javascript:alert(1)", description: "" },
+			],
+		},
+	});
+
+	it("is used automatically when a key exists, sends the key only as a header, never prints it", async () => {
+		const seen: { url: string; headers: Record<string, string> }[] = [];
+		const impl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+			seen.push({ url: String(input), headers: init?.headers as Record<string, string> });
+			return new Response(apiBody, { status: 200, headers: { "content-type": "application/json" } });
+		});
+		const exec = createWebSearchExecutor({ fetchImpl: impl, braveApiKey: () => fakeKey });
+		const out = await exec("tauri csp", 3, ctx());
+		expect(seen[0]?.url).toBe("https://api.search.brave.com/res/v1/web/search?q=tauri+csp&count=3");
+		expect(seen[0]?.headers["X-Subscription-Token"]).toBe(fakeKey);
+		expect(seen[0]?.url).not.toContain(fakeKey);
+		expect(out).toContain("Provider: Brave Search API (documented, with key)");
+		expect(out).toContain("Results: 1");
+		expect(out).toContain("Tauri CSP");
+		expect(out).not.toContain(fakeKey);
+	});
+
+	it("without a key uses the key-free route, and its blocked message offers the API key", async () => {
+		const { impl, calls } = fakeFetch("<div class='anomaly-modal'>challenge</div>", { status: 202 });
+		const exec = createWebSearchExecutor({
+			fetchImpl: impl,
+			resolver: publicResolver,
+			braveApiKey: () => undefined,
+		});
+		const err = (await exec("x", undefined, ctx()).catch((e: Error) => e)) as Error;
+		expect(calls[0]).toContain("html.duckduckgo.com");
+		expect(err.message).toContain("Web search is blocked right now");
+		expect(err.message).toContain("brave-search-api-key.txt");
+	});
+
+	it("names the problem in plain words on a refused key or a rate limit, without the key", async () => {
+		for (const status of [401, 429]) {
+			const impl = vi.fn(async () => new Response("{}", { status }));
+			const exec = createWebSearchExecutor({ fetchImpl: impl, braveApiKey: () => fakeKey });
+			const err = (await exec("x", undefined, ctx()).catch((e: Error) => e)) as Error;
+			expect(err.message).toBe(braveApiErrorMessage(status));
+			expect(err.message).not.toContain(fakeKey);
+		}
+		expect(braveApiErrorMessage(401)).toContain("turned the key down");
+		expect(braveApiErrorMessage(429)).toContain("rate limit");
+	});
+
+	it("asks for a key when brave-api is chosen but none is set", async () => {
+		const exec = createWebSearchExecutor({ provider: "brave-api", braveApiKey: () => undefined });
+		await expect(exec("x", undefined, ctx())).rejects.toThrow(/no key is set/);
+	});
+
+	it("reads the key from env first, then the settings file, and parses results", async () => {
+		const { mkdtempSync, writeFileSync } = await import("node:fs");
+		const { tmpdir } = await import("node:os");
+		const { join } = await import("node:path");
+		const dir = mkdtempSync(join(tmpdir(), "rogue-brave-"));
+		expect(readBraveApiKey({}, dir)).toBeUndefined();
+		writeFileSync(join(dir, "brave-search-api-key.txt"), `  ${fakeKey}\n`);
+		expect(readBraveApiKey({}, dir)).toBe(fakeKey);
+		expect(readBraveApiKey({ ROGUE_BRAVE_SEARCH_API_KEY: "env-wins" }, dir)).toBe("env-wins");
+		expect(parseBraveApiJson(apiBody)).toEqual([
+			{ title: "Tauri CSP", url: "https://v2.tauri.app/security/csp/", snippet: "Content security policy" },
+		]);
 	});
 });
 

@@ -15,6 +15,14 @@
  *    fallback to a different, ordinary results page. It is not a way around a
  *    challenge: if Brave also answers with a challenge, the tool stops and says
  *    so. Turn the fallback off with `ROGUE_WEB_SEARCH_FALLBACK=off`.
+ *  - `brave-api`: the documented Brave Search API
+ *    (https://api.search.brave.com/res/v1/web/search, header
+ *    X-Subscription-Token). Chosen automatically whenever a key is found in
+ *    ROGUE_BRAVE_SEARCH_API_KEY or `<data dir>/settings/brave-search-api-key.txt`.
+ *    Without a key the key-free routes above are used. Measured 27 Oct 2026:
+ *    DuckDuckGo answers this app's honest user agent with an HTTP 202 bot
+ *    check and Brave's HTML page answers 429, so key-free search is blocked
+ *    from this machine; the key path is the one that works.
  *  - `searxng`: a SearXNG instance the user runs or trusts, JSON output.
  *    Configure with `ROGUE_SEARXNG_URL` (or the `searxngUrl` option). That
  *    address is the user's own setting, so it is exempt from the private
@@ -25,7 +33,10 @@
  * hit is recorded in the same per-session source ledger as fetched pages.
  */
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { AgentToolContext } from "@cline/shared";
+import { resolveClineDataDir } from "@cline/shared/storage";
 import type { WebSearchExecutor } from "../types";
 import { DEFAULT_WEB_USER_AGENT } from "./web-fetch";
 import {
@@ -39,7 +50,65 @@ import {
 	wrapUntrusted,
 } from "./web-safety";
 
-export type WebSearchProvider = "duckduckgo" | "searxng";
+export type WebSearchProvider = "duckduckgo" | "searxng" | "brave-api";
+
+/** Documented Brave Search API (needs a key; free tier available). */
+export const BRAVE_API_ENDPOINT = "https://api.search.brave.com/res/v1/web/search";
+export const BRAVE_API_KEY_FILE = "brave-search-api-key.txt";
+
+/**
+ * Where the Brave Search API key comes from, checked on every search so a
+ * key added while the app runs is picked up. Env ROGUE_BRAVE_SEARCH_API_KEY
+ * wins, then `<data dir>/settings/brave-search-api-key.txt`. The key is
+ * never logged or returned in tool output.
+ */
+export function readBraveApiKey(
+	env: Record<string, string | undefined>,
+	settingsDir: string | undefined,
+): string | undefined {
+	const fromEnv = env.ROGUE_BRAVE_SEARCH_API_KEY?.trim();
+	if (fromEnv) return fromEnv;
+	if (!settingsDir) return undefined;
+	try {
+		const text = readFileSync(join(settingsDir, BRAVE_API_KEY_FILE), "utf8").trim();
+		return text || undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+export function parseBraveApiJson(json: string): WebSearchResultItem[] {
+	let data: unknown;
+	try {
+		data = JSON.parse(json);
+	} catch {
+		throw new Error("Brave Search API did not return JSON.");
+	}
+	const results = (data as { web?: { results?: unknown } }).web?.results;
+	if (!Array.isArray(results)) return [];
+	const items: WebSearchResultItem[] = [];
+	for (const r of results) {
+		if (!r || typeof r !== "object") continue;
+		const rec = r as Record<string, unknown>;
+		const url = typeof rec.url === "string" ? rec.url : "";
+		if (!/^https?:\/\//i.test(url)) continue;
+		items.push({
+			title: typeof rec.title === "string" ? stripTags(rec.title) : "",
+			url,
+			snippet: typeof rec.description === "string" ? stripTags(rec.description) : "",
+		});
+	}
+	return items;
+}
+
+/** Plain words for a Brave Search API refusal. Never includes the key. */
+export function braveApiErrorMessage(status: number): string {
+	if (status === 401 || status === 403 || status === 422)
+		return `The Brave Search API turned the key down (HTTP ${status}). Check the key in ${BRAVE_API_KEY_FILE} or ROGUE_BRAVE_SEARCH_API_KEY.`;
+	if (status === 429)
+		return "The Brave Search API says the key is over its rate limit (HTTP 429). Wait a minute, or check the plan's monthly limit.";
+	return `The Brave Search API returned HTTP ${status}.`;
+}
 
 export interface WebSearchResultItem {
 	title: string;
@@ -61,6 +130,8 @@ export interface WebSearchExecutorOptions {
 	userAgent?: string;
 	/** Try Brave's public results page when DuckDuckGo refuses. Default true; env ROGUE_WEB_SEARCH_FALLBACK=off disables. */
 	fallback?: boolean;
+	/** Brave Search API key. Default: read on each search via readBraveApiKey. */
+	braveApiKey?: () => string | undefined;
 	sourceLedger?: WebSourceLedger;
 	resolver?: HostResolver;
 	fetchImpl?: typeof fetch;
@@ -171,7 +242,7 @@ export function searchBlockedMessage(
 		"Web search is blocked right now.",
 		`${why.trim()}${fallbackTried ? "" : " The Brave fallback is switched off."}`.trim(),
 		"Rogue Agent does not try to get past a bot check.",
-		"What you can do: (1) ask the user for the page address and use fetch_web_content on it; (2) wait a few minutes and search again; (3) ask the user to set up a SearXNG server they trust: set ROGUE_WEB_SEARCH_PROVIDER=searxng and ROGUE_SEARXNG_URL=<its address> (see CONFIG_GUIDE.md).",
+		`What you can do: (1) ask the user for the page address and use fetch_web_content on it; (2) ask the user to add a Brave Search API key (free tier at https://brave.com/search/api/): save it in ${BRAVE_API_KEY_FILE} in the app's settings folder, and search uses the documented API from then on; (3) ask the user to set up a SearXNG server they trust: set ROGUE_WEB_SEARCH_PROVIDER=searxng and ROGUE_SEARXNG_URL=<its address> (see CONFIG_GUIDE.md).`,
 	].join(" ");
 }
 
@@ -212,8 +283,26 @@ export function createWebSearchExecutor(
 ): WebSearchExecutor {
 	const env = typeof process === "undefined" ? {} : process.env;
 	const envProvider = env.ROGUE_WEB_SEARCH_PROVIDER?.trim().toLowerCase();
-	const provider: WebSearchProvider =
-		options.provider ?? (envProvider === "searxng" ? "searxng" : "duckduckgo");
+	const explicitProvider: WebSearchProvider | undefined =
+		options.provider ??
+		(envProvider === "searxng"
+			? "searxng"
+			: envProvider === "brave-api"
+				? "brave-api"
+				: envProvider === "duckduckgo"
+					? "duckduckgo"
+					: undefined);
+	const braveKey =
+		options.braveApiKey ??
+		(() => {
+			let settingsDir: string | undefined;
+			try {
+				settingsDir = join(resolveClineDataDir(), "settings");
+			} catch {
+				settingsDir = undefined;
+			}
+			return readBraveApiKey(env, settingsDir);
+		});
 	const searxngUrl = options.searxngUrl ?? env.ROGUE_SEARXNG_URL?.trim();
 	const timeoutMs = options.timeoutMs ?? 10000;
 	const defaultMax = options.maxResults ?? 8;
@@ -241,7 +330,44 @@ export function createWebSearchExecutor(
 
 		let items: WebSearchResultItem[];
 		let providerLabel: string;
-		if (provider === "searxng") {
+		const key = explicitProvider === undefined || explicitProvider === "brave-api"
+			? braveKey()
+			: undefined;
+		const provider: WebSearchProvider =
+			explicitProvider ?? (key ? "brave-api" : "duckduckgo");
+		if (provider === "brave-api") {
+			if (!key) {
+				throw new Error(
+					`Search provider is brave-api but no key is set. Put a Brave Search API key in ${BRAVE_API_KEY_FILE} in the app's settings folder, or set ROGUE_BRAVE_SEARCH_API_KEY. Free keys: https://brave.com/search/api/`,
+				);
+			}
+			providerLabel = "Brave Search API (documented, with key)";
+			const target = new URL(BRAVE_API_ENDPOINT);
+			target.searchParams.set("q", q);
+			target.searchParams.set("count", String(limit));
+			const controller = new AbortController();
+			const timer = setTimeout(() => controller.abort(), timeoutMs);
+			const onAbort = () => controller.abort();
+			context.signal?.addEventListener("abort", onAbort);
+			try {
+				const response = await (options.fetchImpl ?? fetch)(target.toString(), {
+					headers: {
+						Accept: "application/json",
+						"User-Agent": userAgent,
+						"X-Subscription-Token": key,
+					},
+					signal: controller.signal,
+				});
+				if (!response.ok) throw new Error(braveApiErrorMessage(response.status));
+				const text = await response.text();
+				if (text.length > maxBytes)
+					throw new Error("Brave Search API response too large.");
+				items = parseBraveApiJson(text);
+			} finally {
+				clearTimeout(timer);
+				context.signal?.removeEventListener("abort", onAbort);
+			}
+		} else if (provider === "searxng") {
 			if (!searxngUrl) {
 				throw new Error(
 					"Search provider is searxng but no instance is configured. Set ROGUE_SEARXNG_URL, or unset ROGUE_WEB_SEARCH_PROVIDER to use DuckDuckGo.",
