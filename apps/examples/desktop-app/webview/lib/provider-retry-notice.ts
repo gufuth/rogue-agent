@@ -107,9 +107,9 @@ export function describeProviderRetryCountdown(
 			: "";
 	const left = providerRetrySecondsLeft(wait, elapsedMs);
 	if (left > 0) {
-		return `Provider is slow to respond. Waiting ${left} s, then retrying${count}.`;
+		return `Provider busy. Waiting ${left} s, then retrying${count}.`;
 	}
-	return `Provider is slow to respond. Retrying${count}.`;
+	return `Provider busy. Retrying${count}.`;
 }
 
 /** Run strip detail while a resend is pending. */
@@ -119,7 +119,7 @@ export function describeProviderRetryWait(wait: ProviderRetryWait): string {
 			? ` (attempt ${wait.attempt} of ${wait.maxAttempts})`
 			: "";
 	if (wait.delayMs !== undefined && wait.delayMs > 0) {
-		return `Provider is slow to respond. Waiting ${seconds(wait.delayMs)}, then retrying${count}.`;
+		return `Provider busy. Waiting ${seconds(wait.delayMs)}, then retrying${count}.`;
 	}
-	return `Provider is slow to respond. Retrying${count}.`;
+	return `Provider busy. Retrying${count}.`;
 }

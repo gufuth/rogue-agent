@@ -208,7 +208,7 @@ describe("AgentStatus provider retry countdown", () => {
 		delayMs: 3000,
 	};
 	const label =
-		"Provider is slow to respond. Waiting 3 s, then retrying (attempt 4 of 6).";
+		"Provider busy. Waiting 3 s, then retrying (attempt 4 of 6).";
 
 	afterEach(() => {
 		vi.useRealTimers();
@@ -245,19 +245,19 @@ describe("AgentStatus provider retry countdown", () => {
 
 		await act(async () => vi.advanceTimersByTime(1000));
 		expect(countdownText()).toBe(
-			"Provider is slow to respond. Waiting 2 s, then retrying (attempt 4 of 6).",
+			"Provider busy. Waiting 2 s, then retrying (attempt 4 of 6).",
 		);
 		await act(async () => vi.advanceTimersByTime(1000));
 		expect(countdownText()).toContain("Waiting 1 s");
 		await act(async () => vi.advanceTimersByTime(1000));
 		expect(countdownText()).toBe(
-			"Provider is slow to respond. Retrying (attempt 4 of 6).",
+			"Provider busy. Retrying (attempt 4 of 6).",
 		);
 		// At 0 the one timer is gone and the copy never goes negative.
 		expect(vi.getTimerCount()).toBe(baseline - 1);
 		await act(async () => vi.advanceTimersByTime(5000));
 		expect(countdownText()).toBe(
-			"Provider is slow to respond. Retrying (attempt 4 of 6).",
+			"Provider busy. Retrying (attempt 4 of 6).",
 		);
 	});
 
@@ -394,7 +394,7 @@ describe("AgentStatus still-thinking count-up (build 19)", () => {
 	it("gives way to a provider retry countdown", async () => {
 		vi.useFakeTimers();
 		vi.setSystemTime(10_000);
-		const retryLabel = "Provider is slow to respond. Retrying.";
+		const retryLabel = "Provider busy. Retrying.";
 		await act(async () =>
 			root.render(
 				<AgentStatus

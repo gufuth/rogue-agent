@@ -6,7 +6,11 @@ import { describe, expect, it } from "vitest";
 import { describeRunFailure } from "../run-error";
 import { classifyRoutingError } from "./error-taxonomy";
 import { renderHandoffPrompt } from "./handoff";
-import { describeAttempts, readProviderSignal } from "./provider-signals";
+import {
+	describeAttempts,
+	providerRetryRecoveredNote,
+	readProviderSignal,
+} from "./provider-signals";
 import { decideRetry } from "./retry-policy";
 import { createRoutingController } from "./routing-controller";
 import { createMemoryRoutingStore, createRoutingLog } from "./routing-log";
@@ -286,5 +290,15 @@ describe("retry wording and provider signals", () => {
 			"The request was sent 6 times, about 2s, 4s, 8s, 16s and 32s apart.",
 		);
 		expect(describeAttempts(1, [])).toBe("");
+	});
+
+	it("leaves a short plain note after an automatic retry went through", () => {
+		expect(providerRetryRecoveredNote(2)).toBe(
+			"Provider busy, retried automatically. It went through on the 2nd try.",
+		);
+		expect(providerRetryRecoveredNote(3)).toContain("3rd try");
+		expect(providerRetryRecoveredNote(6)).toContain("6th try");
+		expect(providerRetryRecoveredNote(11)).toContain("11th try");
+		expect(providerRetryRecoveredNote(21)).toContain("21st try");
 	});
 });

@@ -33,7 +33,10 @@ import {
 	isAppNotePrompt,
 	RETRY_CONTINUATION_PROMPT,
 } from "@/lib/routing/handoff";
-import type { ProviderSignal } from "@/lib/routing/provider-signals";
+import {
+	type ProviderSignal,
+	providerRetryRecoveredNote,
+} from "@/lib/routing/provider-signals";
 import { createRoutingController } from "@/lib/routing/routing-controller";
 import { createRoutingLog } from "@/lib/routing/routing-log";
 import { toOpenRouterRouting } from "@/lib/routing/routing-settings";
@@ -438,6 +441,21 @@ export function useRoutingEngine(params: Params) {
 								intervalsMs: signal.intervalsMs,
 							}
 						: null;
+				// Build 25: the live "Provider busy" line in the run strip is gone
+				// once the resend goes through, so a turn that needed it looked
+				// like any other. Leave one short note; a failure banner wins.
+				if (signal.outcome === "recovered") {
+					setBanner((b) =>
+						b && b.kind !== "info"
+							? b
+							: {
+									kind: "info",
+									headline: providerRetryRecoveredNote(signal.attempts),
+									retry: null,
+									candidates: [],
+								},
+					);
+				}
 				logged = true;
 				continue;
 			}

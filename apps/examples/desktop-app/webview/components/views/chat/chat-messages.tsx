@@ -314,7 +314,7 @@ function ChatMessagesImpl({
 	// Truthful working detail. While the SDK or the agent loop waits to
 	// resend a failed provider request, the runtime says so live
 	// (provider_retry_wait / provider_error_retry) and the chat session hook
-	// puts that wait in activityLabel ("Provider is slow to respond. Retrying
+	// puts that wait in activityLabel ("Provider busy. Retrying
 	// (attempt 3 of 6)."), cleared when the resend goes through. The app's own
 	// retry resend is named from the transcript below.
 	const mascotWorkingDetail =

@@ -85,7 +85,7 @@ describe("describeProviderRetryWait", () => {
 				delayMs: 8000,
 			}),
 		).toBe(
-			"Provider is slow to respond. Waiting 8 s, then retrying (attempt 3 of 6).",
+			"Provider busy. Waiting 8 s, then retrying (attempt 3 of 6).",
 		);
 	});
 
@@ -96,15 +96,15 @@ describe("describeProviderRetryWait", () => {
 				attempt: 3,
 				maxAttempts: 6,
 			}),
-		).toBe("Provider is slow to respond. Retrying (attempt 3 of 6).");
+		).toBe("Provider busy. Retrying (attempt 3 of 6).");
 	});
 
 	it("says only Retrying when no number is known", () => {
 		expect(describeProviderRetryWait({ phase: "started" })).toBe(
-			"Provider is slow to respond. Retrying.",
+			"Provider busy. Retrying.",
 		);
 		expect(describeProviderRetryWait({ phase: "started", delayMs: 812 })).toBe(
-			"Provider is slow to respond. Waiting 1 s, then retrying.",
+			"Provider busy. Waiting 1 s, then retrying.",
 		);
 	});
 });
@@ -119,7 +119,7 @@ describe("describeProviderRetryCountdown", () => {
 
 	it("counts whole seconds down from the receive time", () => {
 		expect(describeProviderRetryCountdown(wait, 0)).toBe(
-			"Provider is slow to respond. Waiting 8 s, then retrying (attempt 4 of 6).",
+			"Provider busy. Waiting 8 s, then retrying (attempt 4 of 6).",
 		);
 		expect(providerRetrySecondsLeft(wait, 999)).toBe(8);
 		expect(providerRetrySecondsLeft(wait, 1000)).toBe(7);
@@ -130,7 +130,7 @@ describe("describeProviderRetryCountdown", () => {
 		expect(providerRetrySecondsLeft(wait, 8000)).toBe(0);
 		expect(providerRetrySecondsLeft(wait, 60_000)).toBe(0);
 		expect(describeProviderRetryCountdown(wait, 60_000)).toBe(
-			"Provider is slow to respond. Retrying (attempt 4 of 6).",
+			"Provider busy. Retrying (attempt 4 of 6).",
 		);
 	});
 
@@ -139,7 +139,7 @@ describe("describeProviderRetryCountdown", () => {
 			describeProviderRetryWait(wait),
 		);
 		expect(describeProviderRetryCountdown({ phase: "started" }, 0)).toBe(
-			"Provider is slow to respond. Retrying.",
+			"Provider busy. Retrying.",
 		);
 		expect(providerRetrySecondsLeft(wait, -500)).toBe(8);
 	});

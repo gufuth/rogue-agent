@@ -2646,12 +2646,12 @@ describe("ChatMessages thinking indicator", () => {
 	it("names a pending provider resend in the Working strip", async () => {
 		await renderMessages([userMessage], {
 			status: "running",
-			activityLabel: "Provider is slow to respond. Retrying (attempt 3 of 6).",
+			activityLabel: "Provider busy. Retrying (attempt 3 of 6).",
 		});
 		expect(strip()?.getAttribute("data-mascot-state")).toBe("working");
 		expect(strip()?.textContent).toContain("Working");
 		expect(stripDetail()).toBe(
-			"Provider is slow to respond. Retrying (attempt 3 of 6).",
+			"Provider busy. Retrying (attempt 3 of 6).",
 		);
 	});
 
@@ -2677,7 +2677,7 @@ describe("ChatMessages thinking indicator", () => {
 
 	it("counts the resend wait down only while that wait is the activity label", async () => {
 		const label =
-			"Provider is slow to respond. Waiting 8 s, then retrying (attempt 4 of 6).";
+			"Provider busy. Waiting 8 s, then retrying (attempt 4 of 6).";
 		const providerRetryCountdown = {
 			wait: {
 				phase: "started" as const,

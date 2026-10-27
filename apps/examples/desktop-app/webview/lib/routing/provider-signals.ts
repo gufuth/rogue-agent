@@ -41,6 +41,26 @@ export function readProviderSignal(metadata: unknown): ProviderSignalBody | null
 	};
 }
 
+/**
+ * The note left in the chat after the model layer resent a request on its own
+ * and it went through (Build 25), e.g. "Provider busy, retried automatically.
+ * It went through on the 3rd try."
+ */
+export function providerRetryRecoveredNote(attempts: number): string {
+	const n = Math.max(2, Math.floor(attempts));
+	const suffix =
+		n % 100 >= 11 && n % 100 <= 13
+			? "th"
+			: n % 10 === 1
+				? "st"
+				: n % 10 === 2
+				? "nd"
+				: n % 10 === 3
+					? "rd"
+					: "th";
+	return `Provider busy, retried automatically. It went through on the ${n}${suffix} try.`;
+}
+
 const seconds = (ms: number) =>
 	ms < 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms / 1000)}s`;
 
