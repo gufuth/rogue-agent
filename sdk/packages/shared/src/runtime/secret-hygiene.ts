@@ -74,7 +74,9 @@ const SECRET_PATTERNS: RegExp[] = [
 	/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
 	/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
 	new RegExp(
-		`\\b(${PROVIDER_KEY_ENV_NAMES.join("|")})(["']?\\s*[:=]\\s*["']?)[^\\s"',;}]{8,}`,
+		// The value stops at a backslash too, so masking text that is already
+		// JSON-encoded never eats the escape in front of a closing quote.
+		`\\b(${PROVIDER_KEY_ENV_NAMES.join("|")})(["']?\\s*[:=]\\s*["']?)[^\\s"',;}\\\\]{8,}`,
 		"gi",
 	),
 ];

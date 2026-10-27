@@ -40,6 +40,17 @@ describe("withoutProviderKeys", () => {
 });
 
 describe("redactSecretText", () => {
+	it("keeps JSON-encoded text valid when a named key sits before an escaped quote", () => {
+		const name = join("OPENAI", "_API_KEY");
+		const encoded = JSON.stringify({ text: `${name}="abcdefgh12345678"` });
+		const masked = redactSecretText(encoded);
+		expect(() => JSON.parse(masked)).not.toThrow();
+		const fake = join("sk-or-v1-", "0123456789abcdef");
+		const encoded2 = JSON.stringify({ text: `${name}=${fake}"` });
+		const masked2 = redactSecretText(encoded2);
+		expect(() => JSON.parse(masked2)).not.toThrow();
+		expect(masked2).not.toContain(fake);
+	});
 	const fakeOr = join("sk-", "or-v1-", "a1b2".repeat(16));
 
 	it("masks an OpenRouter key inside text", () => {

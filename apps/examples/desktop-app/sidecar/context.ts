@@ -19,6 +19,7 @@ import {
 	type AgentEvent,
 	HUB_CLIENT_TOOL_APPROVAL_CAPABILITY,
 	isGeneratedMedia,
+	redactSecretText,
 } from "@cline/shared";
 import {
 	discardAllTrackedAttachments,
@@ -228,7 +229,10 @@ function appendSessionChunk(
 	ts: number,
 ): void {
 	const path = sessionLogPath(sessionId);
-	const line = `${JSON.stringify({ ts, stream, chunk })}\n`;
+	// Mask keys before the chunk reaches disk (KNOWN_ISSUES 6). A key split
+	// across two chunks is not caught here; the session transcript is masked
+	// whole when it is saved.
+	const line = `${JSON.stringify({ ts, stream, chunk: redactSecretText(chunk) })}\n`;
 	const tail = sessionLogWriteTails.get(sessionId) ?? Promise.resolve();
 	const next = tail
 		.then(async () => {

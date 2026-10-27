@@ -14,7 +14,7 @@
  */
 
 import { join } from "node:path";
-import type { HubEventEnvelope } from "@cline/shared";
+import { type HubEventEnvelope, redactSecretText } from "@cline/shared";
 import { loadSqliteDb, type SqliteDb } from "@cline/shared/db";
 import { resolveDbDataDir } from "@cline/shared/storage";
 
@@ -102,7 +102,9 @@ export class HubEventLogStore {
 		}
 		const createdAt = envelope.timestamp ?? Date.now();
 		// Stored without `sequence`; stamped from the rowid on read/return.
-		const envelopeJson = JSON.stringify(envelope);
+		// Keys are masked before the event is stored (KNOWN_ISSUES 6). Live clients
+		// still get the event as sent; only the stored copy is masked.
+		const envelopeJson = redactSecretText(JSON.stringify(envelope));
 		const inserted = this.db
 			.prepare(
 				`INSERT INTO hub_events (event, session_id, envelope_json, created_at)

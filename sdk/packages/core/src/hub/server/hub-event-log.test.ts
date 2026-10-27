@@ -22,6 +22,17 @@ function envelope(
 }
 
 describe("HubEventLogStore", () => {
+	it("masks keys in the stored copy of an event", () => {
+		const fake = ["sk", "or", "v1", "0123456789abcdef0123"].join("-");
+		const log = new HubEventLogStore({ dbPath: ":memory:" });
+		const sent = envelope("run.started", "s1", { text: `echo ${fake}` });
+		const returned = log.append(sent);
+		expect(JSON.stringify(returned)).toContain(fake);
+		const stored = JSON.stringify(log.listAfter(0, { sessionId: "s1" }, 10));
+		expect(stored).not.toContain(fake);
+		expect(stored).toContain("[REDACTED]");
+		log.close();
+	});
 	it("opens its database in WAL mode", () => {
 		const dbPath = join(
 			mkdtempSync(join(tmpdir(), "cline-hub-events-")),
