@@ -13,6 +13,7 @@ Scripts live in the `scripts` folder of this skill (the skill root is given with
 
 ## Rules (always)
 1. **Doctor first.** Before offering or running any media action, run `doctor.ps1` and read its JSON. Only offer what it says is `found`. Do not guess.
+   When this skill says to run `ffprobe`, `yt-dlp`, `scenedetect`, `auto-editor`, `whisper-cli` or `python` directly, use the full `path` the doctor reported for it, in quotes (`& "C:\path\tool.exe" ...` in PowerShell). The bare name may not work. The scripts find FFmpeg on their own.
 2. **Missing tool:** tell the user the exact `installHint` from the doctor (for example `winget install Gyan.FFmpeg`). Never install anything yourself.
 3. **Never touch the source.** Outputs go to a `media-out` folder next to the input, with a new name. Never use `-y`, never write over a file.
 4. **Say it, then run it.** Before each job, tell the user in one plain line what will happen and show the exact command. The scripts print both.
