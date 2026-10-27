@@ -1,0 +1,28 @@
+[package]
+name = "rogue-killtree"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Ends a Windows process and every process it started, without the 1-8 s start-up cost of taskkill."
+license = "Apache-2.0"
+
+[[bin]]
+name = "rogue-killtree"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+	"Win32_Foundation",
+	"Win32_System_Diagnostics_ToolHelp",
+	"Win32_System_Threading",
+] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Standalone crate: keep it out of any parent workspace.
+[workspace]

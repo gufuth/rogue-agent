@@ -32,6 +32,7 @@ import {
 } from "../../../runtime/process-start-token";
 import { TimeoutError } from "../helpers";
 import type { ShellExecutor } from "../types";
+import { killTreeWithHelper } from "./windows-kill-tree";
 import {
 	type BackgroundCommandDetails,
 	clampCommandLabel,
@@ -789,6 +790,9 @@ function spawnAndCollect(
 		const killProcessTree = async (): Promise<void> => {
 			if (!childPid) return;
 			if (isWindows) {
+				// The bundled helper ends the tree in well under a second; taskkill
+				// needs 1-8 s here before it touches anything (Build 25, gap 4).
+				if (await killTreeWithHelper(childPid)) return;
 				await new Promise<void>((done) => {
 					let finished = false;
 					let killer: ReturnType<typeof spawn>;

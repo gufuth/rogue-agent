@@ -955,6 +955,16 @@ fn spawn_desktop_backend_process(context: &AppContext) -> Result<Child, String> 
     if let Some(cli_path) = cli_path.as_ref() {
         command.env("CLINE_DESKTOP_CLI_PATH", cli_path);
     }
+    // Build 25: the command runner ends a cancelled command's process tree with
+    // this helper; taskkill needs 1-8 s on some machines before it acts.
+    let killtree = context
+        .resource_dir
+        .join("bin")
+        .join("killtree")
+        .join("rogue-killtree.exe");
+    if killtree.is_file() {
+        command.env("ROGUE_KILLTREE_EXE", &killtree);
+    }
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

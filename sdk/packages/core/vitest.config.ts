@@ -5,6 +5,7 @@ export default defineConfig({
 		environment: "node",
 		include: ["src/**/*.test.ts"],
 		exclude: ["src/**/*.e2e.test.ts"],
+		setupFiles: ["./vitest.setup.killtree.ts"],
 		// Process, Git, and SQLite integration coverage shares this suite with
 		// pure unit tests. Windows hosted runners regularly exceed Vitest's 5s
 		// default while starting those processes, so retain a bounded but realistic

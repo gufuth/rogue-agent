@@ -18,6 +18,7 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { killTreeWithHelper } from "./windows-kill-tree";
 import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -162,7 +163,8 @@ export async function listBackgroundCommands(
 		.sort((a, b) => a.startedAtMs - b.startedAtMs);
 }
 
-function killTree(pid: number): Promise<void> {
+async function killTree(pid: number): Promise<void> {
+	if (process.platform === "win32" && (await killTreeWithHelper(pid))) return;
 	return new Promise((resolve) => {
 		if (process.platform === "win32") {
 			const killer = spawn("taskkill.exe", ["/PID", String(pid), "/T", "/F"], {
