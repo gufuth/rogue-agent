@@ -15,14 +15,22 @@ export function formatRunError(
 ): string {
 	// Build 25: OpenRouter's whole 401 body for a key it does not know is
 	// "User not found.", which reads as an account problem. Say what it means.
-	const description = /^(the run failed:?\s*)?user not found\.?$/i.test(
+	const unknownKey = /^(the run failed:?\s*)?user not found\.?$/i.test(
 		detail.trim(),
-	)
+	);
+	const description = unknownKey
 		? "the provider did not accept the API key."
 		: detail.trim();
-	const guidance = resolveCredentialFailureHint(providerId, providerAuth);
+	// The hint for an unknown key does not depend on provider auth facts: the
+	// saved transcript error carries none, the live error does, and when the
+	// two read differently the chat showed both (measured live, Build 25).
+	const guidance = unknownKey
+		? "Check the API key in Settings → Providers, then try again."
+		: resolveCredentialFailureHint(providerId, providerAuth);
+	// Text that already ends in a hint is not given a second one.
 	const looksCredentialRelated =
-		!description || isCredentialFailure(description);
+		(!description || isCredentialFailure(description)) &&
+		!/then try again\.?$/i.test(description);
 	return [
 		description
 			? description.startsWith("The run failed")

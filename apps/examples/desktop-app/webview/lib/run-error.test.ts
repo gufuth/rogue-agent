@@ -23,6 +23,18 @@ describe("formatRunError", () => {
 			expect(formatted).toContain("Settings → Providers");
 		},
 	);
+	it("reads the same for the saved error (no auth facts) and the live one, so only one shows", () => {
+		// Live Build 25: the saved bubble had no providerAuth and said "Sign in
+		// again using your provider's authentication method", the live error
+		// said "Check your model connection", and both were shown.
+		const live = formatRunError("User not found.", "openrouter", {
+			providerId: "openrouter",
+		});
+		const saved = formatRunError("User not found.", "openrouter");
+		expect(saved).toBe(live);
+		expect(saved).not.toMatch(/Sign in again/);
+		expect(formatRunError(live, "openrouter")).toBe(live);
+	});
 	it("gives a 500 with only 'Internal Server Error' a plain line, raw text under Details", () => {
 		const failure = describeRunFailure("The run failed: Internal Server Error");
 		expect(failure.message).toContain("had a problem on its side");
