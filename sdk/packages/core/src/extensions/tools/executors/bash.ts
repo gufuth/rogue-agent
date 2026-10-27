@@ -23,6 +23,7 @@ import {
 	type AgentToolContext,
 	getDefaultShell,
 	getShellInvocation,
+	withoutProviderKeys,
 	withWindowsSystemPath,
 } from "@cline/shared";
 import {
@@ -734,7 +735,12 @@ function spawnAndCollect(
 		const child = spawn(config.executable, config.args, {
 			cwd: config.cwd,
 			// A trimmed launcher environment must not leave bare `powershell` unresolvable.
-			env: withWindowsSystemPath({ ...process.env, ...config.env }),
+			// Provider API keys in the app's own environment are not handed to
+			// commands the agent runs (KNOWN_ISSUES 3).
+			env: withWindowsSystemPath({
+				...withoutProviderKeys(process.env),
+				...config.env,
+			}),
 			stdio: ["pipe", "pipe", "pipe"],
 			detached: !isWindows,
 			// Prevent a console window from flashing on Windows when the

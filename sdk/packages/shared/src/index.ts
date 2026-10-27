@@ -553,6 +553,13 @@ export {
 	windowsSystemPathEntries,
 	withWindowsSystemPath,
 } from "./runtime/windows-system-path";
+export {
+	isProviderKeyEnvName,
+	PROVIDER_KEY_ENV_NAMES,
+	redactSecretText,
+	SECRET_MASK,
+	withoutProviderKeys,
+} from "./runtime/secret-hygiene";
 export type {
 	CaptureAgentUnexpectedReasoningTokensInput,
 	CaptureSdkErrorInput,
