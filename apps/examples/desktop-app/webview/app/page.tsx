@@ -66,6 +66,7 @@ import type { ProcessContext } from "@/hooks/chat-session/types";
 import { checkForUpdateAndNotify, useAppUpdate } from "@/hooks/use-app-update";
 import { useChatSession } from "@/hooks/use-chat-session";
 import { useJournalDiffSummary } from "@/hooks/use-journal-diff-summary";
+import type { CheckpointRestoreMode } from "@/lib/checkpoint-restore";
 import { withoutUndoneFiles } from "@/lib/journal-diff-summary";
 import { usePendingAttachments } from "@/hooks/use-pending-attachments";
 import { usePromptDraft } from "@/hooks/use-prompt-draft";
@@ -1227,6 +1228,9 @@ function ChatThreadPane({
 		rejectToolApproval,
 		answerAskQuestion,
 		restoreCheckpoint,
+		compareCheckpoint,
+		readRestoreJournal,
+		undoRestore,
 		forkSession,
 		proceedWhileRunning,
 		reset,
@@ -2056,7 +2060,8 @@ function ChatThreadPane({
 		[answerAskQuestion],
 	);
 	const handleRestoreCheckpoint = useCallback(
-		(runCount: number) => restoreCheckpoint(runCount),
+		(runCount: number, mode?: CheckpointRestoreMode) =>
+			restoreCheckpoint(runCount, mode),
 		[restoreCheckpoint],
 	);
 
@@ -2785,6 +2790,13 @@ function ChatThreadPane({
 								onRestoreCheckpoint={
 									isCloudSession ? undefined : handleRestoreCheckpoint
 								}
+								onCompareCheckpoint={
+									isCloudSession ? undefined : compareCheckpoint
+								}
+								onReadRestoreJournal={
+									isCloudSession ? undefined : readRestoreJournal
+								}
+								onUndoRestore={isCloudSession ? undefined : undoRestore}
 								onForkSession={isCloudSession ? undefined : handleForkSession}
 								onProceedWhileRunning={
 									isCloudSession ? undefined : proceedWhileRunning

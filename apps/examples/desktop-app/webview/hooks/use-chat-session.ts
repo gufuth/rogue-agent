@@ -58,6 +58,11 @@ import {
 	type ChatSessionStatus,
 } from "@/lib/chat-schema";
 import { humanizeCloudSessionError } from "@/lib/cloud-session-error";
+import type {
+	CheckpointCompare,
+	CheckpointRestoreMode,
+	RestoreJournalEntry,
+} from "@/lib/checkpoint-restore";
 import { appendCappedCommandOutput } from "@/lib/command-output";
 import { desktopClient } from "@/lib/desktop-client";
 import { imageAttachmentMediaType } from "@/lib/image-attachments";
@@ -3950,13 +3955,30 @@ export function useChatSession(environmentId: string) {
 	);
 
 	const restoreCheckpoint = useCallback(
-		async (checkpointRunCount: number) => {
+		async (
+			checkpointRunCount: number,
+			mode: CheckpointRestoreMode = "both",
+		) => {
 			const activeSessionId = activeSessionIdRef.current;
 			if (!activeSessionId) {
 				throw new Error("No active session to restore");
 			}
 			if (BUSY_STATUSES.has(status)) {
 				throw new Error("Wait for the current turn to finish before undoing");
+			}
+
+			if (mode === "files") {
+				// Files only: the conversation stays as it is.
+				setError(null);
+				await postSession({
+					action: "restore_checkpoint",
+					sessionId: activeSessionId,
+					checkpointRunCount,
+					restoreMode: "files",
+					config,
+				});
+				void refreshSessionDiffSummary(activeSessionId);
+				return;
 			}
 
 			clearAbortFallbackTimeout();
@@ -3973,6 +3995,7 @@ export function useChatSession(environmentId: string) {
 				action: "restore_checkpoint",
 				sessionId: activeSessionId,
 				checkpointRunCount,
+				restoreMode: mode,
 				config,
 			})) as {
 				sessionId?: string;
@@ -4012,6 +4035,39 @@ export function useChatSession(environmentId: string) {
 			status,
 			setPromptsInQueue,
 		],
+	);
+
+	const compareCheckpoint = useCallback(
+		async (checkpointRunCount: number): Promise<CheckpointCompare> => {
+			const activeSessionId = activeSessionIdRef.current;
+			if (!activeSessionId) throw new Error("No active session");
+			return (await postSession({
+				action: "compare_checkpoint",
+				sessionId: activeSessionId,
+				checkpointRunCount,
+				config,
+			})) as CheckpointCompare;
+		},
+		[config, postSession],
+	);
+
+	const readRestoreJournal = useCallback(async (): Promise<
+		RestoreJournalEntry | null
+	> => {
+		const payload = (await postSession({
+			action: "restore_journal",
+			config,
+		})) as { entry?: RestoreJournalEntry | null };
+		return payload.entry ?? null;
+	}, [config, postSession]);
+
+	const undoRestore = useCallback(
+		async (restoreId: string) => {
+			await postSession({ action: "undo_restore", restoreId, config });
+			const activeSessionId = activeSessionIdRef.current;
+			if (activeSessionId) void refreshSessionDiffSummary(activeSessionId);
+		},
+		[config, postSession, refreshSessionDiffSummary],
 	);
 
 	const abort = useCallback(async () => {
@@ -4596,6 +4652,9 @@ export function useChatSession(environmentId: string) {
 		rejectToolApproval,
 		answerAskQuestion,
 		restoreCheckpoint,
+		compareCheckpoint,
+		readRestoreJournal,
+		undoRestore,
 		forkSession,
 		proceedWhileRunning,
 		abort,

@@ -31,6 +31,9 @@ export type ChatSessionCommandRequest = {
 		| "fork"
 		| "reset"
 		| "restore_checkpoint"
+		| "compare_checkpoint"
+		| "undo_restore"
+		| "restore_journal"
 		| "pending_prompts"
 		| "steer_prompt"
 		| "update_pending_prompt"
@@ -39,6 +42,10 @@ export type ChatSessionCommandRequest = {
 	prompt?: string;
 	promptId?: string;
 	checkpointRunCount?: number;
+	/** What a checkpoint restore brings back. Default "both". */
+	restoreMode?: "both" | "files" | "chat";
+	/** Journal entry id for undo_restore. */
+	restoreId?: string;
 	forkBeforeRunCount?: number;
 	delivery?: "queue" | "steer";
 	config?: JsonRecord;

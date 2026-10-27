@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
 	buildConnectionUpdate,
@@ -64,6 +64,13 @@ import { isCloudAgentsEnabled } from "./feature-flags";
 import { mediaAgentPluginPaths } from "./media-tools";
 import { readSessionManifest, sharedSessionDataDir } from "./paths";
 import { runPluginSlashCommand } from "./plugin-commands";
+import {
+	latestUndoable,
+	readJournal,
+	summarizeCompare,
+	undoRestore,
+	withRestoreSafety,
+} from "./restore-safety";
 import { derivePromptFromMessages } from "./session-data/common";
 import { persistSessionMessages } from "./session-data/messages";
 import type {
@@ -2319,12 +2326,10 @@ async function handleRestoreCheckpoint(
 	const requestedConfig = request.config;
 	if (!requestedConfig)
 		throw new Error("config is required to restore a checkpoint");
-	const cwd =
-		(typeof requestedConfig.cwd === "string" && requestedConfig.cwd.trim()) ||
-		(typeof requestedConfig.workspaceRoot === "string" &&
-			requestedConfig.workspaceRoot.trim()) ||
-		"";
-	if (!cwd) throw new Error("config.cwd or config.workspaceRoot is required");
+	const cwd = readRestoreCwd(requestedConfig);
+	const mode = request.restoreMode ?? "both";
+	if (mode !== "both" && mode !== "files" && mode !== "chat")
+		throw new Error("restoreMode must be both, files or chat");
 	const binding = getSessionRuntimeBinding(
 		ctx,
 		sourceSessionId,
@@ -2335,14 +2340,50 @@ async function handleRestoreCheckpoint(
 		binding.kind === "ssh"
 			? await withRemoteProviderCredentials(requestedConfig)
 			: requestedConfig;
+	// The file safety net (snapshot + journal) runs on this machine's git, so
+	// it covers local workspaces only; remote restores keep core's own rollback.
+	const safetyMode = binding.kind === "local" ? mode : "chat";
 	return withWorkspaceRestoreLock(ctx, cwd, async () => {
+		if (mode === "files") {
+			// Files only: the chat stays exactly as it is, same session.
+			const { result, entry } = await withRestoreSafety(
+				{
+					dataDir: restoreJournalDir(),
+					cwd,
+					sessionId: sourceSessionId,
+					checkpointRunCount: runCount,
+					mode: safetyMode,
+				},
+				() =>
+					manager.restore({
+						sessionId: sourceSessionId,
+						checkpointRunCount: runCount,
+						cwd,
+						restore: { messages: false, workspace: true },
+					}),
+			);
+			return {
+				sessionId: sourceSessionId,
+				mode,
+				restoredCheckpoint: result.checkpoint,
+				restoreId: entry?.id,
+			};
+		}
 		// Updated once restore() returns; read lazily by the mistake-limit prompt.
 		let restoredSessionId = sourceSessionId;
-		const restored = await manager.restore({
+		const { result: restored, entry } = await withRestoreSafety(
+			{
+				dataDir: restoreJournalDir(),
+				cwd,
+				sessionId: sourceSessionId,
+				checkpointRunCount: runCount,
+				mode: safetyMode,
+			},
+			async () => manager.restore({
 			sessionId: sourceSessionId,
 			checkpointRunCount: runCount,
 			cwd,
-			restore: { messages: true, workspace: true },
+			restore: { messages: true, workspace: mode === "both" },
 			start: {
 				...splitCoreSessionConfig(
 					buildCoreSessionConfig(
@@ -2361,7 +2402,8 @@ async function handleRestoreCheckpoint(
 				interactive: true,
 				toolPolicies: resolveToolPolicies(config),
 			},
-		});
+		}),
+		);
 		const sessionId = restored.sessionId;
 		const restoredMessages = restored.messages;
 		if (!sessionId || !restoredMessages) {
@@ -2400,9 +2442,73 @@ async function handleRestoreCheckpoint(
 		sendPromptsInQueueSnapshot(ctx, sessionId);
 		return {
 			sessionId,
+			mode,
 			restoredCheckpoint: restored.checkpoint,
+			restoreId: entry?.id,
 		};
 	});
+}
+
+function readRestoreCwd(config: JsonRecord | undefined): string {
+	const cwd =
+		(typeof config?.cwd === "string" && config.cwd.trim()) ||
+		(typeof config?.workspaceRoot === "string" && config.workspaceRoot.trim()) ||
+		"";
+	if (!cwd) throw new Error("config.cwd or config.workspaceRoot is required");
+	return cwd;
+}
+
+/** Restore journal lives next to the session folders, not inside them. */
+function restoreJournalDir(): string {
+	return dirname(sharedSessionDataDir());
+}
+
+/** What restoring files to a checkpoint would change, file by file. */
+async function handleCompareCheckpoint(
+	ctx: SidecarContext,
+	request: ChatSessionCommandRequest,
+): Promise<unknown> {
+	const sessionId = request.sessionId?.trim();
+	if (!sessionId) throw new Error("sessionId is required");
+	const runCount = request.checkpointRunCount;
+	if (typeof runCount !== "number" || !Number.isInteger(runCount) || runCount < 1)
+		throw new Error("checkpointRunCount must be a positive integer");
+	const cwd = readRestoreCwd(request.config);
+	const binding = getSessionRuntimeBinding(
+		ctx,
+		sessionId,
+		readEnvironmentId(request.config ?? {}),
+	);
+	const compared = await binding.sessionManager.compareCheckpoint({
+		sessionId,
+		checkpointRunCount: runCount,
+		cwd,
+	});
+	const summary = summarizeCompare(compared.cwd || cwd, compared.diffs);
+	return { sessionId, checkpointRunCount: runCount, ...summary };
+}
+
+async function handleUndoRestore(
+	ctx: SidecarContext,
+	request: ChatSessionCommandRequest,
+): Promise<unknown> {
+	const id = request.restoreId?.trim();
+	if (!id) throw new Error("restoreId is required");
+	const dataDir = restoreJournalDir();
+	const target = readJournal(dataDir).find((entry) => entry.id === id);
+	if (!target) throw new Error("That restore is no longer in the journal.");
+	return withWorkspaceRestoreLock(ctx, target.cwd, async () => {
+		const undone = await undoRestore(dataDir, id);
+		return { ok: true, restoreId: undone.id, cwd: undone.cwd };
+	});
+}
+
+async function handleRestoreJournal(
+	_ctx: SidecarContext,
+	request: ChatSessionCommandRequest,
+): Promise<unknown> {
+	const cwd = readRestoreCwd(request.config);
+	return { entry: latestUndoable(restoreJournalDir(), cwd) ?? null };
 }
 
 async function handlePendingPrompts(
@@ -2532,6 +2638,9 @@ const ACTION_HANDLERS: Record<
 	fork: handleFork,
 	reset: handleReset,
 	restore_checkpoint: handleRestoreCheckpoint,
+	compare_checkpoint: handleCompareCheckpoint,
+	undo_restore: handleUndoRestore,
+	restore_journal: handleRestoreJournal,
 	pending_prompts: handlePendingPrompts,
 	steer_prompt: handleSteerPrompt,
 	update_pending_prompt: handleUpdatePendingPrompt,

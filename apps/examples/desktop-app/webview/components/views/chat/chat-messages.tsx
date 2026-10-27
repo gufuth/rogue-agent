@@ -30,6 +30,11 @@ import type {
 	ChatMessageImage,
 	ChatSessionStatus,
 } from "@/lib/chat-schema";
+import type {
+	CheckpointCompare,
+	CheckpointRestoreMode,
+	RestoreJournalEntry,
+} from "@/lib/checkpoint-restore";
 import type { ReasoningRunawayLive } from "@/lib/model-guard-notices";
 import type { ProviderRetryCountdown } from "@/lib/provider-retry-notice";
 import {
@@ -40,6 +45,7 @@ import { formatRunError } from "@/lib/run-error";
 import type { SessionImportTool } from "@/lib/session-import";
 import { formatTurnUsage, turnUsageTitle } from "@/lib/turn-usage";
 import { cn } from "@/lib/utils";
+import { CheckpointRestoreDialog } from "./checkpoint-restore-dialog";
 import { ImportedSessionNotice } from "./imported-session-notice";
 import { STREAMING_TITLE_CLASS } from "./messages/constants";
 import {
@@ -91,7 +97,13 @@ type ChatMessagesProps = {
 		requestId: string,
 		answer: string,
 	) => void | Promise<void>;
-	onRestoreCheckpoint?: (runCount: number) => void | Promise<void>;
+	onRestoreCheckpoint?: (
+		runCount: number,
+		mode?: CheckpointRestoreMode,
+	) => void | Promise<void>;
+	onCompareCheckpoint?: (runCount: number) => Promise<CheckpointCompare>;
+	onReadRestoreJournal?: () => Promise<RestoreJournalEntry | null>;
+	onUndoRestore?: (restoreId: string) => Promise<void>;
 	onEditMessage?: (
 		messageId: string,
 		content: string,
@@ -143,6 +155,9 @@ function ChatMessagesImpl({
 	onRejectToolApproval,
 	onAnswerAskQuestion,
 	onRestoreCheckpoint,
+	onCompareCheckpoint,
+	onReadRestoreJournal,
+	onUndoRestore,
 	onEditMessage,
 	onForkSession,
 	startingLabel,
@@ -225,6 +240,21 @@ function ChatMessagesImpl({
 		messageId: string;
 		runCount: number;
 	} | null>(null);
+	// Messages a chat restore takes out of this chat: the checkpoint's own
+	// prompt and everything said after it.
+	const checkpointLaterMessageCount = useMemo(() => {
+		if (!checkpointConfirmation) return 0;
+		const start = messages.findIndex(
+			(message) => message.id === checkpointConfirmation.messageId,
+		);
+		if (start < 0) return 0;
+		let count = 0;
+		for (let index = start; index < messages.length; index++) {
+			const role = messages[index].role;
+			if (role === "user" || role === "assistant") count++;
+		}
+		return count;
+	}, [checkpointConfirmation, messages]);
 	const [editConfirmation, setEditConfirmation] = useState<{
 		messageId: string;
 		content: string;
@@ -493,7 +523,11 @@ function ChatMessagesImpl({
 	);
 
 	const handleRestoreCheckpoint = useCallback(
-		async (messageId: string, runCount: number) => {
+		async (
+			messageId: string,
+			runCount: number,
+			mode: CheckpointRestoreMode = "both",
+		) => {
 			if (!onRestoreCheckpoint) {
 				return;
 			}
@@ -507,7 +541,7 @@ function ChatMessagesImpl({
 				return next;
 			});
 			try {
-				await Promise.resolve(onRestoreCheckpoint(runCount));
+				await Promise.resolve(onRestoreCheckpoint(runCount, mode));
 			} catch (err) {
 				const message =
 					err instanceof Error ? err.message : "Could not restore checkpoint.";
@@ -950,42 +984,25 @@ function ChatMessagesImpl({
 						onClose={() => setExpandedImage(null)}
 					/>
 				) : null}
-				<AlertDialog
-					open={checkpointConfirmation !== null}
-					onOpenChange={(open) => {
-						if (!open) {
-							setCheckpointConfirmation(null);
+				<CheckpointRestoreDialog
+					laterMessageCount={checkpointLaterMessageCount}
+					onCancel={() => setCheckpointConfirmation(null)}
+					onCompare={onCompareCheckpoint}
+					onConfirm={(mode) => {
+						const confirmation = checkpointConfirmation;
+						setCheckpointConfirmation(null);
+						if (confirmation) {
+							void handleRestoreCheckpoint(
+								confirmation.messageId,
+								confirmation.runCount,
+								mode,
+							);
 						}
 					}}
-				>
-					<AlertDialogContent>
-						<AlertDialogHeader>
-							<AlertDialogTitle>Revert to this checkpoint?</AlertDialogTitle>
-							<AlertDialogDescription>
-								Workspace files and conversation history after this point will
-								be discarded. This cannot be undone.
-							</AlertDialogDescription>
-						</AlertDialogHeader>
-						<AlertDialogFooter>
-							<AlertDialogCancel>Cancel</AlertDialogCancel>
-							<AlertDialogAction
-								className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-								onClick={() => {
-									const confirmation = checkpointConfirmation;
-									setCheckpointConfirmation(null);
-									if (confirmation) {
-										void handleRestoreCheckpoint(
-											confirmation.messageId,
-											confirmation.runCount,
-										);
-									}
-								}}
-							>
-								Revert
-							</AlertDialogAction>
-						</AlertDialogFooter>
-					</AlertDialogContent>
-				</AlertDialog>
+					onReadJournal={onReadRestoreJournal}
+					onUndoRestore={onUndoRestore}
+					runCount={checkpointConfirmation?.runCount ?? null}
+				/>
 				<AlertDialog
 					open={editConfirmation !== null}
 					onOpenChange={(open) => {

@@ -32,7 +32,7 @@ function streamingTransports(): string[] {
 	);
 	const found: string[] = [];
 	for (const match of block.matchAll(
-		/^\t"?([a-z0-9-]+)"?: \{[^}]*?modes: \[([^\]]*)\]/gms,
+		/^\t"?([a-z0-9-]+)"?: \{[^}]*?modes: \[([^\]]*)\]/gm,
 	)) {
 		if (match[2].includes('"streaming"')) found.push(match[1]);
 	}

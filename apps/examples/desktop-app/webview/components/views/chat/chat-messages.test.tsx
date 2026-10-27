@@ -1092,7 +1092,100 @@ describe("ChatMessages tool disclosures", () => {
 		await act(async () => confirmButton?.click());
 
 		expect(onRestoreCheckpoint).toHaveBeenCalledOnce();
-		expect(onRestoreCheckpoint).toHaveBeenCalledWith(2);
+		expect(onRestoreCheckpoint).toHaveBeenCalledWith(2, "both");
+	});
+
+	it("restores files only, chat only, shows a Compare list and offers undo", async () => {
+		const onRestoreCheckpoint = vi.fn(async () => undefined);
+		const onCompareCheckpoint = vi.fn(async () => ({
+			sessionId: "session-1",
+			checkpointRunCount: 2,
+			total: 1,
+			files: [
+				{
+					path: "src/app.ts",
+					status: "modified" as const,
+					additions: 1,
+					deletions: 2,
+					before: "old\n",
+					after: "new\nnewer\n",
+				},
+			],
+		}));
+		const onReadRestoreJournal = vi.fn(async () => ({
+			id: "r1",
+			cwd: "/w",
+			sessionId: "session-1",
+			checkpointRunCount: 2,
+			mode: "files" as const,
+			state: "started" as const,
+			startedAt: "2026-10-27T00:00:00Z",
+		}));
+		const onUndoRestore = vi.fn(async () => undefined);
+		await renderMessages(
+			[
+				{
+					id: "checkpoint-user",
+					sessionId: "session-1",
+					role: "user",
+					content: "Change the implementation",
+					createdAt: 1,
+					meta: {
+						runCount: 2,
+						checkpoint: { ref: "checkpoint-ref", createdAt: 1, runCount: 2 },
+					},
+				},
+				{
+					id: "reply",
+					sessionId: "session-1",
+					role: "assistant",
+					content: "Done.",
+					createdAt: 2,
+				},
+			],
+			{ onRestoreCheckpoint, onCompareCheckpoint, onReadRestoreJournal, onUndoRestore },
+		);
+		const open = async () => {
+			await act(async () =>
+				container
+					.querySelector<HTMLButtonElement>('button[aria-label="Restore checkpoint"]')
+					?.click(),
+			);
+			await act(async () => {
+				await Promise.resolve();
+			});
+		};
+		const clickText = async (text: string) => {
+			const target = [...document.body.querySelectorAll("button")].find((button) =>
+				button.textContent?.includes(text),
+			);
+			expect(target, text).toBeTruthy();
+			await act(async () => target?.click());
+		};
+
+		await open();
+		expect(onCompareCheckpoint).toHaveBeenCalledWith(2);
+		expect(document.body.textContent).toContain("src/app.ts");
+		expect(document.body.textContent).toContain("1 file goes back to how they were.");
+		expect(document.body.textContent).toContain(
+			"2 messages from this point on leave this chat.",
+		);
+		expect(document.body.textContent).toContain("A restore did not finish last time.");
+
+		await clickText("Files only");
+		expect(document.body.textContent).not.toContain("from this point on leave");
+		await clickText("Revert");
+		expect(onRestoreCheckpoint).toHaveBeenLastCalledWith(2, "files");
+
+		await open();
+		await clickText("Chat only");
+		expect(document.body.textContent).not.toContain("src/app.ts");
+		await clickText("Revert");
+		expect(onRestoreCheckpoint).toHaveBeenLastCalledWith(2, "chat");
+
+		await open();
+		await clickText("Undo last restore");
+		expect(onUndoRestore).toHaveBeenCalledWith("r1");
 	});
 
 	it("edits a user message by restarting before its user run", async () => {

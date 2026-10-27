@@ -1,4 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -107,5 +114,99 @@ describe("restore_checkpoint", () => {
 		const transcript = JSON.stringify(rows);
 		expect(transcript).toContain("alpha");
 		expect(transcript).not.toContain("bravo");
+	});
+
+	it("files only keeps the chat, saves the files first, and undo_restore brings them back", async () => {
+		// Journal sits next to the sessions folder, so keep both inside dataDir.
+		process.env.CLINE_SESSION_DATA_DIR = join(dataDir, "sessions");
+		const repo = join(dataDir, "repo");
+		const run = (...args: string[]) =>
+			execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+		mkdirSync(repo);
+		run("init", "-q");
+		run("config", "user.email", "t@example.com");
+		run("config", "user.name", "t");
+		writeFileSync(join(repo, "app.txt"), "checkpoint\n");
+		run("add", "-A");
+		run("commit", "-q", "-m", "c");
+		writeFileSync(join(repo, "app.txt"), "my later work\n");
+
+		const sessionId = `files-only-${Date.now()}`;
+		const messages = [
+			{ role: "user" as const, content: "one" },
+			{ role: "assistant" as const, content: "two" },
+		];
+		const restore = vi.fn(async () => {
+			writeFileSync(join(repo, "app.txt"), "checkpoint\n");
+			return { checkpoint: { ref: "c", createdAt: 1, runCount: 1 } };
+		});
+		const ctx = {
+			liveSessions: new Map([
+				[
+					sessionId,
+					{
+						config: { cwd: repo },
+						messages,
+						promptsInQueue: [],
+						busy: false,
+						startedAt: Date.now(),
+						status: "idle",
+					},
+				],
+			]),
+			restoringWorkspacePaths: new Set(),
+			pendingApprovals: new Map(),
+			pendingQuestions: new Map(),
+			streamIndices: new Map(),
+			wsClients: new Set(),
+			activeEnvironmentId: "local",
+			sessionEnvironmentIds: new Map(),
+			runtimeBindings: new Map([
+				[
+					"local",
+					{
+						environmentId: "local",
+						kind: "local",
+						workspaceRoot: repo,
+						sessionManager: {
+							get: vi.fn(async () => ({ sessionId, status: "idle", cwd: repo })),
+							restore,
+							pendingPrompts: { list: vi.fn(async () => []) },
+						},
+					},
+				],
+			]),
+		} as unknown as SidecarContext;
+		const config = { cwd: repo, provider: "cline", model: "test-model" };
+
+		const result = (await handleChatSessionCommand(ctx, {
+			action: "restore_checkpoint",
+			sessionId,
+			checkpointRunCount: 1,
+			restoreMode: "files",
+			config,
+		})) as { sessionId: string; restoreId?: string };
+
+		expect(restore).toHaveBeenCalledWith(
+			expect.objectContaining({ restore: { messages: false, workspace: true } }),
+		);
+		expect(result.sessionId).toBe(sessionId);
+		expect(ctx.liveSessions.get(sessionId)?.messages).toEqual(messages);
+		expect(readFileSync(join(repo, "app.txt"), "utf8")).toBe("checkpoint\n");
+		expect(result.restoreId).toBeTruthy();
+
+		const journal = (await handleChatSessionCommand(ctx, {
+			action: "restore_journal",
+			config,
+		})) as { entry: { id: string; state: string } | null };
+		expect(journal.entry?.id).toBe(result.restoreId);
+		expect(journal.entry?.state).toBe("finished");
+
+		await handleChatSessionCommand(ctx, {
+			action: "undo_restore",
+			restoreId: result.restoreId,
+			config,
+		});
+		expect(readFileSync(join(repo, "app.txt"), "utf8")).toBe("my later work\n");
 	});
 });
