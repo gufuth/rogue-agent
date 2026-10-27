@@ -233,6 +233,47 @@ describe("search / web summaries", () => {
 			}).label,
 		).toBe("Explored 2 links");
 	});
+
+	it("labels a refused fetch as blocked, not fetched (KNOWN_ISSUES 8)", () => {
+		const blocked = {
+			query: "http://127.0.0.1:8080/",
+			result: "",
+			error:
+				"Error fetching web content: Blocked (private or local target): loopback address.",
+			success: false,
+		};
+		const ok = { query: "https://a.dev", result: "page", success: true };
+		const single = buildToolSummary({
+			toolName: "fetch_web_content",
+			input: { requests: [{ url: "http://127.0.0.1:8080/" }] },
+			result: [blocked],
+		});
+		expect(single.label).toBe("Blocked http://127.0.0.1:8080/");
+		expect(single.aggregate).toBeUndefined();
+		expect(
+			buildToolSummary({
+				toolName: "fetch_web_content",
+				input: {
+					requests: [{ url: "https://a.dev" }, { url: "http://127.0.0.1:8080/" }],
+				},
+				result: JSON.stringify([ok, blocked]),
+			}).label,
+		).toBe("Fetched 1 of 2 links, 1 blocked");
+		expect(
+			buildToolSummary({
+				toolName: "fetch_web_content",
+				input: { requests: [{ url: "https://down.dev" }] },
+				result: [{ query: "https://down.dev", error: "HTTP 503", success: false }],
+			}).label,
+		).toBe("Could not fetch https://down.dev");
+		expect(
+			buildToolSummary({
+				toolName: "fetch_web_content",
+				input: { requests: [{ url: "https://a.dev" }] },
+				result: [ok],
+			}).label,
+		).toBe("Fetched https://a.dev");
+	});
 });
 
 describe("editor summaries", () => {

@@ -361,6 +361,38 @@ function aggregateLabel(
 	return `${verb} ${pluralize(count, aggregate.noun, aggregate.pluralNoun)}`;
 }
 
+/**
+ * How many URLs in a finished `fetch_web_content` call were refused by the
+ * web guard or failed. The tool returns one `{ query, result, error, success }`
+ * record per URL. Returns null when the result has no recognisable shape.
+ */
+export function webFetchOutcome(
+	result: unknown,
+): { total: number; failed: number; blocked: number } | null {
+	const isBlockedText = (text: string) =>
+		/\bBlocked\b|private or local target|reserved address/i.test(text);
+	let value = normalizeValue(result);
+	if (isRecord(value) && Array.isArray(value.results)) value = value.results;
+	if (typeof value === "string") {
+		return value.trim().startsWith("Error") || isBlockedText(value)
+			? { total: 1, failed: 1, blocked: isBlockedText(value) ? 1 : 0 }
+			: null;
+	}
+	if (!Array.isArray(value) || value.length === 0) return null;
+	let failed = 0;
+	let blocked = 0;
+	for (const item of value) {
+		const entry = normalizeValue(item);
+		if (!isRecord(entry)) continue;
+		const error = typeof entry.error === "string" ? entry.error : "";
+		if (entry.success === false || error) {
+			failed++;
+			if (isBlockedText(error)) blocked++;
+		}
+	}
+	return { total: value.length, failed, blocked };
+}
+
 /** Derive the plain-text label and its styled segments together. */
 function labeled(
 	parts: ToolLabelPart[],
@@ -550,6 +582,41 @@ export function buildToolSummary(
 
 	if (toolName === "fetch_web_content") {
 		const info = parseWebFetchInput(input);
+		const outcome = inProgress ? null : webFetchOutcome(payload.result);
+		if (info && outcome && outcome.failed > 0) {
+			// A refused or failed fetch must not read "Fetched" (KNOWN_ISSUES 8),
+			// and it stays out of the "Explored N links" group.
+			const allBlocked = outcome.blocked === outcome.total;
+			const verb = allBlocked
+				? "Blocked"
+				: outcome.blocked > 0
+					? "Blocked or failed"
+					: "Could not fetch";
+			return {
+				...base,
+				...labeled(
+					info.urls.length === 1
+						? [
+								{ text: `${verb} ` },
+								{
+									text: truncate(info.urls[0], opts.maxInlineChars),
+									code: true,
+								},
+							]
+						: [
+								{
+									text:
+										outcome.failed === outcome.total
+											? `${verb} ${pluralize(info.urls.length, "link")}`
+											: `Fetched ${outcome.total - outcome.failed} of ${pluralize(outcome.total, "link")}, ${outcome.blocked > 0 ? `${outcome.blocked} blocked` : `${outcome.failed} failed`}`,
+								},
+							],
+				),
+				aggregate: undefined,
+				items: info.urls.map((url) => ({ type: "url", url })),
+				details: info.urls,
+			};
+		}
 		if (info) {
 			return {
 				...base,
