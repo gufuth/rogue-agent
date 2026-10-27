@@ -684,6 +684,10 @@ export function useChatSession(environmentId: string) {
 	const [fileDiffs, setFileDiffs] = useState<SessionFileDiff[]>([]);
 	const [diffSummary, setDiffSummary] =
 		useState<SessionDiffSummary>(EMPTY_DIFF_SUMMARY);
+	// Rogue Agent build 24: true when the diff counts above were recounted from
+	// the real files, so the header can trust them over the edit journal (which
+	// still lists edits a checkpoint restore took back).
+	const [diffFromWorkspace, setDiffFromWorkspace] = useState(false);
 	const [activeAssistantMessageId, setActiveAssistantMessageId] = useState<
 		string | null
 	>(null);
@@ -1317,8 +1321,13 @@ export function useChatSession(environmentId: string) {
 	postSessionRef.current = postSession;
 	const configRef = useRef(config);
 	configRef.current = config;
+	// Rogue Agent build 24: several refreshes can be in flight at once (a
+	// restore and the session-change effect both ask). Only the newest one may
+	// set the header, so a slower, older reply cannot overwrite a newer count.
+	const diffRefreshSeqRef = useRef(0);
 	const refreshSessionDiffSummary = useCallback(
-		async (targetSessionId: string, options?: { fromWorkspace?: boolean }) => {
+		async (targetSessionId: string, _options?: { fromWorkspace?: boolean }) => {
+			const seq = ++diffRefreshSeqRef.current;
 			try {
 				const events = await desktopClient.invoke<ChatSessionHookEvent[]>(
 					"read_session_hooks",
@@ -1327,12 +1336,14 @@ export function useChatSession(environmentId: string) {
 				const diffState = buildSessionDiffState(events, sessionDiffCwd);
 				let fileDiffsNow = diffState.fileDiffs;
 				let summaryNow = diffState.summary;
-				if (options?.fromWorkspace) {
-					// Rogue Agent build 24: the hook log still lists edits a files
-					// restore just took back, so after a restore or undo the header
-					// counts come from the real files (what differs from the session's
-					// first checkpoint), not from the log. Measured live in Build 23:
-					// the badge kept the old counts after a restore.
+				let fromWorkspace = false;
+				if (fileDiffsNow.length > 0) {
+					// Rogue Agent build 24: the hook log and the edit journal still
+					// list edits a restore took back, so the counts always come from
+					// the real files (what differs from the session's first
+					// checkpoint) when that check works. Measured live in Build 23 and
+					// in the first Build 24 install: the header kept +4 after restores
+					// because it read the edit journal, not these counts.
 					try {
 						const compared = (await postSessionRef.current({
 							action: "compare_checkpoint",
@@ -1346,12 +1357,15 @@ export function useChatSession(environmentId: string) {
 						);
 						fileDiffsNow = reconciled.fileDiffs;
 						summaryNow = reconciled.summary;
+						fromWorkspace = true;
 					} catch {
 						// No checkpoint or not a git folder: keep the log's numbers.
 					}
 				}
+				if (seq !== diffRefreshSeqRef.current) return;
 				setFileDiffs(fileDiffsNow);
 				setDiffSummary(summaryNow);
+				setDiffFromWorkspace(fromWorkspace);
 				setToolCalls(
 					events.filter(
 						(e) =>
@@ -1364,6 +1378,13 @@ export function useChatSession(environmentId: string) {
 		},
 		[environmentId, sessionDiffCwd],
 	);
+
+	// Re-reads the active session's counts, e.g. after a single edit is undone
+	// from the changes panel (Rogue Agent build 24).
+	const refreshActiveDiffs = useCallback(() => {
+		const id = activeSessionIdRef.current;
+		if (id) void refreshSessionDiffSummary(id);
+	}, [refreshSessionDiffSummary]);
 
 	// ---- Message helpers ----
 
@@ -1658,6 +1679,7 @@ export function useChatSession(environmentId: string) {
 		if (!sessionId) {
 			setFileDiffs([]);
 			setDiffSummary(EMPTY_DIFF_SUMMARY);
+			setDiffFromWorkspace(false);
 			setPendingToolApprovals([]);
 			setPendingAskQuestions([]);
 			setPromptsInQueue([]);
@@ -4684,6 +4706,8 @@ export function useChatSession(environmentId: string) {
 		providerSignals,
 		summary,
 		fileDiffs,
+		diffFromWorkspace,
+		refreshDiffs: refreshActiveDiffs,
 		promptsInQueue: isCloudSessionExpired ? [] : promptsInQueue,
 		pendingToolApprovals,
 		pendingAskQuestions,

@@ -1216,6 +1216,8 @@ function ChatThreadPane({
 		error,
 		summary,
 		fileDiffs,
+		diffFromWorkspace,
+		refreshDiffs,
 		promptsInQueue,
 		pendingToolApprovals,
 		pendingAskQuestions,
@@ -2420,12 +2422,18 @@ function ChatThreadPane({
 		hideDeletedSessionUi ? null : sessionId,
 		!isCloudSession,
 	);
+	// Rogue Agent build 24: when the session's counts were recounted from the
+	// real files, they win. The journal still lists edits a checkpoint restore
+	// took back (measured live: the chip stayed at +4 after restores).
 	const headerDiff = useMemo(
-		() => ({
-			additions: journalDiff.summary?.additions ?? summary.additions,
-			deletions: journalDiff.summary?.deletions ?? summary.deletions,
-		}),
-		[journalDiff.summary, summary.additions, summary.deletions],
+		() =>
+			diffFromWorkspace
+				? { additions: summary.additions, deletions: summary.deletions }
+				: {
+						additions: journalDiff.summary?.additions ?? summary.additions,
+						deletions: journalDiff.summary?.deletions ?? summary.deletions,
+					},
+		[diffFromWorkspace, journalDiff.summary, summary.additions, summary.deletions],
 	);
 	// The chip-opened diff follows the journal: files whose changes were all
 	// undone are dropped, so it matches the chip.
@@ -2757,7 +2765,10 @@ function ChatThreadPane({
 							<ChangesPanel
 								cwd={config.cwd || config.workspaceRoot}
 								key={displayedSessionId}
-								onChanged={() => void journalDiff.refresh()}
+								onChanged={() => {
+									void journalDiff.refresh();
+									refreshDiffs();
+								}}
 								onClose={() => setShowChangesView(false)}
 								sessionId={displayedSessionId}
 							/>
