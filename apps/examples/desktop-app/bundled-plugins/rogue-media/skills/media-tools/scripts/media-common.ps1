@@ -427,7 +427,9 @@ function Invoke-GuardedFfmpeg {
 
 # A new output path in a media-out folder next to the input. Never an existing file.
 function Get-MediaOutPath([string]$inputPath, [string]$suffix, [string]$extension) {
-	$dir = Join-Path (Split-Path -Parent $inputPath) 'media-out'
+	$parent = Split-Path -Parent $inputPath
+	# An input that is already a result stays in the same media-out folder.
+	if ((Split-Path -Leaf $parent) -ieq 'media-out') { $dir = $parent } else { $dir = Join-Path $parent 'media-out' }
 	$base = [System.IO.Path]::GetFileNameWithoutExtension($inputPath)
 	$candidate = Join-Path $dir ("{0}_{1}.{2}" -f $base, $suffix, $extension)
 	$n = 2

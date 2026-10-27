@@ -31,8 +31,9 @@ export function resolveBundledMediaPluginRoot(
 		join(executableDirectory, BUNDLED_PLUGIN),
 		join(executableDirectory, "..", "Resources", BUNDLED_PLUGIN),
 		...linuxResourceCandidates(executableDirectory, BUNDLED_PLUGIN),
-		join(cwd, "src-tauri", BUNDLED_PLUGIN),
+		// In development the source folder wins over a copy left by an older build.
 		join(cwd, "bundled-plugins", MEDIA_PLUGIN_NAME),
+		join(cwd, "src-tauri", BUNDLED_PLUGIN),
 	].find((candidate) => existsSync(join(candidate, "plugin.json")));
 }
 
