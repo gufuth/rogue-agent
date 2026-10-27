@@ -33,13 +33,24 @@ export function isPlainTextToolCallNotice(metadata: unknown): boolean {
  * lines back into the saved transcript at their place in time. History order
  * is kept as is.
  */
+const SAME_NOTICE_WINDOW_MS = 120_000;
+
 export function keepLiveGuardNotices<
 	T extends { id: string; createdAt: number; meta?: { messageKind?: string } },
 >(live: readonly T[], history: readonly T[]): T[] {
+	// Build 24: the saved transcript now carries its own guard line (rebuilt
+	// from the saved nudge). A live line near a saved one is the same event.
+	const saved = history.filter(
+		(entry) => entry.meta?.messageKind === "plain_text_tool_call",
+	);
 	const notices = live.filter(
 		(message) =>
 			message.meta?.messageKind === "plain_text_tool_call" &&
-			!history.some((entry) => entry.id === message.id),
+			!history.some((entry) => entry.id === message.id) &&
+			!saved.some(
+				(entry) =>
+					Math.abs(entry.createdAt - message.createdAt) <= SAME_NOTICE_WINDOW_MS,
+			),
 	);
 	if (notices.length === 0) return [...history];
 	const out = [...history];

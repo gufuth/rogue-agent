@@ -49,6 +49,11 @@ function resolveMessageCreatedAt(
 	);
 }
 
+/** Same words as the live line in webview/lib/model-guard-notices.ts. */
+export const PLAIN_TEXT_TOOL_CALL_STATUS_TEXT =
+	"The model wrote a tool call as text instead of running it.";
+const PLAIN_TEXT_TOOL_CALL_REASON = "plain_text_tool_call";
+
 function readMessageMetadata(message: JsonRecord): JsonRecord | undefined {
 	return message.metadata && typeof message.metadata === "object"
 		? (message.metadata as JsonRecord)
@@ -459,6 +464,20 @@ export function readSessionMessagesSync(
 		const messageIdBase =
 			(typeof message.id === "string" && message.id.trim()) ||
 			`history_message_${idx}`;
+		// Rogue Agent build 24: the runtime saves its corrective nudge with
+		// reason "plain_text_tool_call". Put the status line back in front of
+		// it, so a reopened chat still says the model wrote a tool call as text
+		// (Build 23 showed it live only).
+		if (metadata?.reason === PLAIN_TEXT_TOOL_CALL_REASON) {
+			out.push({
+				id: `${messageIdBase}_guard`,
+				sessionId,
+				role: "status",
+				content: PLAIN_TEXT_TOOL_CALL_STATUS_TEXT,
+				createdAt: nextPartCreatedAt(),
+				meta: { messageKind: PLAIN_TEXT_TOOL_CALL_REASON },
+			});
+		}
 		const contentBlocks = Array.isArray(message.content)
 			? (message.content as unknown[])
 			: null;

@@ -1268,6 +1268,9 @@ export class AgentRuntime {
 		});
 		await this.addUserReminderMessage(PLAIN_TEXT_TOOL_CALL_NUDGE, {
 			displayRole: "system",
+			// Rogue Agent build 24: saved with the nudge so a reopened chat can
+			// show the status line again (the notice itself is live only).
+			reason: "plain_text_tool_call",
 		});
 		return true;
 	}

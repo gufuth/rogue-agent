@@ -112,6 +112,16 @@ describe("keepLiveGuardNotices", () => {
 		]);
 	});
 
+	it("keeps only the saved line when the transcript already has one (Build 24)", () => {
+		const saved = row("nudge_guard", 25, "plain_text_tool_call");
+		const live = row("model-guard-1", 20, "plain_text_tool_call");
+		expect(
+			keepLiveGuardNotices([live], [row("u", 1), saved, row("nudge", 26)]).map(
+				(m) => m.id,
+			),
+		).toEqual(["u", "nudge_guard", "nudge"]);
+	});
+
 	it("does not add the line twice", () => {
 		const guard = row("guard", 20, "plain_text_tool_call");
 		expect(

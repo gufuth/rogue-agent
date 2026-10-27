@@ -28,6 +28,40 @@ describe("readSessionMessages", () => {
 			}),
 		]);
 	});
+	it("puts the plain-text guard line back in front of its saved nudge (Build 24)", async () => {
+		const sessionId = "guard-line";
+		const messages = JSON.parse(
+			JSON.stringify([
+				{ id: "u1", role: "user", ts: 100, content: [{ type: "text", text: "list files" }] },
+				{
+					id: "a1",
+					role: "assistant",
+					ts: 200,
+					content: [{ type: "text", text: "<tool_call>read_files</tool_call>" }],
+				},
+				{
+					id: "nudge",
+					role: "user",
+					ts: 300,
+					content: [{ type: "text", text: "[SYSTEM] Call the tool for real." }],
+					metadata: { displayRole: "system", reason: "plain_text_tool_call" },
+				},
+			]),
+		);
+		const liveSessions = new Map([[sessionId, { messages }]]);
+		const out = (await readSessionMessages(
+			{ liveSessions } as Parameters<typeof readSessionMessages>[0],
+			sessionId,
+		)) as Array<{ id: string; role: string; content: string }>;
+		const guardIndex = out.findIndex((row) => row.id === "nudge_guard");
+		expect(guardIndex).toBeGreaterThan(-1);
+		expect(out[guardIndex]).toMatchObject({
+			role: "status",
+			content: "The model wrote a tool call as text instead of running it.",
+		});
+		expect(out[guardIndex + 1]?.id).toMatch(/^nudge_text_/);
+		expect(out.filter((row) => row.role === "status")).toHaveLength(1);
+	});
 	it("continues past malformed persisted entries", async () => {
 		const sessionId = `malformed-projection-${Date.now()}`;
 		const liveSessions = new Map([
