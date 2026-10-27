@@ -878,6 +878,17 @@ describe("plain failure banners (Build 25)", () => {
 		expect(plan.headline).toMatch(/rejected the API key/);
 		expect(plan.details).toBeUndefined();
 	});
+	it("treats the already-reworded key text as a key problem (live path, no status)", () => {
+		// Exact text the installed Build 25 app handed the routing engine for an
+		// unknown key (fault proxy 'badkey'): formatRunError output, no status.
+		const plan = fail(
+			"The run failed: the provider did not accept the API key. Check your model connection in Settings → Providers, then try again.",
+		);
+		expect(plan.classified.kind).toBe("auth");
+		expect(plan.headline).toMatch(/rejected the API key/);
+		expect(plan.headline).not.toMatch(/could not identify/);
+		expect(plan.details).toBeUndefined();
+	});
 });
 
 describe("credentials never reach logs", () => {

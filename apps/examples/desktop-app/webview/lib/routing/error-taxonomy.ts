@@ -222,7 +222,10 @@ export function classifyRoutingError(input: ErrorInput): ClassifiedError {
 		// "User not found." is OpenRouter's 401 body for a key it does not know
 		// (measured live in Build 24: the run said only "User not found." and
 		// offered other models, which would fail with the same key).
-		/no\s+auth(?:entication)?\s+credentials|invalid\s+(?:api\s*)?key|incorrect\s+api\s*key|unauthorized|\buser\s+not\s+found\b/i.test(
+		// Build 25: formatRunError rewrites that body to "the provider did not
+		// accept the API key" BEFORE the routing engine reads it (measured live:
+		// the banner said "could not identify"), so the plain wording counts too.
+		/no\s+auth(?:entication)?\s+credentials|invalid\s+(?:api\s*)?key|incorrect\s+api\s*key|unauthorized|\buser\s+not\s+found\b|did\s+not\s+accept\s+the\s+api\s+key/i.test(
 			message,
 		)
 	) {
