@@ -10,6 +10,7 @@
 // the build tree's package store (dev tools included, so it over-counts what
 // ships), and the Rust list is every crate cargo resolves for any platform.
 
+import { execFileSync } from "node:child_process";
 import {
 	copyFileSync,
 	existsSync,
@@ -102,6 +103,43 @@ function cargoHome() {
 	return join(process.env.USERPROFILE ?? process.env.HOME ?? "", ".cargo");
 }
 
+// Preferred: the crates cargo resolves for a Windows x64 build, with the
+// licence field cargo reads from each crate. Offline only; on any failure the
+// caller falls back to the full lockfile list.
+export function windowsCratesFromMetadata(meta) {
+	const linked = new Set((meta.resolve?.nodes ?? []).map((node) => node.id));
+	return meta.packages
+		.filter((pkg) => linked.has(pkg.id))
+		.map((pkg) => ({
+			name: pkg.name,
+			version: pkg.version,
+			license: pkg.license ?? (pkg.license_file ? "(license file, see crate)" : ""),
+		}))
+		.sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
+}
+
+function rustCratesForWindows() {
+	try {
+		const raw = execFileSync(
+			"cargo",
+			[
+				"metadata",
+				"--format-version",
+				"1",
+				"--offline",
+				"--filter-platform",
+				"x86_64-pc-windows-msvc",
+				"--manifest-path",
+				join(appDir, "src-tauri", "Cargo.toml"),
+			],
+			{ encoding: "utf8", maxBuffer: 256 * 1024 * 1024, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] },
+		);
+		return windowsCratesFromMetadata(JSON.parse(raw));
+	} catch {
+		return null;
+	}
+}
+
 function rustCrates() {
 	const lockPath = join(appDir, "src-tauri", "Cargo.lock");
 	const lockText = existsSync(lockPath)
@@ -170,7 +208,11 @@ function main() {
 		join(legalDir, "fonts", "GeistMono-OFL.txt"),
 	);
 	const js = jsPackages();
-	const rust = rustCrates();
+	const windowsRust = rustCratesForWindows();
+	const rust = windowsRust ?? rustCrates();
+	const rustNote = windowsRust
+		? "The crates cargo resolves for a Windows x64 build of the desktop shell (cargo metadata --filter-platform x86_64-pc-windows-msvc, offline), with the licence field cargo reports."
+		: "cargo metadata was not available offline, so this is every crate in Cargo.lock for the desktop shell (all target platforms), which over-counts what a Windows build links. Licences are read from the local cargo registry cache. Crates marked (not in local cache) were never downloaded on the build machine, so their licence was not read here.";
 	const report = [
 		"# Dependency licence report",
 		"",
@@ -188,11 +230,7 @@ function main() {
 			js,
 			"Every package in the build tree's package store (upstream/node_modules/.bun). Dev and build tools are included, so this over-counts what ships.",
 		),
-		section(
-			"Rust crates",
-			rust,
-			"Every crate in Cargo.lock for the desktop shell (all target platforms), so this over-counts what a Windows build links. Licences are read from the local cargo registry cache. Crates marked (not in local cache) were never downloaded on the build machine, so their licence was not read here.",
-		),
+		section("Rust crates", rust, rustNote),
 	].join("\n");
 	writeAtomic(join(legalDir, "DEPENDENCY_LICENSES.txt"), report);
 	const jsReview = summarise(js).review.length;
@@ -220,7 +258,17 @@ function selftest() {
 			'version = 3\n\n[[package]]\nname = "a"\nversion = "1.0.0"\nsource = "registry+x"\n\n[[package]]\nname = "app"\nversion = "0.1.0"\n',
 		)
 			.map((row) => `${row.name}@${row.version}:${row.source ? "reg" : "local"}`)
-			.join(",") === "a@1.0.0:reg,app@0.1.0:local";
+			.join(",") === "a@1.0.0:reg,app@0.1.0:local" &&
+		windowsCratesFromMetadata({
+			packages: [
+				{ id: "w", name: "winonly", version: "1", license: "MIT" },
+				{ id: "g", name: "gtk", version: "1", license: "MIT" },
+				{ id: "f", name: "filelic", version: "1", license: null, license_file: "LICENSE" },
+			],
+			resolve: { nodes: [{ id: "w" }, { id: "f" }] },
+		})
+			.map((row) => `${row.name}:${row.license}`)
+			.join(",") === "filelic:(license file, see crate),winonly:MIT";
 	console.log(ok ? "SELFTEST GREEN" : "SELFTEST RED");
 	process.exit(ok ? 0 : 1);
 }
