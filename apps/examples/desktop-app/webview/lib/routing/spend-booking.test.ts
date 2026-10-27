@@ -176,3 +176,58 @@ describe("spend booked at call completion (LIVE_APP_TESTS_7 new bug 1)", () => {
 		});
 	});
 });
+
+describe("daily cap stops runs in background sessions (finding f18)", () => {
+	function capped(limit: number | null, foreground: string | null = null) {
+		const storage = memoryStorage();
+		const events = bus();
+		const aborted: string[] = [];
+		const stops: unknown[] = [];
+		watchSpendBooking({
+			subscribe: events.subscribe,
+			ledger: createSpendLedger({ storage, now }),
+			cap: {
+				limitUsd: () => limit,
+				foregroundSessionId: () => foreground,
+				abort: (id) => aborted.push(id),
+				onStop: (s) => stops.push(s),
+			},
+		});
+		return { events, aborted, stops };
+	}
+
+	it("stops a background session whose call reaches the limit", () => {
+		const { events, aborted, stops } = capped(1);
+		events.emit(usageEvent("bg", 1, 0.6));
+		expect(aborted).toEqual([]);
+		events.emit(usageEvent("bg", 2, 0.5));
+		expect(aborted).toEqual(["bg"]);
+		expect(stops).toEqual([{ sessionId: "bg", todayUsd: 1.1, limitUsd: 1 }]);
+	});
+
+	it("stops every background session that spends past the limit", () => {
+		const { events, aborted } = capped(1);
+		events.emit(usageEvent("a", 1, 1.2));
+		events.emit(usageEvent("b", 1, 0.01));
+		expect(aborted).toEqual(["a", "b"]);
+	});
+
+	it("leaves the session on screen to its own hook", () => {
+		const { events, aborted } = capped(1, "fg");
+		events.emit(usageEvent("fg", 1, 2));
+		expect(aborted).toEqual([]);
+	});
+
+	it("does nothing with no limit set", () => {
+		const { events, aborted } = capped(null);
+		events.emit(usageEvent("bg", 1, 50));
+		expect(aborted).toEqual([]);
+	});
+
+	it("does not stop the same session twice for a repeated event", () => {
+		const { events, aborted } = capped(1);
+		events.emit(usageEvent("bg", 1, 1.5));
+		events.emit(usageEvent("bg", 1, 1.5));
+		expect(aborted).toEqual(["bg"]);
+	});
+});

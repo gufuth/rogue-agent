@@ -40,6 +40,10 @@ import { toOpenRouterRouting } from "@/lib/routing/routing-settings";
 import { routingSettingsStore } from "@/lib/routing/settings-store";
 import { createSidecarRoutingStore } from "@/lib/routing/sidecar-store";
 import {
+	onBackgroundCapStop,
+	setForegroundSpendSession,
+} from "@/lib/routing/spend-booking";
+import {
 	createSpendLedger,
 	onSpendLedgerChange,
 	type SpendSnapshot,
@@ -660,6 +664,29 @@ export function useRoutingEngine(params: Params) {
 		status,
 		totalCostUsd,
 	]);
+
+	// The background cap (spend-booking.ts) stops runs in other sessions; this
+	// session is skipped there because the effect above handles it.
+	useEffect(() => {
+		setForegroundSpendSession(sessionId ?? null);
+		return () => setForegroundSpendSession(null);
+	}, [sessionId]);
+	useEffect(
+		() =>
+			onBackgroundCapStop((stop) => {
+				setBanner((current) =>
+					current
+						? current
+						: {
+								kind: "spend",
+								headline: `Estimated spend today ($${stop.todayUsd.toFixed(2)}) reached the $${stop.limitUsd.toFixed(2)} daily limit. A run in another chat was stopped. Raise the limit in Settings > Routing to continue.`,
+								retry: null,
+								candidates: [],
+							},
+				);
+			}),
+		[],
+	);
 
 	const updateSettings = useCallback(
 		(next: RoutingSettings) => {

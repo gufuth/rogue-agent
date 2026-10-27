@@ -10,6 +10,7 @@
  * books nothing extra.
  */
 import { desktopClient, isTauriAvailable } from "@/lib/desktop-client";
+import { routingSettingsStore } from "./settings-store";
 import { createSpendLedger, type SpendLedger } from "./spend-ledger";
 
 type Subscribe = (
@@ -68,20 +69,81 @@ export function usageBookingFromChatEvent(payload: unknown): {
 	};
 }
 
-/** Listen to every session's usage events and book them. Returns unsubscribe. */
+/**
+ * The session on screen. Its own hook (use-routing-engine.ts) enforces the
+ * daily cap for it and shows the banner, so the background cap skips it.
+ */
+let foregroundSessionId: string | null = null;
+export function setForegroundSpendSession(sessionId: string | null): void {
+	foregroundSessionId = sessionId;
+}
+
+export type BackgroundCapStop = {
+	sessionId: string;
+	todayUsd: number;
+	limitUsd: number;
+};
+type CapStopListener = (stop: BackgroundCapStop) => void;
+const capStopListeners = new Set<CapStopListener>();
+/** Told whenever a background run is stopped by the daily cap. */
+export function onBackgroundCapStop(listener: CapStopListener): () => void {
+	capStopListeners.add(listener);
+	return () => capStopListeners.delete(listener);
+}
+
+export type BackgroundCap = {
+	/** Daily limit in USD, or null for no limit. */
+	limitUsd: () => number | null;
+	/** Session the user is looking at; skipped (its own hook handles it). */
+	foregroundSessionId: () => string | null;
+	/** Stop a session's run. */
+	abort: (sessionId: string) => void;
+	onStop?: (stop: BackgroundCapStop) => void;
+};
+
+/**
+ * Listen to every session's usage events and book them. With `cap`, a
+ * session other than the one on screen whose call takes today's total to the
+ * limit or past it is stopped (finding f18: the cap used to stop only the
+ * session on screen). A call already running finishes and is booked, so a
+ * run can overshoot the limit by at most the one call in flight.
+ * Returns unsubscribe.
+ */
 export function watchSpendBooking(options: {
 	subscribe: Subscribe;
 	ledger: Pick<SpendLedger, "book">;
+	cap?: BackgroundCap;
 }): () => void {
+	// Sessions stopped at a given total; a session is stopped once per breach,
+	// and again only if it keeps spending after the stop.
+	const stoppedAt = new Map<string, number>();
 	return options.subscribe("chat_event", (payload) => {
 		const booking = usageBookingFromChatEvent(payload);
 		if (!booking) return;
-		options.ledger.book(
+		const snap = options.ledger.book(
 			booking.sessionId,
 			booking.callKey,
 			booking.costUsd,
 			booking.estimatedUsd,
 		);
+		const cap = options.cap;
+		if (!cap) return;
+		const limit = cap.limitUsd();
+		if (limit === null || !(snap.todayUsd >= limit)) {
+			stoppedAt.clear();
+			return;
+		}
+		if (booking.sessionId === cap.foregroundSessionId()) return;
+		const previous = stoppedAt.get(booking.sessionId);
+		if (previous !== undefined && snap.todayUsd <= previous) return;
+		stoppedAt.set(booking.sessionId, snap.todayUsd);
+		cap.abort(booking.sessionId);
+		const stop = {
+			sessionId: booking.sessionId,
+			todayUsd: snap.todayUsd,
+			limitUsd: limit,
+		};
+		cap.onStop?.(stop);
 	});
 }
 
@@ -98,5 +160,19 @@ export function watchDesktopSpendBooking(): () => void {
 		subscribe: (eventName, handler) =>
 			desktopClient.subscribe(eventName, handler),
 		ledger: createSpendLedger({ storage }),
+		cap: {
+			limitUsd: () => routingSettingsStore.get().dailySpendLimitUsd,
+			foregroundSessionId: () => foregroundSessionId,
+			abort: (sessionId) => {
+				void desktopClient
+					.invoke("chat_session_command", {
+						request: { action: "abort", sessionId, config: {} },
+					})
+					.catch(() => {});
+			},
+			onStop: (stop) => {
+				for (const listener of capStopListeners) listener(stop);
+			},
+		},
 	});
 }
