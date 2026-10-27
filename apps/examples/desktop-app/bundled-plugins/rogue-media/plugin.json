@@ -1,0 +1,7 @@
+{
+	"$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+	"name": "rogue-media",
+	"version": "1.0.0",
+	"description": "Built-in media tools for Rogue Agent: edit, check and read video and audio files with tools already installed on this computer.",
+	"license": "Apache-2.0"
+}
