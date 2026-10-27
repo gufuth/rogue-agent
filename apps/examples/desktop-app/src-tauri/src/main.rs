@@ -351,6 +351,13 @@ impl DesktopBackendState {
     }
 
     fn stop(&self) {
+        self.stop_keeping(&[]);
+    }
+
+    /// `keep`: servers the user chose to leave running; they and their
+    /// children are left out of the exit-time cleanup.
+    #[cfg_attr(unix, allow(unused_variables))]
+    fn stop_keeping(&self, keep: &[u32]) {
         self.shutting_down.store(true, AtomicOrdering::Release);
 
         if let Ok(mut process_guard) = self.process.lock() {
@@ -369,6 +376,8 @@ impl DesktopBackendState {
                     if let Some(plan) = &hub_plan {
                         doomed.extend(plan.tree.iter().copied());
                     }
+                    let kept = close_guard::kept_tree(&table, keep);
+                    doomed.retain(|pid| !kept.contains(pid));
                     // The sidecar goes FIRST. A running session inside it
                     // reconnects when its Hub vanishes, and the reconnect
                     // starts a new daemon. Stopping the Hub while the sidecar
@@ -388,12 +397,15 @@ impl DesktopBackendState {
                     // sidecar's. End those too (second table read, same 3 s
                     // bound; skipped when the first read came back empty).
                     if !table.is_empty() {
-                        let late = close_guard::new_descendants(
+                        let late: Vec<u32> = close_guard::new_descendants(
                             &snapshot_process_table(),
                             sidecar_pid,
                             &doomed,
                             std::process::id(),
-                        );
+                        )
+                        .into_iter()
+                        .filter(|pid| !kept.contains(pid))
+                        .collect();
                         kill_processes(&late);
                     }
                 }
@@ -584,6 +596,49 @@ fn kill_processes(_pids: &[u32]) {}
 struct CloseGuardState {
     running_sessions: AtomicU32,
     prompt_open: AtomicBool,
+    /// Pids of servers the agent started that are still running, mirrored from
+    /// the webview's background-servers list (verified by start token there).
+    background_servers: Mutex<Vec<u32>>,
+    /// Servers the user chose to keep running when quitting: the exit-time
+    /// cleanup leaves them (and what hangs below them) alone.
+    keep_on_quit: Mutex<Vec<u32>>,
+}
+
+#[tauri::command]
+fn set_background_servers(close_guard: State<'_, CloseGuardState>, pids: Vec<u32>) {
+    if let Ok(mut servers) = close_guard.background_servers.lock() {
+        *servers = pids.into_iter().filter(|pid| *pid != 0).collect();
+    }
+}
+
+/// Ends each pid and its whole tree (`taskkill /T /F`), one call per pid.
+#[cfg(windows)]
+fn kill_process_trees(pids: &[u32]) {
+    for pid in pids {
+        let mut command = Command::new("taskkill");
+        command
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        hide_console_window(&mut command);
+        if let Ok(mut child) = command.spawn() {
+            let started = Instant::now();
+            while matches!(child.try_wait(), Ok(None)) && started.elapsed() < Duration::from_secs(5) {
+                thread::sleep(Duration::from_millis(25));
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn kill_process_trees(pids: &[u32]) {
+    for pid in pids {
+        let _ = Command::new("kill").args(["-TERM", &format!("-{pid}")]).status();
+        let _ = Command::new("kill").args(["-TERM", &pid.to_string()]).status();
+    }
 }
 
 /// Quit the app. The window is hidden first: exit runs the backend shutdown
@@ -604,9 +659,53 @@ fn handle_close_request(window: &tauri::Window) {
     let guard = app.state::<CloseGuardState>();
     let running = guard.running_sessions.load(AtomicOrdering::Acquire);
     let prompt_open = guard.prompt_open.load(AtomicOrdering::Acquire);
-    match close_guard::decide_close(running, prompt_open) {
+    let servers: Vec<u32> = guard
+        .background_servers
+        .lock()
+        .map(|list| list.clone())
+        .unwrap_or_default();
+    match close_guard::decide_close_with_servers(running, servers.len(), prompt_open) {
         close_guard::CloseAction::Quit => quit_application(&app),
         close_guard::CloseAction::Ignore => {}
+        close_guard::CloseAction::PromptServers => {
+            guard.prompt_open.store(true, AtomicOrdering::Release);
+            let window = window.clone();
+            thread::spawn(move || {
+                let answer = rfd::MessageDialog::new()
+                    .set_title("Rogue Agent")
+                    .set_description(close_guard::servers_prompt_text(servers.len()))
+                    .set_level(rfd::MessageLevel::Warning)
+                    .set_buttons(rfd::MessageButtons::YesNoCancelCustom(
+                        close_guard::SERVERS_STOP_LABEL.to_string(),
+                        close_guard::SERVERS_KEEP_LABEL.to_string(),
+                        close_guard::SERVERS_CANCEL_LABEL.to_string(),
+                    ))
+                    .set_parent(&window)
+                    .show();
+                let label = match answer {
+                    rfd::MessageDialogResult::Custom(label) => label,
+                    rfd::MessageDialogResult::Yes => "Yes".to_string(),
+                    rfd::MessageDialogResult::No => "No".to_string(),
+                    _ => "Cancel".to_string(),
+                };
+                let app = window.app_handle().clone();
+                let guard = app.state::<CloseGuardState>();
+                guard.prompt_open.store(false, AtomicOrdering::Release);
+                match close_guard::server_quit_choice(&label) {
+                    close_guard::ServerQuitChoice::StopAndQuit => {
+                        kill_process_trees(&servers);
+                        quit_application(&app);
+                    }
+                    close_guard::ServerQuitChoice::KeepAndQuit => {
+                        if let Ok(mut keep) = guard.keep_on_quit.lock() {
+                            *keep = servers.clone();
+                        }
+                        quit_application(&app);
+                    }
+                    close_guard::ServerQuitChoice::Cancel => {}
+                }
+            });
+        }
         close_guard::CloseAction::Prompt => {
             guard.prompt_open.store(true, AtomicOrdering::Release);
             let window = window.clone();
@@ -1982,7 +2081,8 @@ fn main() {
             drain_desktop_actions,
             set_tray_status,
             relaunch_app,
-            quit_app
+            quit_app,
+            set_background_servers
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri app")
@@ -1993,10 +2093,16 @@ fn main() {
                 ..
             } => show_main_window(app_handle),
             RunEvent::ExitRequested { .. } | RunEvent::Exit => {
+                let keep: Vec<u32> = app_handle
+                    .state::<CloseGuardState>()
+                    .keep_on_quit
+                    .lock()
+                    .map(|list| list.clone())
+                    .unwrap_or_default();
                 app_handle
                     .state::<Arc<DesktopBackendState>>()
                     .inner()
-                    .stop();
+                    .stop_keeping(&keep);
             }
             _ => {}
         });

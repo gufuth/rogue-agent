@@ -47,6 +47,7 @@ import {
 	getProviderAuthHandler,
 	identifyAccount,
 	isModelToolEnabledGlobally,
+	listBackgroundCommands,
 	listHookConfigFiles,
 	listLocalProviders,
 	normalizeOAuthProvider,
@@ -70,6 +71,7 @@ import {
 	setAutoUpdateEnabledGlobally,
 	setMcpServerDisabled,
 	setTelemetryOptOutGlobally,
+	stopBackgroundCommand,
 	transcribeConfiguredVoiceInput,
 	updateLocalProvider,
 	updateMcpSettingsFileSync,
@@ -3562,6 +3564,19 @@ export async function handleCommand(
 			throw new Error(`Not a task worktree: ${path}`);
 		}
 		return await removeTaskWorktree(ctx, path);
+	}
+
+	// ── Background servers the agent left running ─────────────────────
+	if (command === "list_background_commands") {
+		return { commands: await listBackgroundCommands() };
+	}
+	if (command === "stop_background_command") {
+		if (!options?.connection?.data?.canApproveTools) {
+			throw new Error("stopping a process requires a trusted desktop connection");
+		}
+		const id = String(args?.id ?? "").trim();
+		if (!id) throw new Error("id is required");
+		return await stopBackgroundCommand(id);
 	}
 
 	// ── Routine schedules ─────────────────────────────────────────────

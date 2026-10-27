@@ -13,6 +13,8 @@ pub enum CloseAction {
     Quit,
     /// A task is running: ask first.
     Prompt,
+    /// Only agent-started servers are running: ask whether to stop them.
+    PromptServers,
     /// A prompt is already on screen: do nothing (repeated X clicks, Alt+F4).
     Ignore,
 }
@@ -25,6 +27,61 @@ pub fn decide_close(running_sessions: u32, prompt_open: bool) -> CloseAction {
     } else {
         CloseAction::Prompt
     }
+}
+
+pub const SERVERS_STOP_LABEL: &str = "Stop and quit";
+pub const SERVERS_KEEP_LABEL: &str = "Keep running";
+pub const SERVERS_CANCEL_LABEL: &str = "Cancel";
+
+/// Shown when the user closes the window while servers the agent started are
+/// still running (and no task is).
+pub fn servers_prompt_text(count: usize) -> String {
+    if count == 1 {
+        "1 server the agent started is still running. Stop it before quitting?".to_string()
+    } else {
+        format!("{count} servers the agent started are still running. Stop them before quitting?")
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerQuitChoice {
+    StopAndQuit,
+    KeepAndQuit,
+    Cancel,
+}
+
+/// Maps the dialog answer (custom label, or the plain Yes/No/Cancel some
+/// platforms return instead) to a choice. Anything unknown cancels.
+pub fn server_quit_choice(answer: &str) -> ServerQuitChoice {
+    match answer {
+        SERVERS_STOP_LABEL | "Yes" => ServerQuitChoice::StopAndQuit,
+        SERVERS_KEEP_LABEL | "No" => ServerQuitChoice::KeepAndQuit,
+        _ => ServerQuitChoice::Cancel,
+    }
+}
+
+/// What a close does once background servers are taken into account. A
+/// running task wins (its prompt already covers quitting); servers only ask
+/// when nothing else does.
+pub fn decide_close_with_servers(
+    running_sessions: u32,
+    background_servers: usize,
+    prompt_open: bool,
+) -> CloseAction {
+    match decide_close(running_sessions, prompt_open) {
+        CloseAction::Quit if background_servers > 0 => CloseAction::PromptServers,
+        other => other,
+    }
+}
+
+/// The kept servers and everything below them: never killed on quit when the
+/// user chose to keep them running.
+pub fn kept_tree(table: &[(u32, u32)], keep: &[u32]) -> HashSet<u32> {
+    let mut kept: HashSet<u32> = keep.iter().copied().collect();
+    for &pid in keep {
+        kept.extend(descendants(table, pid));
+    }
+    kept
 }
 
 /// Parses `pid,parent_pid` lines (one process per line). Bad lines are skipped.
@@ -93,6 +150,41 @@ mod tests {
         let t = [(999, 100), (150, 100)];
         assert_eq!(new_descendants(&t, 100, &[], 999), vec![150]);
         assert!(new_descendants(&t, 77, &[], 999).is_empty());
+    }
+
+    #[test]
+    fn servers_alone_ask_and_a_running_task_wins() {
+        assert_eq!(decide_close_with_servers(0, 0, false), CloseAction::Quit);
+        assert_eq!(decide_close_with_servers(0, 2, false), CloseAction::PromptServers);
+        assert_eq!(decide_close_with_servers(1, 2, false), CloseAction::Prompt);
+        assert_eq!(decide_close_with_servers(0, 2, true), CloseAction::Ignore);
+    }
+
+    #[test]
+    fn server_prompt_wording_and_answers() {
+        assert_eq!(
+            servers_prompt_text(1),
+            "1 server the agent started is still running. Stop it before quitting?"
+        );
+        assert_eq!(
+            servers_prompt_text(3),
+            "3 servers the agent started are still running. Stop them before quitting?"
+        );
+        assert_eq!(server_quit_choice("Stop and quit"), ServerQuitChoice::StopAndQuit);
+        assert_eq!(server_quit_choice("Yes"), ServerQuitChoice::StopAndQuit);
+        assert_eq!(server_quit_choice("Keep running"), ServerQuitChoice::KeepAndQuit);
+        assert_eq!(server_quit_choice("No"), ServerQuitChoice::KeepAndQuit);
+        assert_eq!(server_quit_choice("Cancel"), ServerQuitChoice::Cancel);
+        assert_eq!(server_quit_choice("whatever"), ServerQuitChoice::Cancel);
+    }
+
+    #[test]
+    fn kept_servers_keep_their_children() {
+        // 100 hub -> 200 kept server -> 201 its worker ; 100 -> 300 other
+        let t = [(200, 100), (201, 200), (300, 100)];
+        let kept = kept_tree(&t, &[200]);
+        assert!(kept.contains(&200) && kept.contains(&201));
+        assert!(!kept.contains(&300) && !kept.contains(&100));
     }
 
     #[test]

@@ -92,6 +92,7 @@ import {
 import { desktopClient, openExternalUrl } from "@/lib/desktop-client";
 import { watchDesktopNotifications } from "@/lib/desktop-notifications";
 import { watchDesktopSpendBooking } from "@/lib/routing/spend-booking";
+import { BackgroundServersBar } from "@/components/background-servers-bar";
 import {
 	subscribeToDesktopActions,
 	watchDesktopTrayStatus,
@@ -2622,6 +2623,7 @@ function ChatThreadPane({
 			<div className="mx-auto flex w-full max-w-3xl justify-end px-3">
 				{isWelcomeState ? spendMeter : null}
 			</div>
+			<BackgroundServersBar />
 			<RoutingBanner
 				banner={routing.banner}
 				onDismiss={routing.dismissBanner}

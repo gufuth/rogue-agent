@@ -225,6 +225,11 @@ describe("createShellExecutor", () => {
 				pid: Number(commandPid),
 				processStartToken: expect.any(String),
 				detachedAtMs: expect.any(Number),
+				// Shown in the app's background-servers list.
+				kind: "detached",
+				label: expect.stringContaining("started:"),
+				cwd: expect.any(String),
+				sessionId: "session-detach",
 			});
 			await new Promise((resolve) => setTimeout(resolve, 350));
 			expect(await fileExists(logPath)).toBe(true);

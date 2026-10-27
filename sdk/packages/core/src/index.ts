@@ -533,6 +533,12 @@ export {
 	probeProcessStartTokenAsync,
 } from "./runtime/process-start-token";
 export {
+	type BackgroundCommand,
+	type BackgroundCommandKind,
+	listBackgroundCommands,
+	stopBackgroundCommand,
+} from "./extensions/tools/executors/background-commands";
+export {
 	formatRulesForSystemPrompt,
 	isRuleEnabled,
 	loadRulesForSystemPromptFromRecords,

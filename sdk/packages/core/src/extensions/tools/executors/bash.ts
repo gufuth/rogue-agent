@@ -33,6 +33,16 @@ import {
 import { TimeoutError } from "../helpers";
 import type { ShellExecutor } from "../types";
 import {
+	type BackgroundCommandDetails,
+	clampCommandLabel,
+	DETACHED_LOG_ACTIVE_COMMAND_FILENAME,
+	DETACHED_LOG_COMPLETED_FILENAME,
+	DETACHED_LOG_DIRECTORY_PREFIX,
+	DETACHED_LOG_FILENAME,
+	looksLikeBackgroundLaunch,
+	recordLeftRunningChildren,
+} from "./background-commands";
+import {
 	MAX_COMMAND_OUTPUT_CHARS,
 	truncateCommandOutput,
 } from "./output-limits";
@@ -41,10 +51,6 @@ import type { RunCommandExecutionController } from "./run-command-execution-cont
 const MAX_DETACHED_LOG_BYTES = 10 * 1024 * 1024;
 const DEFAULT_DETACHED_LOG_RETENTION_MS = 24 * 60 * 60 * 1_000;
 const DEFAULT_ACTIVE_COMMAND_POLL_INTERVAL_MS = 60_000;
-const DETACHED_LOG_DIRECTORY_PREFIX = "cline-command-";
-const DETACHED_LOG_FILENAME = "output.log";
-const DETACHED_LOG_ACTIVE_COMMAND_FILENAME = "active-command.json";
-const DETACHED_LOG_COMPLETED_FILENAME = "completed-at";
 const COMMAND_PROGRESS_FLUSH_INTERVAL_MS = 48;
 /**
  * How long the executor waits after the shell process exits for its stdio
@@ -67,7 +73,7 @@ export interface DetachedCommandLogCleanupOptions {
 	activeCommandPollIntervalMs?: number;
 }
 
-type DetachedCommandMarker = {
+type DetachedCommandMarker = BackgroundCommandDetails & {
 	version: 1;
 	executionId: string;
 	pid: number;
@@ -450,6 +456,8 @@ interface SpawnConfig {
 	cwd: string;
 	env: Record<string, string>;
 	input?: string;
+	/** The command as the agent wrote it, for the background-servers list. */
+	label?: string;
 }
 
 /**
@@ -873,6 +881,10 @@ function spawnAndCollect(
 				pid: childPid,
 				processStartToken,
 				detachedAtMs: Date.now(),
+				kind: "detached",
+				label: clampCommandLabel(config.label),
+				cwd: config.cwd,
+				sessionId: context.sessionId,
 			});
 			progress.stop({ flush: true });
 			detached = true;
@@ -1052,6 +1064,17 @@ function spawnAndCollect(
 				return;
 			}
 			completeCommand(code, signal ?? null, "");
+			// A launcher that does not keep our pipes (Start-Process, `start`,
+			// nohup) exits cleanly while its child keeps running. Looking for
+			// children costs a process-table read, so only do it when the
+			// command reads like it starts something in the background.
+			if (childPid && looksLikeBackgroundLaunch(config.label)) {
+				void recordLeftRunningChildren(childPid, {
+					label: clampCommandLabel(config.label),
+					cwd: config.cwd,
+					sessionId: context.sessionId,
+				}).catch(() => undefined);
+			}
 		});
 
 		// 'close' fires only once the stdio streams have drained. A command
@@ -1100,6 +1123,14 @@ function spawnAndCollect(
 					signal ?? null,
 					"[Command completed with background processes still running; their output is no longer captured]",
 				);
+				// Record what it left running so the app can list and stop it.
+				if (childPid) {
+					void recordLeftRunningChildren(childPid, {
+						label: clampCommandLabel(config.label),
+						cwd: config.cwd,
+						sessionId: context.sessionId,
+					}).catch(() => undefined);
+				}
 			}, EXIT_STREAM_GRACE_MS);
 		});
 
@@ -1177,6 +1208,11 @@ export function createShellExecutor(
 				cwd,
 				env,
 				input: invocation.input,
+				label: directExec
+					? [command.command, ...(command.args ?? [])].join(" ")
+					: typeof command === "string"
+						? command
+						: command.command,
 			},
 			context,
 			timeoutMs,
