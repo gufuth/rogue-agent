@@ -153,6 +153,12 @@ export type ToolSummary = {
 	outputMedia: ToolOutputMedia[];
 	/** Error text when the call failed. */
 	errorText?: string;
+	/**
+	 * True when the tool reported failure inside a normal result (for example
+	 * `search_web` returning `success: false`), so renderers can mark the row
+	 * failed even though the call itself did not throw.
+	 */
+	failed?: boolean;
 };
 
 export type ToolSummaryOptions = {
@@ -393,6 +399,27 @@ export function webFetchOutcome(
 	return { total: value.length, failed, blocked };
 }
 
+/**
+ * Rogue Agent build 24: the failure inside a finished `search_web` call, as a
+ * short line for the row (the model still gets the full text). The tool
+ * returns `{ query, result: "", error, success: false }` on failure, so before
+ * this the row read as a plain success with an empty result. Null when the
+ * search worked or the shape is unknown.
+ */
+export function webSearchFailure(result: unknown): string | null {
+	const value = normalizeValue(result);
+	if (!isRecord(value)) return null;
+	const error = typeof value.error === "string" ? value.error.trim() : "";
+	if (value.success !== false && !error) return null;
+	let text = error.replace(/^Error searching the web:\s*/i, "");
+	// Keep what went wrong; the "what you can do" list stays with the model.
+	const cut = text.search(/\bWhat you can do\b/i);
+	if (cut > 0) text = text.slice(0, cut).trim();
+	if (!text) text = "The search did not return anything.";
+	if (text.length > 280) text = `${text.slice(0, 277).trimEnd()}...`;
+	return text;
+}
+
 /** Derive the plain-text label and its styled segments together. */
 function labeled(
 	parts: ToolLabelPart[],
@@ -576,6 +603,29 @@ export function buildToolSummary(
 				aggregate: { ...SEARCH_AGGREGATE, count: info.queries.length },
 				items: info.queries.map((query) => ({ type: "query", query })),
 				details: info.queries,
+			};
+		}
+	}
+
+	if (toolName === "search_web" && !inProgress) {
+		const failure = webSearchFailure(payload.result);
+		if (failure) {
+			const inputRecord = isRecord(input) ? input : null;
+			const query =
+				typeof inputRecord?.query === "string" ? inputRecord.query.trim() : "";
+			return {
+				...base,
+				...labeled(
+					query
+						? [
+								{ text: "Web search failed " },
+								{ text: truncate(query, opts.maxInlineChars), code: true },
+							]
+						: [{ text: "Web search failed" }],
+				),
+				aggregate: undefined,
+				errorText: failure,
+				failed: true,
 			};
 		}
 	}

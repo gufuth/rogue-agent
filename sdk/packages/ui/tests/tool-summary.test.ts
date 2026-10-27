@@ -234,6 +234,35 @@ describe("search / web summaries", () => {
 		).toBe("Explored 2 links");
 	});
 
+	it("marks a failed web search as failed with a short reason (Build 24)", () => {
+		const failed = {
+			query: "rogue agent",
+			result: "",
+			error:
+				"Error searching the web: Web search is blocked right now. DuckDuckGo showed a bot check. What you can do: (1) ask the user for the page address.",
+			success: false,
+		};
+		for (const result of [failed, JSON.stringify(failed)]) {
+			const summary = buildToolSummary({
+				toolName: "search_web",
+				input: { query: "rogue agent" },
+				result,
+			});
+			expect(summary.label).toBe("Web search failed rogue agent");
+			expect(summary.failed).toBe(true);
+			expect(summary.errorText).toBe(
+				"Web search is blocked right now. DuckDuckGo showed a bot check.",
+			);
+		}
+		const ok = buildToolSummary({
+			toolName: "search_web",
+			input: { query: "rogue agent" },
+			result: { query: "rogue agent", result: "1. A page", success: true },
+		});
+		expect(ok.failed).toBeUndefined();
+		expect(ok.label).not.toContain("failed");
+	});
+
 	it("labels a refused fetch as blocked, not fetched (KNOWN_ISSUES 8)", () => {
 		const blocked = {
 			query: "http://127.0.0.1:8080/",

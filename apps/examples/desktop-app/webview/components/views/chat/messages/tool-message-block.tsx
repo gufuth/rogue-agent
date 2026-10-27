@@ -191,7 +191,9 @@ const ToolCallRow = memo(function ToolCallRow({
 		}
 	}, [isProceeding, onProceedWhileRunning, toolCallId, toolSessionId]);
 
-	const hasError = Boolean(payload?.isError);
+	// Rogue Agent build 24: a tool can report failure inside a normal result
+	// (search_web returns success: false); that row must read failed too.
+	const hasError = Boolean(payload?.isError) || summary.failed === true;
 	const Icon = getToolNameIcon(toolName);
 	const details = summary.details.map((detail, index) => ({
 		detail,
