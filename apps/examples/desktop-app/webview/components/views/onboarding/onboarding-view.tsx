@@ -328,7 +328,7 @@ function WelcomeStep({ onContinue }: { onContinue: () => void }) {
 				<p className="mt-2 text-lg text-foreground">Build software your way</p>
 				<p className="mt-6 text-md text-muted-foreground">
 					Rogue Agent is an AI coding agent. It reads your code, edits files,
-					runs commands, and works through tasks with you — in any project on
+					runs commands, and works through tasks with you in any project on
 					your machine.
 				</p>
 				<Button
@@ -964,7 +964,7 @@ function ImportHistoryStep({
 				<p className="mt-3 text-md text-muted-foreground">
 					{imported
 						? "Your sessions are in Rogue Agent's history now. You can import more anytime from the Sessions page."
-						: `Rogue Agent found ${found.count} session${found.count === 1 ? "" : "s"} from ${toolList} on this machine. Import them to keep your past conversations — and continue them here.`}
+						: `Rogue Agent found ${found.count} session${found.count === 1 ? "" : "s"} from ${toolList} on this machine. Import them to keep your past conversations and continue them here.`}
 				</p>
 				{imported ? (
 					<Button

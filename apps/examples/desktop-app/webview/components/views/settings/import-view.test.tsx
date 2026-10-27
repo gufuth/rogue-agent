@@ -91,7 +91,7 @@ describe("ImportContent", () => {
 			expect.anything(),
 		);
 		const text = container.textContent ?? "";
-		expect(text).toContain("Claude Code");
+		expect(text).toContain("Anthropic CLI");
 		expect(text).toContain("3 sessions found · 1 already imported");
 		expect(text).toContain("No sessions found");
 		expect(text).toContain("Not detected on this machine");

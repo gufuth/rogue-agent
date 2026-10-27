@@ -14,7 +14,8 @@ export const SESSION_IMPORT_TOOL_ORDER: SessionImportTool[] = [
 ];
 
 export const SESSION_IMPORT_TOOL_LABELS: Record<SessionImportTool, string> = {
-	"claude-code": "Claude Code",
+	// Build 25: shown by what it is, not by the other product's name.
+	"claude-code": "Anthropic CLI",
 	codex: "Codex",
 	opencode: "opencode",
 };

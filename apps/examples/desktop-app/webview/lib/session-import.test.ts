@@ -31,7 +31,7 @@ describe("readImportedHistorySummaryActivity", () => {
 			}),
 		).toEqual({
 			phase: "started",
-			label: "Summarizing the imported Claude Code history...",
+			label: "Summarizing the imported Anthropic CLI history...",
 		});
 		expect(
 			readImportedHistorySummaryActivity({

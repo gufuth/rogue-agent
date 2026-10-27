@@ -2786,7 +2786,7 @@ describe("ChatMessages tool approvals", () => {
 		await renderMessages(messages, { importedFromTool: "claude-code" });
 
 		const notice = container.querySelector("output");
-		expect(notice?.textContent).toContain("Imported from Claude Code");
+		expect(notice?.textContent).toContain("Imported from Anthropic CLI");
 		const transcript = notice?.closest(
 			'[data-slot="message-scroller-content"]',
 		);

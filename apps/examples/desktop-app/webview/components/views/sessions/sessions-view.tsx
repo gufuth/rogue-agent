@@ -365,7 +365,7 @@ export function SessionsView({ activeSessionId, history }: SessionsViewProps) {
 						className="h-8 rounded-md px-2.5"
 						onClick={() => setImportDialogOpen(true)}
 						size="sm"
-						title="Import sessions from Claude Code, Codex, or opencode"
+						title="Import sessions from the Anthropic CLI, Codex, or opencode"
 						type="button"
 						variant="outline"
 					>

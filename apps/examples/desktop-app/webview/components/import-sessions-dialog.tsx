@@ -258,7 +258,7 @@ export function ImportSessionsDialog({
 									No sessions found
 								</p>
 								<p className="max-w-sm text-sm text-muted-foreground">
-									Rogue Agent looks for local history from Claude Code, Codex, and
+									Rogue Agent looks for local history from the Anthropic CLI, Codex, and
 									opencode. Nothing importable turned up on this machine.
 								</p>
 							</div>
