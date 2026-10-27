@@ -11,6 +11,7 @@ import {
 	type RuntimeLoggerConfig,
 	resolveClineDataDir,
 } from "@cline/core";
+import { redactSecretText } from "@cline/shared";
 import pino, {
 	type DestinationStream,
 	type LevelWithSilent,
@@ -94,7 +95,8 @@ function createDestination(path: string): DestinationResult {
 						// Rotation is best-effort; preserve the log entry if it fails.
 					}
 				}
-				rawDestination.write(message);
+				// Keys are masked before a line reaches the log file (Storm 3 #1).
+				rawDestination.write(redactSecretText(message));
 				currentSize += messageSize;
 			},
 			flushSync() {
@@ -146,7 +148,7 @@ function closeDestination(destination: ManagedDestination | undefined): void {
 function createFallbackDestination(): DestinationStream {
 	return {
 		write(message: string) {
-			process.stderr.write(message);
+			process.stderr.write(redactSecretText(message));
 		},
 	};
 }

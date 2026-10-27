@@ -8,7 +8,7 @@ import {
 import { readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type * as LlmsProviders from "@cline/llms";
-import type { BasicLogger } from "@cline/shared";
+import { type BasicLogger, redactSecretText } from "@cline/shared";
 import { ensureHookLogDir } from "@cline/shared/storage";
 import { nowIso, SessionArtifacts } from "../../services/session-artifacts";
 import {
@@ -113,7 +113,9 @@ export class SessionManifestStore {
 		mkdirSync(dirname(manifestPath), { recursive: true });
 		writeFileSync(
 			manifestPath,
-			`${JSON.stringify(SessionManifestSchema.parse(manifest), null, 2)}\n`,
+			redactSecretText(
+				`${JSON.stringify(SessionManifestSchema.parse(manifest), null, 2)}\n`,
+			),
 			"utf8",
 		);
 	}
@@ -233,7 +235,9 @@ export class SessionManifestStore {
 			messages: messages as StoredMessageWithMetadata[],
 			systemPrompt,
 		});
-		const contents = `${JSON.stringify(payload, null, 2)}\n`;
+		// Keys pasted into chat or printed by a command are masked before the
+		// transcript reaches disk (Storm 3 #1).
+		const contents = redactSecretText(`${JSON.stringify(payload, null, 2)}\n`);
 		mkdirSync(dirname(path), { recursive: true });
 		writeFileSync(path, contents, "utf8");
 		if (!this.messagesArtifactUploader) {

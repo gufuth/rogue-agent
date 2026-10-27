@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	installStdioSecretRedaction,
 	isProviderKeyEnvName,
 	redactSecretText,
 	withoutProviderKeys,
@@ -71,5 +72,30 @@ describe("redactSecretText", () => {
 		const code =
 			'const password = form.get("password");\nconst skLearn = "sk-learn";';
 		expect(redactSecretText(code)).toBe(code);
+	});
+});
+
+describe("installStdioSecretRedaction", () => {
+	it("masks keys written to stdout, as text or bytes", () => {
+		const written: unknown[] = [];
+		const realWrite = process.stdout.write;
+		(process.stdout as { write: unknown }).write = (chunk: unknown) => {
+			written.push(chunk);
+			return true;
+		};
+		try {
+			installStdioSecretRedaction();
+			const key = join("sk-", "or-v1-", "c3d4".repeat(16));
+			process.stdout.write(`token ${key}\n`);
+			process.stdout.write(Buffer.from(`bytes ${key}\n`));
+			process.stdout.write("nothing to hide\n");
+			expect(written.map((w) => String(w))).toEqual([
+				"token [REDACTED]\n",
+				"bytes [REDACTED]\n",
+				"nothing to hide\n",
+			]);
+		} finally {
+			process.stdout.write = realWrite;
+		}
 	});
 });

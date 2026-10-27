@@ -79,6 +79,58 @@ const SECRET_PATTERNS: RegExp[] = [
 	),
 ];
 
+let stdioRedactionInstalled = false;
+
+/**
+ * Mask secrets in everything this process writes to stdout and stderr. Used by
+ * the hub daemon, whose stdout and stderr are its log file (hub-daemon.log).
+ */
+export function installStdioSecretRedaction(): void {
+	if (stdioRedactionInstalled) return;
+	stdioRedactionInstalled = true;
+	for (const stream of [process.stdout, process.stderr]) {
+		const original = stream.write.bind(stream) as (
+			chunk: unknown,
+			...rest: unknown[]
+		) => boolean;
+		(stream as { write: unknown }).write = (
+			chunk: unknown,
+			...rest: unknown[]
+		): boolean => {
+			if (typeof chunk === "string") {
+				return original(redactSecretText(chunk), ...rest);
+			}
+			if (chunk instanceof Uint8Array) {
+				const text = Buffer.from(chunk).toString("utf8");
+				const masked = redactSecretText(text);
+				return original(masked === text ? chunk : masked, ...rest);
+			}
+			return original(chunk, ...rest);
+		};
+	}
+	// Bun's console writes to the file descriptor directly, not through
+	// process.stdout.write, so the console methods are wrapped too.
+	const describe = (value: unknown): string => {
+		if (typeof value === "string") return value;
+		if (value instanceof Error) return value.stack ?? value.message;
+		try {
+			return JSON.stringify(value) ?? String(value);
+		} catch {
+			return String(value);
+		}
+	};
+	const consoleMethods = ["log", "info", "warn", "error", "debug"] as const;
+	for (const method of consoleMethods) {
+		const original = console[method].bind(console);
+		console[method] = (...args: unknown[]) => {
+			const text = args.map(describe).join(" ");
+			const masked = redactSecretText(text);
+			if (masked === text) original(...args);
+			else original(masked);
+		};
+	}
+}
+
 /** Mask key-shaped strings. Cheap no-op for text with nothing to mask. */
 export function redactSecretText(text: string): string {
 	if (!text) return text;

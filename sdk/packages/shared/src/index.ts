@@ -554,6 +554,7 @@ export {
 	withWindowsSystemPath,
 } from "./runtime/windows-system-path";
 export {
+	installStdioSecretRedaction,
 	isProviderKeyEnvName,
 	PROVIDER_KEY_ENV_NAMES,
 	redactSecretText,

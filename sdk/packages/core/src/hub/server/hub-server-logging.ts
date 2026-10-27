@@ -1,3 +1,5 @@
+import { redactSecretText } from "@cline/shared";
+
 function serializeLogValue(value: unknown): unknown {
 	if (value instanceof Error) {
 		return {
@@ -44,7 +46,8 @@ export function logHubMessage(
 	if (LOG_LEVEL_PRIORITY[level] < LOG_LEVEL_PRIORITY[resolveHubLogLevel()]) {
 		return;
 	}
-	const payload = JSON.stringify({
+	// Hub log lines are masked for keys before they reach hub-daemon.log.
+	const payload = redactSecretText(JSON.stringify({
 		ts: new Date().toISOString(),
 		level,
 		component: "hub",
@@ -54,7 +57,7 @@ export function logHubMessage(
 				.map(([key, value]) => [key, serializeLogValue(value)])
 				.filter(([, value]) => value !== undefined),
 		),
-	});
+	}));
 	if (level === "error" || level === "warn") {
 		console.error(`[hub] ${payload}`);
 		return;

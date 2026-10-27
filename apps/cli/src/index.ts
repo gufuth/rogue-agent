@@ -10,6 +10,7 @@ import {
 	disposeAll,
 	ensureLoopbackProxyBypass,
 	initVcr,
+	installStdioSecretRedaction,
 	setConnectorCliLaunchSpec,
 } from "@cline/shared";
 import { logCliProcessError } from "./logging/errors";
@@ -46,6 +47,8 @@ if (!isMainThread) {
 	// The hub daemon owns its process-level abort handling. Installing the CLI's
 	// fatal rejection handler first would make expected abort rejections exit it.
 	registerClineClientIdentity("cline-cli");
+	// The daemon's stdout and stderr are hub-daemon.log; mask keys first.
+	installStdioSecretRedaction();
 	void import("@cline/core/hub/daemon-entry");
 } else {
 	// Same reasoning as the daemon sentinel above: consume the supervised-connector
