@@ -319,8 +319,11 @@ const MAX_COMPARE_CHARS = 60_000;
 
 function countLineChanges(before: string, after: string) {
 	const counts = new Map<string, number>();
-	const beforeLines = before ? before.split("\n") : [];
-	const afterLines = after ? after.split("\n") : [];
+	// Rogue Agent build 24: split on CRLF too. Git hands back the checkpoint
+	// with LF while the Windows file on disk has CRLF, so every line counted as
+	// changed (measured live: one added line showed as +3 -2).
+	const beforeLines = before ? before.split(/\r?\n/) : [];
+	const afterLines = after ? after.split(/\r?\n/) : [];
 	for (const line of beforeLines) counts.set(line, (counts.get(line) ?? 0) + 1);
 	let additions = 0;
 	for (const line of afterLines) {

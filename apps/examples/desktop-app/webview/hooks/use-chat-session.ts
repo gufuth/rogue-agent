@@ -114,6 +114,40 @@ export { DEFAULT_CHAT_CONFIG } from "@/hooks/chat-session/constants";
 
 const MAX_MESSAGES = 800;
 
+/** Successful tool results in the chat, shaped like hook events for diffing. */
+function diffEventsFromMessages(
+	messages: readonly ChatMessage[],
+	sessionId: string,
+): SessionHookEvent[] {
+	const events: SessionHookEvent[] = [];
+	for (const message of messages) {
+		if (message.sessionId !== sessionId || message.role !== "tool") {
+			continue;
+		}
+		let payload: {
+			toolName?: string;
+			input?: unknown;
+			result?: unknown;
+			isError?: boolean;
+		} | null = null;
+		try {
+			payload = JSON.parse(message.content);
+		} catch {
+			continue;
+		}
+		if (!payload?.toolName || payload.result == null || payload.isError) {
+			continue;
+		}
+		events.push({
+			hookName: "tool_result",
+			toolName: payload.toolName,
+			toolInput: payload.input,
+			toolOutput: payload.result,
+		});
+	}
+	return events;
+}
+
 // How long streamed text/reasoning deltas are buffered before a React commit.
 // ~3 frames: fast enough to feel live, slow enough to absorb per-token events.
 const STREAM_FLUSH_INTERVAL_MS = 48;
@@ -1333,7 +1367,17 @@ export function useChatSession(environmentId: string) {
 					"read_session_hooks",
 					{ environmentId, sessionId: targetSessionId, limit: MAX_MESSAGES },
 				);
-				const diffState = buildSessionDiffState(events, sessionDiffCwd);
+				let diffState = buildSessionDiffState(events, sessionDiffCwd);
+				if (diffState.fileDiffs.length === 0) {
+					// Rogue Agent build 24: the hook log can be empty for a session
+					// (measured live: read_session_hooks returned [] after two edit
+					// turns), so the restore recount never ran. Fall back to the
+					// edits the chat itself shows, the same list the header used.
+					diffState = buildSessionDiffState(
+						diffEventsFromMessages(messagesRef.current, targetSessionId),
+						sessionDiffCwd,
+					);
+				}
 				let fileDiffsNow = diffState.fileDiffs;
 				let summaryNow = diffState.summary;
 				let fromWorkspace = false;
@@ -1698,35 +1742,13 @@ export function useChatSession(environmentId: string) {
 	// recorded before tool_call/tool_result hook logging existed): rebuild the
 	// diff state from the tool messages themselves.
 	useEffect(() => {
-		if (!sessionId || fileDiffs.length > 0) {
+		// Rogue Agent build 24: once the counts come from the real files, an
+		// empty list means "nothing differs now", so do not refill it from the
+		// chat's edit history.
+		if (!sessionId || fileDiffs.length > 0 || diffFromWorkspace) {
 			return;
 		}
-		const events: SessionHookEvent[] = [];
-		for (const message of messages) {
-			if (message.sessionId !== sessionId || message.role !== "tool") {
-				continue;
-			}
-			let payload: {
-				toolName?: string;
-				input?: unknown;
-				result?: unknown;
-				isError?: boolean;
-			} | null = null;
-			try {
-				payload = JSON.parse(message.content);
-			} catch {
-				continue;
-			}
-			if (!payload?.toolName || payload.result == null || payload.isError) {
-				continue;
-			}
-			events.push({
-				hookName: "tool_result",
-				toolName: payload.toolName,
-				toolInput: payload.input,
-				toolOutput: payload.result,
-			});
-		}
+		const events = diffEventsFromMessages(messages, sessionId);
 		if (events.length === 0) {
 			return;
 		}
@@ -1736,7 +1758,7 @@ export function useChatSession(environmentId: string) {
 		}
 		setFileDiffs(diffState.fileDiffs);
 		setDiffSummary(diffState.summary);
-	}, [sessionId, messages, fileDiffs.length, sessionDiffCwd]);
+	}, [sessionId, messages, fileDiffs.length, sessionDiffCwd, diffFromWorkspace]);
 
 	useEffect(() => {
 		const activeSessionId = sessionId;

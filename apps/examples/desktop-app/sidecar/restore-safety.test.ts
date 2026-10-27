@@ -129,6 +129,22 @@ describe("restore safety net", () => {
 });
 
 describe("summarizeCompare", () => {
+	it("does not count CRLF against LF as changed lines", () => {
+		const root = join(tmpdir(), "ws");
+		const out = summarizeCompare(
+			root,
+			[
+				{
+					filePath: join(root, "notes.txt"),
+					leftContent: "alpha\nbeta\n",
+					rightContent: "alpha\r\nbeta\r\ngamma\r\n",
+				},
+			],
+			() => true,
+		);
+		expect(out.files[0]).toMatchObject({ additions: 1, deletions: 0 });
+	});
+
 	it("labels files and counts line changes", () => {
 		const root = join(tmpdir(), "ws");
 		const out = summarizeCompare(
