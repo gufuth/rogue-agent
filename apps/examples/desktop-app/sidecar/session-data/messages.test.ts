@@ -59,7 +59,9 @@ describe("readSessionMessages", () => {
 			role: "status",
 			content: "The model wrote a tool call as text instead of running it.",
 		});
-		expect(out[guardIndex + 1]?.id).toMatch(/^nudge_text_/);
+		// The nudge is for the model only; a reopened chat must not print it.
+		expect(out.some((row) => row.id.startsWith("nudge_text_"))).toBe(false);
+		expect(out.some((row) => row.content.includes("[SYSTEM]"))).toBe(false);
 		expect(out.filter((row) => row.role === "status")).toHaveLength(1);
 	});
 	it("continues past malformed persisted entries", async () => {

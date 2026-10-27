@@ -477,6 +477,11 @@ export function readSessionMessagesSync(
 				createdAt: nextPartCreatedAt(),
 				meta: { messageKind: PLAIN_TEXT_TOOL_CALL_REASON },
 			});
+			// The nudge itself is an instruction to the model, not chat text.
+			// Measured in the first Build 24 install: a reopened chat showed it
+			// as a grey "[SYSTEM] Your last message contained..." line. The model
+			// still gets it from the saved history; only the display skips it.
+			continue;
 		}
 		const contentBlocks = Array.isArray(message.content)
 			? (message.content as unknown[])
