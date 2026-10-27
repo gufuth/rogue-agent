@@ -7,7 +7,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentStatus, agentStatusCopy } from "./agent-status";
 import { MASCOT_SVG } from "./mascot-svgs.generated";
-import { mascotAspectRatio, RogueMascot } from "./rogue-mascot";
+import { ROGUE_MASCOT_STATES } from "@/lib/rogue-mascot-state";
+import {
+	MASCOT_ARTBOARD,
+	MASCOT_FRAME,
+	mascotAspectRatio,
+	RogueMascot,
+} from "./rogue-mascot";
 import { RogueStage } from "./rogue-stage";
 
 let container: HTMLDivElement;
@@ -61,10 +67,36 @@ describe("RogueMascot", () => {
 		const mascot = container.querySelector<HTMLElement>(
 			'[data-testid="rogue-mascot"]',
 		);
-		expect(mascotAspectRatio("working")).toBeCloseTo(187 / 124);
+		expect(mascotAspectRatio("working")).toBeCloseTo(820 / 425);
 		expect(mascot?.style.width).toBe("146px");
 		expect(mascot?.style.height).toBe("");
-		expect(Number(mascot?.style.aspectRatio)).toBeCloseTo(187 / 124);
+		expect(Number(mascot?.style.aspectRatio)).toBeCloseTo(820 / 425);
+	});
+
+	it("frames each pose inside the art's own artboard without editing the art", async () => {
+		for (const state of ROGUE_MASCOT_STATES) {
+			const frame = MASCOT_FRAME[state];
+			const viewBox = /viewBox="([^"]+)"/.exec(MASCOT_SVG[state])?.[1];
+			expect(viewBox).toBe(`0 0 ${MASCOT_ARTBOARD} ${MASCOT_ARTBOARD}`);
+			expect(frame.x).toBeGreaterThanOrEqual(0);
+			expect(frame.y).toBeGreaterThanOrEqual(0);
+			expect(frame.x + frame.w).toBeLessThanOrEqual(MASCOT_ARTBOARD);
+			expect(frame.y + frame.h).toBeLessThanOrEqual(MASCOT_ARTBOARD);
+			// Width-led in every state, so "100%" sizes the status bay by width.
+			expect(frame.w).toBeGreaterThanOrEqual(frame.h);
+		}
+		await act(async () => root.render(<RogueMascot size={96} state="idle" />));
+		const layer = container.querySelector<HTMLElement>(
+			'[data-layer="current"]',
+		);
+		expect(layer?.style.getPropertyValue("--ra-art-width")).toBe(
+			`${((1024 / 771) * 100).toFixed(4)}%`,
+		);
+		expect(layer?.style.getPropertyValue("--ra-art-left")).toBe(
+			`${((-117 / 771) * 100).toFixed(4)}%`,
+		);
+		// The markup inside the layer is still the file, byte for byte.
+		expect(renderedSvg()).toBe(parsedSvg(MASCOT_SVG.idle));
 	});
 
 	it("is decorative by default and labelled only when asked", async () => {

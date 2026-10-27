@@ -18,22 +18,56 @@ export function mascotMarkup(state: RogueMascotState): string {
 }
 
 /**
- * Width / height of a state's art, read from its own viewBox. The mascot box
- * takes this ratio so the figure fills it and its feet sit on the box's
- * bottom edge (a square box letterboxes the wide Working pose and floats it).
+ * The final art (Build 21 package) sits on a shared 1024 x 1024 artboard with
+ * a wide transparent margin. The app frames each pose to its drawn figure in
+ * CODE, so the art files stay byte-identical: the box takes the frame's ratio
+ * and the inline SVG is scaled and offset inside it. That keeps the feet on
+ * the box's base and the Working pose from floating in a square.
+ *
+ * Frames are in artboard units. Measured from the vector itself (union of the
+ * rendered bounds of every drawn element, strokes included, headless Edge),
+ * cross-checked against the package's transparent PNGs, then widened by 12
+ * units on the top and sides and 4 at the feet, rounded outward. Re-measure
+ * if the art changes; rogue-mascot.test.tsx checks the frames stay inside
+ * the viewBox.
  */
-const aspectRatios = new Map<RogueMascotState, number>();
+export const MASCOT_FRAME: Record<
+	RogueMascotState,
+	{ x: number; y: number; w: number; h: number }
+> = {
+	idle: { x: 117, y: 144, w: 771, h: 720 },
+	listening: { x: 101, y: 110, w: 867, h: 791 },
+	working: { x: 94, y: 362, w: 820, h: 425 },
+	approval: { x: 100, y: 150, w: 808, h: 724 },
+	done: { x: 109, y: 243, w: 807, h: 657 },
+	// 6 extra units on the right make this frame square: every frame is at
+	// least as wide as tall, so a "100%" size (the status bay) always sizes by
+	// width, as every pose did before.
+	error: { x: 64, y: 93, w: 793, h: 793 },
+};
+
+/** Artboard edge of the final art (its viewBox is 0 0 1024 1024). */
+export const MASCOT_ARTBOARD = 1024;
+
+/**
+ * Width / height of a state's framed figure. The mascot box takes this ratio
+ * so the figure fills it and its feet sit on the box's bottom edge.
+ */
 export function mascotAspectRatio(state: RogueMascotState): number {
-	const cached = aspectRatios.get(state);
-	if (cached !== undefined) return cached;
-	const match = /viewBox="\s*[\d.-]+\s+[\d.-]+\s+([\d.]+)\s+([\d.]+)\s*"/.exec(
-		MASCOT_SVG[state],
-	);
-	const width = Number(match?.[1]);
-	const height = Number(match?.[2]);
-	const ratio = width > 0 && height > 0 ? width / height : 1;
-	aspectRatios.set(state, ratio);
-	return ratio;
+	const frame = MASCOT_FRAME[state];
+	return frame.w / frame.h;
+}
+
+/** Places the full-artboard SVG so only the state's frame fills the layer. */
+function frameStyle(state: RogueMascotState): CSSProperties {
+	const { x, y, w, h } = MASCOT_FRAME[state];
+	const pct = (value: number) => `${(value * 100).toFixed(4)}%`;
+	return {
+		"--ra-art-left": pct(-x / w),
+		"--ra-art-top": pct(-y / h),
+		"--ra-art-width": pct(MASCOT_ARTBOARD / w),
+		"--ra-art-height": pct(MASCOT_ARTBOARD / h),
+	} as CSSProperties;
 }
 
 type Shown = { state: RogueMascotState };
@@ -52,6 +86,7 @@ function MascotLayer({
 			className="rogue-mascot__layer"
 			data-layer={layer}
 			data-state={shown.state}
+			style={frameStyle(shown.state)}
 			// biome-ignore lint/security/noDangerouslySetInnerHtml: verbatim brand SVGs generated at build time from webview/public/rogue-agent/assets/svg (mascot-svgs.generated.ts), never user data
 			dangerouslySetInnerHTML={{
 				__html: mascotMarkup(shown.state),
