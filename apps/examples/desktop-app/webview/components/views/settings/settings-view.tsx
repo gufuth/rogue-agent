@@ -71,6 +71,7 @@ import { AddProviderContent, type AddProviderPayload } from "./add-provider";
 import { ChannelsContent } from "./channels-view";
 import { CustomizeView } from "./customize-view";
 import { ImportContent } from "./import-view";
+import { MediaToolsSettings } from "./media-tools-settings";
 import { NotificationSettings } from "./notification-settings";
 import {
 	ProviderDetailContent,
@@ -984,6 +985,7 @@ function GeneralSettingsContent({
 						onCheckedChange={(checked) => void updateTelemetryOptOut(!checked)}
 					/>
 				</div>
+				<MediaToolsSettings />
 				<div className="flex py-4 items-center justify-between gap-5 border-b max-[720px]:flex-col max-[720px]:items-stretch max-[720px]:py-4">
 					<div className="flex flex-col gap-1">
 						<p className="text-base font-semibold text-foreground">
