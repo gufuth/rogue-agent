@@ -241,9 +241,10 @@ function ChangeRow({
 	useEffect(() => {
 		if (confirmForce) {
 			rowRef.current?.scrollIntoView?.({ block: "nearest" });
-			// Build 25: at 720x480 the row is taller than the visible list, so
-			// "nearest" aligned its top and clipped the confirm box's bottom edge.
-			// The buttons matter most: bring the confirm box fully into view last.
+			// Build 25, measured in Build 24 at 723x388: the row (140px) is taller
+			// than the visible list (120px), so "nearest" aligned the row's top and
+			// cut 12px off the confirm box (box bottom 196, list bottom 184). The
+			// buttons matter most: bring the confirm box fully into view last.
 			confirmRef.current?.scrollIntoView?.({ block: "nearest" });
 		}
 	}, [confirmForce]);
