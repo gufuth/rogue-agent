@@ -89,7 +89,7 @@ export function pinnedFetch(
 				}
 				const body = noBody
 					? null
-					: (Readable.toWeb(decoded(message)) as ReadableStream<Uint8Array>);
+					: (Readable.toWeb(decoded(message)) as unknown as ReadableStream<Uint8Array>);
 				if (noBody) message.resume();
 				try {
 					resolve(
