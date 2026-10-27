@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync } from "node:fs";
-import type { BasicLogger } from "@cline/shared";
+import { type BasicLogger, redactSecretText } from "@cline/shared";
 import { resolveSessionDataDir } from "@cline/shared/storage";
 import { nowIso } from "../../services/session-artifacts";
 import type { SqliteSessionStore } from "../../services/storage/sqlite-session-store";
@@ -16,6 +16,18 @@ import type {
 	SessionPersistenceAdapter,
 } from "./persistence-service";
 import { UnifiedSessionPersistenceService } from "./persistence-service";
+
+/** Prompts and metadata are masked for keys before they are stored (KNOWN_ISSUES 6). */
+function maskedText(value: string | null | undefined): string | null {
+	return value ? redactSecretText(value) : (value ?? null);
+}
+
+function maskedMetadata(
+	metadata: Parameters<typeof stringifyMetadata>[0],
+): ReturnType<typeof stringifyMetadata> {
+	const json = stringifyMetadata(metadata);
+	return typeof json === "string" ? redactSecretText(json) : json;
+}
 
 class LocalSessionPersistenceAdapter implements SessionPersistenceAdapter {
 	constructor(
@@ -61,8 +73,8 @@ class LocalSessionPersistenceAdapter implements SessionPersistenceAdapter {
 				row.agentId ?? null,
 				row.conversationId ?? null,
 				row.isSubagent ? 1 : 0,
-				row.prompt ?? null,
-				stringifyMetadata(row.metadata),
+				maskedText(row.prompt),
+				maskedMetadata(row.metadata),
 				"",
 				row.hookPath ?? "",
 				row.messagesPath ?? null,
@@ -162,11 +174,11 @@ class LocalSessionPersistenceAdapter implements SessionPersistenceAdapter {
 		}
 		if (input.prompt !== undefined) {
 			fields.push("prompt = ?");
-			params.push(input.prompt ?? null);
+			params.push(maskedText(input.prompt));
 		}
 		if (input.metadata !== undefined) {
 			fields.push("metadata_json = ?");
-			params.push(stringifyMetadata(input.metadata));
+			params.push(maskedMetadata(input.metadata));
 		}
 		if (input.parentSessionId !== undefined) {
 			fields.push("parent_session_id = ?");
@@ -313,8 +325,8 @@ export class CoreSessionService extends UnifiedSessionPersistenceService {
 				null,
 				null,
 				0,
-				input.prompt ?? null,
-				input.metadata ? JSON.stringify(input.metadata) : null,
+				maskedText(input.prompt),
+				input.metadata ? redactSecretText(JSON.stringify(input.metadata)) : null,
 				"",
 				"",
 				input.messagesPath,

@@ -79,6 +79,29 @@ describe("UnifiedSessionPersistenceService", () => {
 		expect(existsSync(join(sessionsDir, sessionId))).toBe(false);
 	});
 
+	sqliteIt("masks keys in the stored prompt and title", async () => {
+		const dbDir = mkdtempSync(join(tmpdir(), "mask-row-db-"));
+		const sessionsDir = mkdtempSync(join(tmpdir(), "mask-row-"));
+		tempDirs.push(dbDir, sessionsDir);
+		const store = new SqliteSessionStore({ sessionsDir: dbDir });
+		stores.push(store);
+		const service = new CoreSessionService(store, {
+			sessionArtifactsDir: sessionsDir,
+		});
+		// Assembled at run time so no key-shaped literal sits in the source.
+		const fake = ["sk", "or", "v1", "0123456789abcdef0123"].join("-");
+		await createRootSession(service, "masked-session", `echo ${fake}`);
+		await service.updateSession({
+			sessionId: "masked-session",
+			prompt: `again ${fake}`,
+		});
+		const raw = store.queryOne<Record<string, unknown>>(
+			"SELECT prompt, metadata_json FROM sessions WHERE session_id = ?",
+			["masked-session"],
+		);
+		expect(JSON.stringify(raw)).not.toContain(fake);
+		expect(String(raw?.prompt)).toContain("[REDACTED]");
+	});
 	sqliteIt(
 		"re-adopts the session row from the on-disk manifest when the DB row is missing",
 		async () => {
