@@ -59,6 +59,8 @@ import type {
 export type RoutingBanner = {
 	kind: "failure" | "stall" | "declined" | "spend" | "info";
 	headline: string;
+	/** Raw provider text, shown only behind a collapsed "Details" line. */
+	details?: string;
 	/** Same-model resend offered after a transient error. */
 	retry: { delayMs: number } | null;
 	candidates: ModelProfile[];
@@ -500,6 +502,7 @@ export function useRoutingEngine(params: Params) {
 		setBanner({
 			kind: "failure",
 			headline: plan.headline,
+			...(plan.details ? { details: plan.details } : {}),
 			retry:
 				plan.retry?.action === "retry" ? { delayMs: plan.retry.delayMs } : null,
 			candidates: plan.takeover.mode === "none" ? [] : plan.takeover.candidates,

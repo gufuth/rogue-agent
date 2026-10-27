@@ -13,6 +13,21 @@ describe("formatRunError", () => {
 		expect(formatted.match(/The run failed/g)).toHaveLength(1);
 		expect(formatRunError(formatted, "openrouter", auth)).toBe(formatted);
 	});
+	it.each(["User not found.", "The run failed: User not found."])(
+		"turns OpenRouter's unknown-key body %s into plain key wording",
+		(detail) => {
+			const auth = { providerId: "openrouter" };
+			const formatted = formatRunError(detail, "openrouter", auth);
+			expect(formatted).not.toMatch(/user not found/i);
+			expect(formatted).toContain("did not accept the API key");
+			expect(formatted).toContain("Settings → Providers");
+		},
+	);
+	it("gives a 500 with only 'Internal Server Error' a plain line, raw text under Details", () => {
+		const failure = describeRunFailure("The run failed: Internal Server Error");
+		expect(failure.message).toContain("had a problem on its side");
+		expect(failure.details).toBe("Internal Server Error");
+	});
 	it("does not suggest changing credentials for a token limit", () => {
 		expect(
 			formatRunError("The run failed: maximum context tokens exceeded"),

@@ -13,7 +13,13 @@ export function formatRunError(
 	providerId = "",
 	providerAuth?: ProviderAuthInfo,
 ): string {
-	const description = detail.trim();
+	// Build 25: OpenRouter's whole 401 body for a key it does not know is
+	// "User not found.", which reads as an account problem. Say what it means.
+	const description = /^(the run failed:?\s*)?user not found\.?$/i.test(
+		detail.trim(),
+	)
+		? "the provider did not accept the API key."
+		: detail.trim();
 	const guidance = resolveCredentialFailureHint(providerId, providerAuth);
 	const looksCredentialRelated =
 		!description || isCredentialFailure(description);
@@ -77,7 +83,7 @@ const PLAIN_FAILURES: Array<{ test: RegExp; plain: string }> = [
 			"The model provider is limiting requests right now. Wait a minute and try again, or switch to another model.",
 	},
 	{
-		test: /\b50[0-4]\b|bad gateway|service unavailable|overloaded|upstream error/i,
+		test: /\b50[0-4]\b|internal server error|bad gateway|service unavailable|overloaded|upstream error/i,
 		plain:
 			"The model provider had a problem on its side. Try again in a moment, or pick another model.",
 	},

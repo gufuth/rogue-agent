@@ -99,6 +99,16 @@ export function RoutingBanner({
 			data-testid="routing-banner"
 		>
 			<p className="text-foreground">{banner.headline}</p>
+			{banner.details ? (
+				<details className="mt-1 text-xs text-muted-foreground" data-testid="routing-banner-details">
+					<summary className="cursor-pointer select-none hover:text-foreground">
+						Details
+					</summary>
+					<p className="cline-chat-selectable mt-1 whitespace-pre-wrap wrap-break-word">
+						{banner.details}
+					</p>
+				</details>
+			) : null}
 			<div className="mt-2 flex flex-wrap items-center gap-2">
 				{banner.retry ? (
 					<Button onClick={onRetry} size="sm" type="button" variant="secondary">

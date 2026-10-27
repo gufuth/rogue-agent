@@ -62,6 +62,8 @@ export type FailurePlan = {
 	takeover: TakeoverDecision;
 	/** One plain-language line for the banner. */
 	headline: string;
+	/** The provider's own (redacted) text, for a collapsed "Details" line. */
+	details?: string;
 };
 
 export type DeclineFacts = {
@@ -347,7 +349,7 @@ export function createRoutingController(options: {
 						: classified.kind === "malformed_tool_args" && reason === null
 							? "The model sent an invalid tool call. The app asked it to correct this; nothing was run."
 							: classified.kind === "unknown"
-								? classified.safeMessage
+								? `${describeErrorKind("unknown")} Try again, or continue with another model.`
 								: classified.kind === "context_overflow"
 									? `${describeErrorKind(classified.kind)} Start a new session, or shorten the task.`
 									: describeErrorKind(classified.kind);
@@ -357,6 +359,12 @@ export function createRoutingController(options: {
 				retry,
 				takeover,
 				headline,
+				// Build 25: the raw provider text stays one click away, never in the
+				// headline. Not for a rejected key: the plain wording is the whole
+				// story there ("User not found." only confuses).
+				...(classified.kind !== "auth" && classified.safeMessage
+					? { details: classified.safeMessage }
+					: {}),
 			};
 		},
 

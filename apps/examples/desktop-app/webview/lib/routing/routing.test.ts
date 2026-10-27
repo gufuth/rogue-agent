@@ -849,6 +849,37 @@ describe("context overflow and modality", () => {
 	});
 });
 
+describe("plain failure banners (Build 25)", () => {
+	const fail = (message: string, status?: number) => {
+		const { controller } = rig();
+		controller.beginRequest("s1", "go");
+		return controller.handleFailure({
+			sessionId: "s1",
+			current: KIMI,
+			error: { message, ...(status !== undefined ? { status } : {}) },
+			toolsInFlight: false,
+		});
+	};
+	it("reads a bare 'Internal Server Error' as a provider outage, raw text only in details", () => {
+		const plan = fail("The run failed: Internal Server Error (injected)");
+		expect(plan.classified.kind).toBe("provider_unavailable");
+		expect(plan.headline).not.toMatch(/Internal Server Error/);
+		expect(plan.details).toMatch(/Internal Server Error/);
+	});
+	it("never puts unidentified provider text in the headline", () => {
+		const plan = fail("weird upstream thing xyz");
+		expect(plan.classified.kind).toBe("unknown");
+		expect(plan.headline).not.toContain("xyz");
+		expect(plan.details).toContain("xyz");
+	});
+	it("shows only the plain key wording for an unknown key", () => {
+		const plan = fail("User not found.", 401);
+		expect(plan.classified.kind).toBe("auth");
+		expect(plan.headline).toMatch(/rejected the API key/);
+		expect(plan.details).toBeUndefined();
+	});
+});
+
 describe("credentials never reach logs", () => {
 	it("redacts keys from events before they are stored", async () => {
 		const { controller, log, store } = rig();

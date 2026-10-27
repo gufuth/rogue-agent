@@ -166,6 +166,10 @@ const UNAVAILABLE_PATTERNS = [
 	/bad gateway/i,
 	/gateway time-?out/i,
 	/temporarily/i,
+	// Build 25: a 500 whose body says only "Internal Server Error" carries no
+	// status the parser can read, so it fell through to "unknown" and the
+	// banner showed the raw server text.
+	/internal\s+server\s+error/i,
 ];
 const NETWORK_PATTERNS = [
 	/ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE/,
