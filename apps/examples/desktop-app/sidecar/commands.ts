@@ -130,6 +130,11 @@ import {
 } from "./context";
 import { writeDiagnosticsReport } from "./diagnostics";
 import {
+	readMediaToolsSettings,
+	runMediaDoctor,
+	writeMediaToolsSettings,
+} from "./media-tools";
+import {
 	identifyDesktopFeatureFlagsAccount,
 	isCloudAgentsEnabled,
 	refreshDesktopFeatureFlags,
@@ -3223,6 +3228,18 @@ export async function handleCommand(
 	}
 
 	// ── Global settings ────────────────────────────────────────────────
+	// ── Media tools (detect-only; nothing is installed) ────────────────
+	if (command === "get_media_doctor") {
+		const settings = readMediaToolsSettings();
+		return runMediaDoctor({ toolsFolder: settings.toolsFolder });
+	}
+	if (command === "set_media_tools_folder") {
+		const folder = args?.toolsFolder;
+		if (folder !== null && folder !== undefined && typeof folder !== "string") {
+			throw new Error("toolsFolder must be a string or null");
+		}
+		return writeMediaToolsSettings(folder ?? null);
+	}
 	if (command === "get_global_settings") {
 		return telemetryView(readGlobalSettings());
 	}

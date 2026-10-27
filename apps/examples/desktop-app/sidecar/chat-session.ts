@@ -61,6 +61,7 @@ import {
 	sendEvent,
 } from "./context";
 import { isCloudAgentsEnabled } from "./feature-flags";
+import { mediaAgentPluginPaths } from "./media-tools";
 import { readSessionManifest, sharedSessionDataDir } from "./paths";
 import { runPluginSlashCommand } from "./plugin-commands";
 import { derivePromptFromMessages } from "./session-data/common";
@@ -73,6 +74,7 @@ import type {
 	SessionRuntimeBinding,
 	SidecarContext,
 } from "./types";
+import { LOCAL_ENVIRONMENT_ID } from "./types";
 
 type SessionConnectionUpdate = Parameters<
 	ClineCore["updateSessionConnection"]
@@ -728,8 +730,18 @@ function buildCoreSessionConfig(
 		sessions: config.sessions,
 		initialMessages: config.initialMessages,
 		extensionContext: createDesktopExtensionContext(telemetryUser),
+		...mediaPluginConfig(config),
 		...mistakeRecovery,
 	};
+}
+
+/** The built-in media skill ships with the app, so only local sessions get it. */
+function mediaPluginConfig(config: JsonRecord): JsonRecord {
+	const environmentId = readEnvironmentId(config);
+	const isRemote =
+		environmentId !== undefined && environmentId !== LOCAL_ENVIRONMENT_ID;
+	const paths = mediaAgentPluginPaths(isRemote);
+	return paths.length > 0 ? { agentPluginPaths: paths } : {};
 }
 
 /** Auto-approval is a tool policy, not a request to change the tool preset. */

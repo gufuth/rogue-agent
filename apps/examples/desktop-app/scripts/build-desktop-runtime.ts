@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { cpSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { $ } from "bun";
 import {
@@ -207,6 +207,11 @@ const main = async () => {
 	// Plugin workers load this bootstrap from disk in the backend and Hub.
 	await $`cp ../../../sdk/packages/core/dist/extensions/plugin-sandbox-bootstrap.js ${BIN_DIR}/extensions/plugin-sandbox-bootstrap.js`;
 	await bundlePluginSdkPackages();
+	// The built-in media skill (Agent Plugin) ships read-only with the app.
+	cpSync("bundled-plugins/rogue-media", `${BIN_DIR}/bundled-plugins/rogue-media`, {
+		recursive: true,
+		force: true,
+	});
 	// Every build cross-compiles the Linux SSH copies (and macOS builds both
 	// architectures), which needs the target platforms' OpenTUI native
 	// packages in addition to the host's.
