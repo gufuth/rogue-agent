@@ -240,9 +240,11 @@ function ChangeRow({
 	const rowRef = useRef<HTMLLIElement>(null);
 	useEffect(() => {
 		if (confirmForce) {
-			(rowRef.current ?? confirmRef.current)?.scrollIntoView?.({
-				block: "nearest",
-			});
+			rowRef.current?.scrollIntoView?.({ block: "nearest" });
+			// Build 25: at 720x480 the row is taller than the visible list, so
+			// "nearest" aligned its top and clipped the confirm box's bottom edge.
+			// The buttons matter most: bring the confirm box fully into view last.
+			confirmRef.current?.scrollIntoView?.({ block: "nearest" });
 		}
 	}, [confirmForce]);
 	const label = displayPath(change.path, cwd);
