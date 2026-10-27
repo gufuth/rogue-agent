@@ -38,7 +38,7 @@ import {
 	type MarketplaceLocalInstalledItemRenderContext,
 	MarketplaceView,
 } from "../marketplace-view";
-import { CommandBadge, PageFrame, PageHeader } from "../page-layout";
+import { PageFrame, PageHeader } from "../page-layout";
 import { WebSearchProviderGuidance } from "./web-search-provider-guidance";
 
 export type CustomizationSection =
@@ -53,21 +53,11 @@ export type CustomizationSection =
 const sectionDescriptions: Record<CustomizationSection, string> = {
 	Rules: "Review project and global rule files that shape Rogue Agent behavior.",
 	Hooks: "Inspect hook configuration and recent execution status.",
-	MCP: "Manage installed MCP servers and add new servers from the marketplace.",
-	Skills: "Manage installed skills and add new skills from the marketplace.",
+	MCP: "Manage installed MCP servers and add new ones by hand.",
+	Skills: "Manage the skills installed on this computer.",
 	Agents: "Review configured agents discovered from local settings.",
-	Plugins: "Manage installed plugins and add new plugins from the marketplace.",
+	Plugins: "Manage the plugins installed on this computer.",
 	Tools: "Inspect built-in tools and tools contributed by plugins.",
-};
-
-const sectionCommands: Record<CustomizationSection, string> = {
-	Rules: "cline config rules",
-	Hooks: "cline config hooks",
-	MCP: "cline mcp install",
-	Skills: "cline skill",
-	Agents: "cline config agents",
-	Plugins: "cline plugin",
-	Tools: "cline config tools",
 };
 
 type RuleItem = {
@@ -1425,7 +1415,6 @@ export function CustomizationSectionView({
 				<PageHeader
 					description={sectionDescriptions[activeTab]}
 					title={activeTab}
-					meta={<CommandBadge>{sectionCommands[activeTab]}</CommandBadge>}
 					actions={refreshButton}
 				/>
 			) : (

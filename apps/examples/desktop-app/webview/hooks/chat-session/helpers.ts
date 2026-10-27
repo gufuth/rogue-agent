@@ -291,7 +291,7 @@ export function resolveCredentialFailureHint(
 	if (!providerAuth) {
 		return "Sign in again using your provider's authentication method, then try again.";
 	}
-	return "Check your model connection in Settings → Providers (or sign in with Cline), then try again.";
+	return "Check your model connection in Settings → Providers, then try again.";
 }
 
 /**

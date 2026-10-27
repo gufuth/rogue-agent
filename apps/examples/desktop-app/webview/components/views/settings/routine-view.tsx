@@ -82,7 +82,6 @@ import { preserveRoutineCron } from "@/lib/routine-schedule-cron";
 import { routineScheduleTimezone } from "@/lib/routine-schedule-timezone";
 import { cn } from "@/lib/utils";
 import {
-	CommandBadge,
 	PageEmptyState,
 	PageFrame,
 	PageHeader,
@@ -1179,7 +1178,6 @@ export function RoutineSchedulesContent({
 			<PageHeader
 				description="Run agents on cron schedules for recurring automations like daily summaries and code reviews."
 				title="Schedule"
-				meta={<CommandBadge>cline schedule</CommandBadge>}
 				actions={
 					<>
 						<Button

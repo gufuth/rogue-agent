@@ -566,7 +566,7 @@ export function SettingsView({
 			</p>
 		</div>
 	) : selectedProvider ? (
-		<div className="grid h-full grid-cols-[minmax(24rem,0.95fr)_minmax(28rem,1.05fr)] overflow-hidden max-[1100px]:grid-cols-1 max-[1100px]:grid-rows-[minmax(0,0.9fr)_minmax(0,1fr)]">
+		<div className="grid h-full grid-cols-[minmax(24rem,0.95fr)_minmax(28rem,1.05fr)] overflow-hidden max-[1100px]:grid-cols-1 max-[1100px]:grid-rows-[minmax(0,1.3fr)_minmax(0,1fr)]">
 			{/* min-h-0/min-w-0: grid items default to min-size auto, which lets
 			    the pane grow past its track and leaves the inner ScrollArea with
 			    nothing to scroll. */}
@@ -802,7 +802,7 @@ function GeneralSettingsContent({
 	return (
 		<PageFrame>
 			<PageHeader
-				description="Manage desktop preferences for this browser and CLI environment."
+				description="Manage Rogue Agent preferences on this computer."
 				title="Settings"
 			/>
 			<section className="max-w-344">

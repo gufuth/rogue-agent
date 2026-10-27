@@ -333,13 +333,13 @@ export function ProviderListContent({
 	return (
 		<div
 			className={cn(
-				"flex h-full min-h-0 min-w-0 flex-col overflow-hidden py-10 max-[720px]:px-4 max-[720px]:py-5",
+				"flex h-full min-h-0 min-w-0 flex-col overflow-hidden py-10 max-[1100px]:py-5 max-[720px]:px-4",
 				isPanel ? "px-8" : "px-18 max-[1200px]:px-8",
 			)}
 		>
 			<div
 				className={cn(
-					"mb-6 flex shrink-0 items-start justify-between gap-6 max-[860px]:flex-col max-[860px]:items-stretch",
+					"mb-6 flex shrink-0 items-start justify-between gap-6 max-[1100px]:mb-3 max-[860px]:flex-col max-[860px]:items-stretch",
 					isPanel ? "max-w-none" : "max-w-2xl",
 				)}
 			>
@@ -352,7 +352,7 @@ export function ProviderListContent({
 					>
 						Model Providers
 					</h1>
-					<p className="mt-3 text-base leading-6 text-muted-foreground">
+					<p className="mt-3 text-base leading-6 text-muted-foreground max-[1100px]:mt-1">
 						{connectedCount === 0
 							? "Connect a provider to start using models."
 							: `${connectedCount} configured · ${providers.length} available`}
@@ -369,7 +369,10 @@ export function ProviderListContent({
 			</div>
 
 			<div
-				className={cn("mb-6 shrink-0", isPanel ? "max-w-none" : "max-w-2xl")}
+				className={cn(
+					"mb-6 shrink-0 max-[1100px]:mb-3",
+					isPanel ? "max-w-none" : "max-w-2xl",
+				)}
 			>
 				<div className="flex h-9 items-center gap-2 rounded border bg-background px-3">
 					<Search className="size-4 shrink-0 text-muted-foreground" />

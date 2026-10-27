@@ -235,10 +235,14 @@ function ChangeRow({
 	const warning = keptEdits ? null : changeWarning(change);
 
 	// On a short window the confirm buttons appear below the visible part of
-	// the list. Bring them into view so they are never out of sight.
+	// the list. Bring the whole row (file name, warning and buttons) into view;
+	// a sticky bar here used to cover the very row being undone (Build 24).
+	const rowRef = useRef<HTMLLIElement>(null);
 	useEffect(() => {
 		if (confirmForce) {
-			confirmRef.current?.scrollIntoView?.({ block: "nearest" });
+			(rowRef.current ?? confirmRef.current)?.scrollIntoView?.({
+				block: "nearest",
+			});
 		}
 	}, [confirmForce]);
 	const label = displayPath(change.path, cwd);
@@ -290,6 +294,7 @@ function ChangeRow({
 			className="border-b border-border px-4 py-2 text-xs"
 			data-change-id={change.id}
 			data-status={change.status}
+			ref={rowRef}
 		>
 			<div className="flex items-center gap-2">
 				<button
@@ -340,13 +345,13 @@ function ChangeRow({
 			)}
 			{confirmForce && (
 				<div
-					className="sticky bottom-0 z-10 -mx-4 mt-1 flex flex-wrap items-center gap-2 border-t border-border bg-background px-4 py-2"
+					className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2"
 					data-testid="confirm-undo-row"
 					ref={confirmRef}
 				>
-					<span>
-						Replace the newer edits in this file? They will be saved in the
-						app's recovery folder first.
+					<span className="w-full">
+						Replace the newer edits in <span className="font-mono">{label}</span>?
+						They will be saved in the app's recovery folder first.
 					</span>
 					<Button
 						disabled={busy}
@@ -364,7 +369,7 @@ function ChangeRow({
 						}}
 						size="sm"
 						type="button"
-						variant="ghost"
+						variant="outline"
 					>
 						Keep my edits
 					</Button>

@@ -82,6 +82,6 @@ export function resolveHubUpdateRestartDecision(
 	}
 	return {
 		action: "stay",
-		hint: "No app update is available to download yet. You can keep working - Cline stays connected to the updated Hub - and try again later.",
+		hint: "No app update is available to download yet. You can keep working - Rogue Agent stays connected to the updated background service - and try again later.",
 	};
 }
