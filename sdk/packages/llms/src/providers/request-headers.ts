@@ -155,6 +155,11 @@ function resolveRequiredProviderHeaders(
 			"User-Agent": `Cline/${trimNonEmpty(input.client?.version) ?? input.coreVersion}`,
 		};
 	}
+	if (input.providerId === "openrouter") {
+		// Names this app on OpenRouter's side. No HTTP-Referer: it must be a URL
+		// the owner controls, and nothing here may point at cline.bot.
+		return { "X-Title": "Rogue Agent" };
+	}
 	return (
 		buildClineRequestHeaders(input) ?? buildOpenAICodexRequestHeaders(input)
 	);

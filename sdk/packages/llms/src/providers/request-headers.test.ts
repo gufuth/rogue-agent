@@ -185,6 +185,16 @@ describe("resolveProviderRequestHeaders", () => {
 		).toEqual({ "x-session": "session" });
 	});
 
+	it("names Rogue Agent on OpenRouter and never sends cline.bot", () => {
+		const headers = resolveProviderRequestHeaders({
+			providerId: "openrouter",
+			defaultSource: "desktop",
+			coreVersion: "0.0.82",
+		});
+		expect(headers?.["X-Title"]).toBe("Rogue Agent");
+		expect(JSON.stringify(headers)).not.toContain("cline");
+	});
+
 	it("identifies Go conversations and the client while preserving custom headers", () => {
 		for (const sessionId of ["conversation-a", "conversation-b"]) {
 			expect(
