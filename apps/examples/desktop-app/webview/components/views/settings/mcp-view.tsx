@@ -748,6 +748,8 @@ export function McpServersContent({
 	const headerActions = (
 		<>
 			<Button
+				aria-label="Refresh MCP servers"
+				title="Refresh MCP servers"
 				variant="outline"
 				size="sm"
 				onClick={() => void refreshServers()}

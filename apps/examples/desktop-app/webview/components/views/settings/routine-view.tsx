@@ -1181,6 +1181,8 @@ export function RoutineSchedulesContent({
 				actions={
 					<>
 						<Button
+							aria-label="Refresh schedules"
+							title="Refresh schedules"
 							variant="outline"
 							size="sm"
 							onClick={() => void refreshSchedules()}

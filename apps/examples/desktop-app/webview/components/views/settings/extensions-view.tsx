@@ -1395,6 +1395,8 @@ export function CustomizationSectionView({
 					: null;
 	const refreshButton = (
 		<Button
+			aria-label="Refresh list"
+			title="Refresh list"
 			variant="outline"
 			size="sm"
 			onClick={() => {
