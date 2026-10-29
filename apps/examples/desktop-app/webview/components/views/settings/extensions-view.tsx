@@ -1128,7 +1128,7 @@ export function CustomizationSectionView({
 					) : null}
 					{context?.matchedEntries?.length ? (
 						<Badge variant="outline" className="shrink-0 text-muted-foreground">
-							Marketplace
+							Catalog
 						</Badge>
 					) : null}
 					<Switch
@@ -1216,7 +1216,7 @@ export function CustomizationSectionView({
 					</Badge>
 					{context?.matchedEntries?.length ? (
 						<Badge variant="outline" className="shrink-0 text-muted-foreground">
-							Marketplace
+							Catalog
 						</Badge>
 					) : null}
 					<Switch
@@ -1331,7 +1331,7 @@ export function CustomizationSectionView({
 					</Badge>
 					{context?.matchedEntries?.length ? (
 						<Badge variant="outline" className="shrink-0 text-muted-foreground">
-							Marketplace
+							Catalog
 						</Badge>
 					) : null}
 					{server.disabled ? (

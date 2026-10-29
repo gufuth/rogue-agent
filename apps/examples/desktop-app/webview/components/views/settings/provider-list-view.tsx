@@ -333,7 +333,7 @@ export function ProviderListContent({
 	return (
 		<div
 			className={cn(
-				"flex h-full min-h-0 min-w-0 flex-col overflow-hidden py-10 max-[1100px]:py-5 max-[720px]:px-4",
+				"flex h-full min-h-0 min-w-0 flex-col overflow-y-auto py-10 max-[1100px]:py-5 max-[720px]:px-4",
 				isPanel ? "px-8" : "px-18 max-[1200px]:px-8",
 			)}
 		>
@@ -402,7 +402,7 @@ export function ProviderListContent({
 			<section
 				aria-label="Model providers"
 				className={cn(
-					"min-h-0 flex-1 overflow-y-auto overscroll-contain",
+					"min-h-64 flex-1 overflow-y-auto overscroll-contain",
 					isPanel ? "max-w-none" : "max-w-2xl",
 				)}
 				// biome-ignore lint/a11y/noNoninteractiveTabindex: Allow keyboard scrolling of the provider list.
@@ -725,7 +725,7 @@ export function ProviderDetailContent({
 	// plain error here instead of failing the first chat (KNOWN_ISSUES 7).
 	const [keyCheck, setKeyCheck] = useState<{
 		providerId: string;
-		state: "checking" | "ok" | "bad";
+		state: "checking" | "ok" | "bad" | "unchecked";
 		message: string;
 	} | null>(null);
 	const keyCheckSeqRef = useRef(0);
@@ -740,7 +740,7 @@ export function ProviderDetailContent({
 		void desktopClient
 			.invoke<
 				| { checked: false }
-				| { checked: true; ok: boolean; message: string }
+				| { checked: true; ok: boolean; rejected?: boolean; message: string }
 			>("check_provider_key", { provider: providerId, api_key: key })
 			.then((result) => {
 				if (seq !== keyCheckSeqRef.current) return;
@@ -750,7 +750,8 @@ export function ProviderDetailContent({
 				}
 				setKeyCheck({
 					providerId,
-					state: result.ok ? "ok" : "bad",
+					// Only a 401 is "bad"; a network or server problem is a neutral note.
+					state: result.ok ? "ok" : result.rejected ? "bad" : "unchecked",
 					message: result.message,
 				});
 			})

@@ -825,7 +825,7 @@ export function MarketplaceExplorerView({
 						{typeFilter !== "connector" && directory.loading ? (
 							<p className="flex items-center justify-center p-6 text-sm text-muted-foreground">
 								<Spinner className="mr-2" />
-								Loading marketplace...
+								Loading...
 							</p>
 						) : null}
 						{typeFilter !== "connector" && directory.errorMessage ? (

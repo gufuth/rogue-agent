@@ -9,7 +9,18 @@
 export type ProviderKeyCheck =
 	| { checked: false }
 	| { checked: true; ok: true; message: string }
-	| { checked: true; ok: false; message: string };
+	| {
+			checked: true;
+			ok: false;
+			/** true only when OpenRouter answered 401. Everything else is "could not check". */
+			rejected: boolean;
+			message: string;
+	  };
+
+// Same wording as webview/lib/run-error.ts, so the key reads the same in
+// Settings and in a failed chat.
+export const BAD_KEY_MESSAGE =
+	"The provider did not accept the API key. Check the API key in Settings → Providers.";
 
 const OPENROUTER_KEY_URL = "https://openrouter.ai/api/v1/key";
 
@@ -27,7 +38,12 @@ export async function checkProviderKey(
 	if (providerId !== "openrouter") return { checked: false };
 	const key = apiKey.trim();
 	if (!key) {
-		return { checked: true, ok: false, message: "No key entered." };
+		return {
+			checked: true,
+			ok: false,
+			rejected: false,
+			message: "No key entered.",
+		};
 	}
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -55,18 +71,20 @@ export async function checkProviderKey(
 				message: `Key works.${remaining}`,
 			};
 		}
-		if (response.status === 401 || response.status === 403) {
+		// Only the status decides. 401 is the one answer that means the key is wrong.
+		if (response.status === 401) {
 			return {
 				checked: true,
 				ok: false,
-				message:
-					"OpenRouter did not accept this key. Check that it was copied in full, or make a new one.",
+				rejected: true,
+				message: BAD_KEY_MESSAGE,
 			};
 		}
 		if (response.status === 429) {
 			return {
 				checked: true,
 				ok: false,
+				rejected: false,
 				message:
 					"OpenRouter is rate limiting right now, so the key could not be checked. It is saved; try a chat.",
 			};
@@ -74,12 +92,14 @@ export async function checkProviderKey(
 		return {
 			checked: true,
 			ok: false,
+			rejected: false,
 			message: `OpenRouter answered with error ${response.status}, so the key could not be checked. It is saved.`,
 		};
 	} catch {
 		return {
 			checked: true,
 			ok: false,
+			rejected: false,
 			message: controller.signal.aborted
 				? "OpenRouter did not answer in time, so the key could not be checked. It is saved."
 				: "Could not reach OpenRouter to check the key. It is saved; check your connection.",

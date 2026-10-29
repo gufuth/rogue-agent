@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkProviderKey } from "./provider-key-check";
+import { BAD_KEY_MESSAGE, checkProviderKey } from "./provider-key-check";
 
 const reply = (status: number, body: unknown = {}) => async () => ({
 	status,
@@ -28,10 +28,38 @@ describe("checkProviderKey", () => {
 
 	it("gives a plain error for a refused key", async () => {
 		const result = await checkProviderKey("openrouter", "bad", reply(401));
-		expect(result).toMatchObject({ checked: true, ok: false });
-		expect((result as { message: string }).message).toContain(
-			"did not accept this key",
+		expect(result).toMatchObject({
+			checked: true,
+			ok: false,
+			rejected: true,
+			message: BAD_KEY_MESSAGE,
+		});
+		expect(BAD_KEY_MESSAGE).toContain("did not accept the API key");
+	});
+
+	it("does not call a 403, 429 or 500 a bad key (status only)", async () => {
+		for (const status of [403, 429, 500, 503]) {
+			const result = await checkProviderKey("openrouter", "k", reply(status));
+			expect(result).toMatchObject({ ok: false, rejected: false });
+		}
+	});
+
+	it("ignores any message text in a 401 body", async () => {
+		const result = await checkProviderKey(
+			"openrouter",
+			"k",
+			reply(401, { error: { message: "something else entirely" } }),
 		);
+		expect(result).toMatchObject({ rejected: true, message: BAD_KEY_MESSAGE });
+	});
+
+	it("never puts the key in the message or the error", async () => {
+		const down = await checkProviderKey("openrouter", "sk-secret-123", async () => {
+			throw new Error("offline sk-secret-123");
+		});
+		expect(JSON.stringify(down)).not.toContain("sk-secret-123");
+		const bad = await checkProviderKey("openrouter", "sk-secret-123", reply(401));
+		expect(JSON.stringify(bad)).not.toContain("sk-secret-123");
 	});
 
 	it("does not call the network for an empty key", async () => {
@@ -41,7 +69,11 @@ describe("checkProviderKey", () => {
 			return { status: 200, json: async () => ({}) };
 		});
 		expect(called).toBe(false);
-		expect(result).toMatchObject({ ok: false, message: "No key entered." });
+		expect(result).toMatchObject({
+			ok: false,
+			rejected: false,
+			message: "No key entered.",
+		});
 	});
 
 	it("sends the key only as a bearer header to OpenRouter", async () => {

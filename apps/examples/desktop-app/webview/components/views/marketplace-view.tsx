@@ -110,7 +110,7 @@ const directoryPageDetails: MarketplacePageDetails = {
 	description:
 		"A curated set of plugins, MCP servers, and skills from the open-source community.",
 	emptyInstalled: "Nothing installed yet.",
-	emptyCatalog: "No marketplace entries match the current filters.",
+	emptyCatalog: "No entries match the current filters.",
 	icon: Store,
 };
 
@@ -326,8 +326,8 @@ export function MarketplaceEntrySetupDetails({
 						>
 							<ChevronRight className="h-3 w-3 transition-transform group-data-[state=open]:rotate-90" />
 							{entriesWithGuidance.length > 1
-								? `Marketplace setup instructions (${entry.name})`
-								: "Marketplace setup instructions"}
+								? `Setup instructions (${entry.name})`
+								: "Setup instructions"}
 						</button>
 					</CollapsibleTrigger>
 					<CollapsibleContent className="grid gap-3">
@@ -1133,7 +1133,7 @@ export function MarketplaceView({
 			{!catalog && !errorMessage ? (
 				<div className="flex min-h-80 items-center justify-center rounded-lg border bg-card text-sm text-muted-foreground">
 					<Spinner className="mr-2" />
-					Loading marketplace...
+					Loading...
 				</div>
 			) : null}
 
@@ -1181,7 +1181,7 @@ export function MarketplaceView({
 							onUninstall={uninstallEntry}
 							showFeaturedBadges={false}
 							showEntryTags={false}
-							sourceLabel="Marketplace"
+							sourceLabel="Catalog"
 							tagLabels={tagLabels}
 							title="Installed"
 						/>

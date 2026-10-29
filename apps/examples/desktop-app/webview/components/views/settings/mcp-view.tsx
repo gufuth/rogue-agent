@@ -647,7 +647,7 @@ export function McpServersContent({
 					</Badge>
 					{context?.matchedEntries?.length ? (
 						<Badge variant="outline" className="shrink-0 text-muted-foreground">
-							Marketplace
+							Catalog
 						</Badge>
 					) : null}
 					<div className="flex-1" />
@@ -793,14 +793,15 @@ export function McpServersContent({
 			)}
 
 			<div className="mb-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-				<span>MCP settings path:</span>
+				<span>MCP settings:</span>
 				<Button
 					variant="link"
-					className="h-auto p-0 font-mono text-xs"
+					className="h-auto p-0 text-xs"
 					onClick={() => void openSettingsFile()}
 					disabled={isOpeningSettingsFile}
+					title={settingsPath || undefined}
 				>
-					{settingsPath || "Open settings file"}
+					Open MCP settings file
 				</Button>
 			</div>
 			{errorMessage && (
@@ -835,7 +836,7 @@ export function McpServersContent({
 								? "Update the MCP server stored in "
 								: "The server is saved to "}
 							<code className="font-mono">
-								{settingsPath || "your MCP settings file"}
+								your MCP settings file
 							</code>
 							.
 						</DialogDescription>
