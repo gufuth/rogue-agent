@@ -1592,7 +1592,7 @@ function ThreadItem({
 							action={
 								<Button
 									aria-label={`Delete ${title}`}
-									className="absolute top-1/2 right-1 size-6 -translate-y-1/2 justify-center px-0 text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:text-destructive focus-visible:opacity-100"
+									className="absolute top-1/2 right-0.5 size-8 -translate-y-1/2 justify-center px-0 text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:text-destructive focus-visible:opacity-100"
 									disabled={pending}
 									onClick={(event) => {
 										event.stopPropagation();

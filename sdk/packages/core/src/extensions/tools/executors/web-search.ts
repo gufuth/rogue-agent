@@ -37,8 +37,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentToolContext } from "@cline/shared";
 import { resolveClineDataDir } from "@cline/shared/storage";
+import { unprotectSecret } from "../../../services/storage/secret-store";
 import type { WebSearchExecutor } from "../types";
 import { DEFAULT_WEB_USER_AGENT } from "./web-fetch";
+import { readWebSearchSettings } from "./web-search-settings";
 import {
 	decodeBody,
 	decodeHtmlEntities,
@@ -70,7 +72,10 @@ export function readBraveApiKey(
 	if (fromEnv) return fromEnv;
 	if (!settingsDir) return undefined;
 	try {
-		const text = readFileSync(join(settingsDir, BRAVE_API_KEY_FILE), "utf8").trim();
+		// The app saves the key DPAPI-protected on Windows; a hand-made plain file still works.
+		const text = unprotectSecret(
+			readFileSync(join(settingsDir, BRAVE_API_KEY_FILE), "utf8").trim(),
+		)?.trim();
 		return text || undefined;
 	} catch {
 		return undefined;
@@ -132,6 +137,11 @@ export interface WebSearchExecutorOptions {
 	fallback?: boolean;
 	/** Brave Search API key. Default: read on each search via readBraveApiKey. */
 	braveApiKey?: () => string | undefined;
+	/**
+	 * Folder holding web-search.json and the Brave key file. Default:
+	 * `<data dir>/settings`. Read on every search; env variables still win.
+	 */
+	settingsDir?: string;
 	sourceLedger?: WebSourceLedger;
 	resolver?: HostResolver;
 	fetchImpl?: typeof fetch;
@@ -242,7 +252,7 @@ export function searchBlockedMessage(
 		"Web search is blocked right now.",
 		`${why.trim()}${fallbackTried ? "" : " The Brave fallback is switched off."}`.trim(),
 		"Rogue Agent does not try to get past a bot check.",
-		`What you can do: (1) ask the user for the page address and use fetch_web_content on it; (2) ask the user to add a Brave Search API key (free tier at https://brave.com/search/api/): save it in ${BRAVE_API_KEY_FILE} in the app's settings folder, and search uses the documented API from then on; (3) ask the user to set up a SearXNG server they trust: set ROGUE_WEB_SEARCH_PROVIDER=searxng and ROGUE_SEARXNG_URL=<its address> (see CONFIG_GUIDE.md).`,
+		`What you can do: (1) ask the user for the page address and use fetch_web_content on it; (2) ask the user to add a Brave Search API key (free tier at https://brave.com/search/api/) in Settings, General, Web search (or save it in ${BRAVE_API_KEY_FILE} in the app's settings folder), and search uses the documented API from then on; (3) ask the user to set up a SearXNG server they trust and enter its address in Settings, General, Web search (or set ROGUE_WEB_SEARCH_PROVIDER=searxng and ROGUE_SEARXNG_URL=<its address>, see CONFIG_GUIDE.md).`,
 	].join(" ");
 }
 
@@ -283,27 +293,16 @@ export function createWebSearchExecutor(
 ): WebSearchExecutor {
 	const env = typeof process === "undefined" ? {} : process.env;
 	const envProvider = env.ROGUE_WEB_SEARCH_PROVIDER?.trim().toLowerCase();
-	const explicitProvider: WebSearchProvider | undefined =
-		options.provider ??
-		(envProvider === "searxng"
-			? "searxng"
-			: envProvider === "brave-api"
-				? "brave-api"
-				: envProvider === "duckduckgo"
-					? "duckduckgo"
-					: undefined);
+	const resolveSettingsDir = (): string | undefined => {
+		if (options.settingsDir) return options.settingsDir;
+		try {
+			return join(resolveClineDataDir(), "settings");
+		} catch {
+			return undefined;
+		}
+	};
 	const braveKey =
-		options.braveApiKey ??
-		(() => {
-			let settingsDir: string | undefined;
-			try {
-				settingsDir = join(resolveClineDataDir(), "settings");
-			} catch {
-				settingsDir = undefined;
-			}
-			return readBraveApiKey(env, settingsDir);
-		});
-	const searxngUrl = options.searxngUrl ?? env.ROGUE_SEARXNG_URL?.trim();
+		options.braveApiKey ?? (() => readBraveApiKey(env, resolveSettingsDir()));
 	const timeoutMs = options.timeoutMs ?? 10000;
 	const defaultMax = options.maxResults ?? 8;
 	const maxBytes = options.maxResponseBytes ?? 1_000_000;
@@ -328,6 +327,21 @@ export function createWebSearchExecutor(
 			20,
 		);
 
+		// Read per search so a change in Settings applies without a restart.
+		// Order: constructor option, then env, then the Settings file.
+		const saved = readWebSearchSettings(resolveSettingsDir());
+		const explicitProvider: WebSearchProvider | undefined =
+			options.provider ??
+			(envProvider === "searxng"
+				? "searxng"
+				: envProvider === "brave-api"
+					? "brave-api"
+					: envProvider === "duckduckgo"
+						? "duckduckgo"
+						: (saved.provider ?? undefined));
+		const searxngUrl =
+			options.searxngUrl ?? (env.ROGUE_SEARXNG_URL?.trim() || saved.searxngUrl || undefined);
+
 		let items: WebSearchResultItem[];
 		let providerLabel: string;
 		const key = explicitProvider === undefined || explicitProvider === "brave-api"
@@ -338,7 +352,7 @@ export function createWebSearchExecutor(
 		if (provider === "brave-api") {
 			if (!key) {
 				throw new Error(
-					`Search provider is brave-api but no key is set. Put a Brave Search API key in ${BRAVE_API_KEY_FILE} in the app's settings folder, or set ROGUE_BRAVE_SEARCH_API_KEY. Free keys: https://brave.com/search/api/`,
+					`Search provider is brave-api but no key is set. Add a Brave Search API key in Settings, General, Web search, or put it in ${BRAVE_API_KEY_FILE} in the app's settings folder, or set ROGUE_BRAVE_SEARCH_API_KEY. Free keys: https://brave.com/search/api/`,
 				);
 			}
 			providerLabel = "Brave Search API (documented, with key)";
@@ -370,7 +384,7 @@ export function createWebSearchExecutor(
 		} else if (provider === "searxng") {
 			if (!searxngUrl) {
 				throw new Error(
-					"Search provider is searxng but no instance is configured. Set ROGUE_SEARXNG_URL, or unset ROGUE_WEB_SEARCH_PROVIDER to use DuckDuckGo.",
+					"Search provider is searxng but no instance is configured. Enter its address in Settings, General, Web search, or set ROGUE_SEARXNG_URL, or unset ROGUE_WEB_SEARCH_PROVIDER to use DuckDuckGo.",
 				);
 			}
 			providerLabel = `searxng (${searxngUrl})`;

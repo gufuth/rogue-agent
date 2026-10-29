@@ -60,8 +60,20 @@ export {
 export { WebSourceLedger } from "./web-safety";
 export {
 	createWebSearchExecutor,
+	readBraveApiKey,
 	type WebSearchExecutorOptions,
+	type WebSearchProvider,
 } from "./web-search";
+export {
+	BRAVE_KEY_FILE,
+	readWebSearchSettings,
+	type SaveWebSearchSettingsInput,
+	saveWebSearchSettings,
+	validateSearxngUrl,
+	WEB_SEARCH_SETTINGS_FILE,
+	type WebSearchSettings,
+	type WebSearchSettingsView,
+} from "./web-search-settings";
 
 /**
  * Options for creating default executors

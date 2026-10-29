@@ -83,6 +83,7 @@ import { RoutingSettingsContent } from "./routing-view";
 import type { SettingsSection } from "./sections";
 import { toSettingsPatch } from "./settings-patch";
 import { VoiceInputContent } from "./voice-input-view";
+import { WebSearchSettings } from "./web-search-settings";
 
 // Nav categories live in ./sections so the always-mounted sidebar can import
 // them without pulling this module graph into the initial bundle.
@@ -986,6 +987,7 @@ function GeneralSettingsContent({
 					/>
 				</div>
 				<MediaToolsSettings />
+				<WebSearchSettings />
 				<div className="flex py-4 items-center justify-between gap-5 border-b max-[720px]:flex-col max-[720px]:items-stretch max-[720px]:py-4">
 					<div className="flex flex-col gap-1">
 						<p className="text-base font-semibold text-foreground">

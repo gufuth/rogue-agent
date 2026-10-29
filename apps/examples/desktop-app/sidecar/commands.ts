@@ -137,6 +137,7 @@ import {
 	runMediaDoctor,
 	writeMediaToolsSettings,
 } from "./media-tools";
+import { getWebSearchSettingsView, setWebSearchSettings } from "./web-search-settings";
 import {
 	identifyDesktopFeatureFlagsAccount,
 	isCloudAgentsEnabled,
@@ -3250,6 +3251,13 @@ export async function handleCommand(
 			throw new Error("toolsFolder must be a string or null");
 		}
 		return writeMediaToolsSettings(folder ?? null);
+	}
+	// ── Web search provider (the key is write-only; views say only "set") ──
+	if (command === "get_web_search_settings") {
+		return getWebSearchSettingsView();
+	}
+	if (command === "set_web_search_settings") {
+		return setWebSearchSettings(args);
 	}
 	if (command === "get_global_settings") {
 		return telemetryView(readGlobalSettings());
