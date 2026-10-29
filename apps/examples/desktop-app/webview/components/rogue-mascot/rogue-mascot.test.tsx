@@ -67,10 +67,10 @@ describe("RogueMascot", () => {
 		const mascot = container.querySelector<HTMLElement>(
 			'[data-testid="rogue-mascot"]',
 		);
-		expect(mascotAspectRatio("working")).toBeCloseTo(820 / 425);
+		expect(mascotAspectRatio("working")).toBeCloseTo(820 / 441);
 		expect(mascot?.style.width).toBe("146px");
 		expect(mascot?.style.height).toBe("");
-		expect(Number(mascot?.style.aspectRatio)).toBeCloseTo(820 / 425);
+		expect(Number(mascot?.style.aspectRatio)).toBeCloseTo(820 / 441);
 	});
 
 	it("frames each pose inside the art's own artboard without editing the art", async () => {

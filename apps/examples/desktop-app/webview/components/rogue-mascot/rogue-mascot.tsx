@@ -35,15 +35,15 @@ export const MASCOT_FRAME: Record<
 	RogueMascotState,
 	{ x: number; y: number; w: number; h: number }
 > = {
-	idle: { x: 117, y: 144, w: 771, h: 720 },
-	listening: { x: 101, y: 110, w: 867, h: 791 },
-	working: { x: 94, y: 362, w: 820, h: 425 },
-	approval: { x: 100, y: 150, w: 808, h: 724 },
-	done: { x: 109, y: 243, w: 807, h: 657 },
-	// 6 extra units on the right make this frame square: every frame is at
+	idle: { x: 117, y: 144, w: 771, h: 736 },
+	listening: { x: 101, y: 110, w: 873, h: 807 },
+	working: { x: 94, y: 362, w: 820, h: 441 },
+	approval: { x: 100, y: 150, w: 808, h: 740 },
+	done: { x: 109, y: 243, w: 807, h: 673 },
+	// The frame is square (w = h) on purpose: every frame is at
 	// least as wide as tall, so a "100%" size (the status bay) always sizes by
 	// width, as every pose did before.
-	error: { x: 64, y: 93, w: 793, h: 793 },
+	error: { x: 64, y: 93, w: 809, h: 809 },
 };
 
 /** Artboard edge of the final art (its viewBox is 0 0 1024 1024). */
