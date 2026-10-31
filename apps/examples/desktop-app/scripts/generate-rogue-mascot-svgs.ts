@@ -46,6 +46,10 @@ const lines: string[] = [
 	...STATES.map((state) => `\t${state}: ${JSON.stringify(read(state))},`),
 	"};",
 	"",
+	"// The seventh figure (About only; not a status). Revision 2 of the",
+	"// walk-away, copied verbatim from brand/mascot.",
+	`export const WALKAWAY_SVG = ${JSON.stringify(read("walkaway"))};`,
+	"",
 ];
 
 writeFileSync(outFile, lines.join("\n"));

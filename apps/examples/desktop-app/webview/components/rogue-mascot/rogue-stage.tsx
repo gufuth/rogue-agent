@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import type { RogueMascotState } from "@/lib/rogue-mascot-state";
 import { cn } from "@/lib/utils";
 import { RogueMascot } from "./rogue-mascot";
+import { RogueWalkaway } from "./rogue-walkaway";
 
 /**
  * Agent Stage sizes (DARK_MODE_ART_DIRECTION.md, "Geometry and composition"):
@@ -28,6 +29,8 @@ export interface RogueStageProps {
 	 */
 	showErrorLabel?: boolean;
 	className?: string;
+	/** Show the walk-away figure (About only) instead of a state pose. */
+	figure?: "walkaway";
 	/** Stage content before the mascot (e.g. the Alias R on About). */
 	children?: ReactNode;
 	/** Stage content after the mascot (e.g. About's line). Text here uses ink. */
@@ -52,6 +55,7 @@ export function RogueStage({
 	mascotSize,
 	mascotLabel,
 	showErrorLabel = false,
+	figure,
 	className,
 	children,
 	after,
@@ -63,12 +67,20 @@ export function RogueStage({
 			data-testid="rogue-stage"
 		>
 			{children}
-			<RogueMascot
-				className="ra-stage__art"
-				label={mascotLabel}
-				size={mascotSize ?? DEFAULT_MASCOT_SIZE[variant]}
-				state={state}
-			/>
+			{figure === "walkaway" ? (
+				<RogueWalkaway
+					className="ra-stage__art"
+					label={mascotLabel}
+					size={mascotSize ?? DEFAULT_MASCOT_SIZE[variant]}
+				/>
+			) : (
+				<RogueMascot
+					className="ra-stage__art"
+					label={mascotLabel}
+					size={mascotSize ?? DEFAULT_MASCOT_SIZE[variant]}
+					state={state}
+				/>
+			)}
 			{showErrorLabel && state === "error" ? (
 				<span
 					aria-hidden="true"
