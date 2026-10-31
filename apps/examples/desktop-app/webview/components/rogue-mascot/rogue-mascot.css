@@ -551,6 +551,17 @@
 	animation-play-state: paused !important;
 }
 
+/* No loop, no compositor layer: drop will-change when nothing animates. */
+[data-reduced-motion] .ra,
+[data-paused] .ra {
+	will-change: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+	.ra {
+		will-change: auto;
+	}
+}
+
 /* Reduced motion: no fades, pulses or loops; the static art carries state. */
 .rogue-mascot[data-reduced-motion],
 .rogue-mascot[data-reduced-motion] * {

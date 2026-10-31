@@ -72,7 +72,7 @@ import { ChannelsContent } from "./channels-view";
 import { CustomizeView } from "./customize-view";
 import { ImportContent } from "./import-view";
 import { MediaToolsSettings } from "./media-tools-settings";
-import { NotificationSettings } from "./notification-settings";
+import { AnimateMascotSetting, NotificationSettings } from "./notification-settings";
 import {
 	ProviderDetailContent,
 	ProviderListContent,
@@ -809,6 +809,7 @@ function GeneralSettingsContent({
 			/>
 			<section className="max-w-344">
 				<NotificationSettings />
+				<AnimateMascotSetting />
 				<div className="flex py-4 items-center justify-between gap-5 border-b max-[720px]:flex-col max-[720px]:items-stretch max-[720px]:py-4">
 					<div className="flex flex-col gap-1">
 						<p className="text-base font-semibold text-foreground">

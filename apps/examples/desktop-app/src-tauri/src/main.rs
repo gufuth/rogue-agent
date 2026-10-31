@@ -33,14 +33,54 @@ const TRAY_OPEN_MENU_ID: &str = "tray-open";
 const TRAY_NEW_SESSION_MENU_ID: &str = "tray-new-session";
 const TRAY_SETTINGS_MENU_ID: &str = "tray-settings";
 const TRAY_QUIT_MENU_ID: &str = "tray-quit";
+/// Tray frames per state, one per Windows small-icon size. The shell asks for
+/// SM_CXSMICON (16 px at 100%, 20 at 125%, 24 at 150%, 32 at 200%), so we hand
+/// it the frame that matches instead of letting it scale one 64 px bitmap.
 #[cfg(not(target_os = "macos"))]
-const TRAY_IDLE_PNG: &[u8] = include_bytes!("../icons/tray/tray-r1-idle.png");
+const TRAY_FRAME_SIZES: [u32; 6] = [16, 20, 24, 32, 48, 64];
 #[cfg(not(target_os = "macos"))]
-const TRAY_AWAY_PNG: &[u8] = include_bytes!("../icons/tray/tray-r1-away.png");
+macro_rules! tray_frames {
+    ($state:literal) => {
+        [
+            include_bytes!(concat!("../icons/tray/tray-r1-", $state, "-16.png")) as &[u8],
+            include_bytes!(concat!("../icons/tray/tray-r1-", $state, "-20.png")),
+            include_bytes!(concat!("../icons/tray/tray-r1-", $state, "-24.png")),
+            include_bytes!(concat!("../icons/tray/tray-r1-", $state, "-32.png")),
+            include_bytes!(concat!("../icons/tray/tray-r1-", $state, "-48.png")),
+            include_bytes!(concat!("../icons/tray/tray-r1-", $state, "-64.png")),
+        ]
+    };
+}
 #[cfg(not(target_os = "macos"))]
-const TRAY_APPROVAL_PNG: &[u8] = include_bytes!("../icons/tray/tray-r1-approval.png");
+const TRAY_IDLE_FRAMES: [&[u8]; 6] = tray_frames!("idle");
 #[cfg(not(target_os = "macos"))]
-const TRAY_ERROR_PNG: &[u8] = include_bytes!("../icons/tray/tray-r1-error.png");
+const TRAY_AWAY_FRAMES: [&[u8]; 6] = tray_frames!("away");
+#[cfg(not(target_os = "macos"))]
+const TRAY_APPROVAL_FRAMES: [&[u8]; 6] = tray_frames!("approval");
+#[cfg(not(target_os = "macos"))]
+const TRAY_ERROR_FRAMES: [&[u8]; 6] = tray_frames!("error");
+
+/// Smallest frame at least as large as the wanted pixel size, else the largest.
+#[cfg(not(target_os = "macos"))]
+fn tray_frame(frames: &[&'static [u8]; 6], wanted_px: u32) -> &'static [u8] {
+    let index = TRAY_FRAME_SIZES
+        .iter()
+        .position(|size| *size >= wanted_px)
+        .unwrap_or(TRAY_FRAME_SIZES.len() - 1);
+    frames[index]
+}
+
+/// The system small-icon size in pixels: 16 logical px times the display scale.
+#[cfg(not(target_os = "macos"))]
+fn tray_icon_px(app: &tauri::AppHandle) -> u32 {
+    let scale = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|monitor| monitor.scale_factor())
+        .unwrap_or(1.0);
+    (16.0 * scale).round().max(16.0) as u32
+}
 const CHECK_FOR_UPDATES_MENU_ID: &str = "check-for-updates";
 const DESKTOP_ACTION_PENDING_EVENT: &str = "desktop-action-pending";
 #[cfg(any(target_os = "macos", test))]
@@ -1902,7 +1942,7 @@ fn setup_tray_icon(
     // running (blue dot), approval (blue ring) or error (orange dot); see
     // set_tray_status.
     #[cfg(not(target_os = "macos"))]
-    let icon = tauri::image::Image::from_bytes(TRAY_IDLE_PNG)?;
+    let icon = tauri::image::Image::from_bytes(tray_frame(&TRAY_IDLE_FRAMES, tray_icon_px(app.handle())))?;
 
     let tray = TrayIconBuilder::with_id(TRAY_ICON_ID)
         .icon(icon)
@@ -1969,15 +2009,16 @@ fn set_tray_status(
         #[cfg(not(target_os = "macos"))]
         {
             // Same priority as the mascot: error > approval > running > idle.
-            let bytes = if !hub_healthy {
-                TRAY_ERROR_PNG
+            let frames = if !hub_healthy {
+                &TRAY_ERROR_FRAMES
             } else if pending_approvals.unwrap_or(0) > 0 {
-                TRAY_APPROVAL_PNG
+                &TRAY_APPROVAL_FRAMES
             } else if running_sessions > 0 {
-                TRAY_AWAY_PNG
+                &TRAY_AWAY_FRAMES
             } else {
-                TRAY_IDLE_PNG
+                &TRAY_IDLE_FRAMES
             };
+            let bytes = tray_frame(frames, tray_icon_px(&app));
             if let Ok(icon) = tauri::image::Image::from_bytes(bytes) {
                 tray.set_icon(Some(icon))
                     .map_err(|error| format!("failed updating tray icon: {error}"))?;

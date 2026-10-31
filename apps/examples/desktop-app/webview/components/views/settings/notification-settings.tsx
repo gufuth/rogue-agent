@@ -2,6 +2,11 @@ import { Switch } from "@cline/ui";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
+	useAnimateMascot,
+	useReducedMotion,
+	writeAnimateMascot,
+} from "@/components/rogue-mascot/environment";
+import {
 	DESKTOP_NOTIFICATION_EVENT_TYPES,
 	type DesktopNotificationEventType,
 	type DesktopNotificationPermission,
@@ -165,6 +170,31 @@ export function NotificationSettings() {
 					);
 				})}
 			</div>
+		</div>
+	);
+}
+
+/** WCAG 2.2.2: looping motion beside other content needs a user pause switch. */
+export function AnimateMascotSetting() {
+	const animate = useAnimateMascot();
+	const reduced = useReducedMotion();
+	const systemReduced = reduced && animate;
+	return (
+		<div className="flex items-center justify-between gap-5 border-b py-4 max-[720px]:flex-col max-[720px]:items-stretch">
+			<div className="flex flex-col gap-1">
+				<p className="text-base font-semibold text-foreground">Animate mascot</p>
+				<p className="text-sm text-muted-foreground">
+					{systemReduced
+						? "Off because your system asks for reduced motion."
+						: "Idle breathing and blinking. Turn off for a still figure."}
+				</p>
+			</div>
+			<Switch
+				aria-label="Animate mascot"
+				checked={animate && !systemReduced}
+				disabled={systemReduced}
+				onCheckedChange={writeAnimateMascot}
+			/>
 		</div>
 	);
 }

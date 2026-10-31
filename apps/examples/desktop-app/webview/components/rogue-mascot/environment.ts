@@ -42,16 +42,55 @@ function subscribeReducedMotion(listener: () => void): () => void {
 	return () => list.removeEventListener("change", listener);
 }
 
+const ANIMATE_KEY = "rogue.animateMascot";
+const ANIMATE_EVENT = "rogue-animate-mascot-change";
+
+/** The saved "Animate mascot" choice; on unless the user turned it off. */
+export function readAnimateMascot(): boolean {
+	try {
+		return window.localStorage.getItem(ANIMATE_KEY) !== "off";
+	} catch {
+		return true;
+	}
+}
+
+export function writeAnimateMascot(animate: boolean): void {
+	try {
+		window.localStorage.setItem(ANIMATE_KEY, animate ? "on" : "off");
+	} catch {
+		// Storage can be blocked; the choice then lasts until reload.
+	}
+	window.dispatchEvent(new Event(ANIMATE_EVENT));
+}
+
+function subscribeAnimate(listener: () => void): () => void {
+	if (typeof window === "undefined") return () => undefined;
+	window.addEventListener(ANIMATE_EVENT, listener);
+	window.addEventListener("storage", listener);
+	return () => {
+		window.removeEventListener(ANIMATE_EVENT, listener);
+		window.removeEventListener("storage", listener);
+	};
+}
+
+/** The user's own pause switch (WCAG 2.2.2) for the looping mascot motion. */
+export function useAnimateMascot(): boolean {
+	return useSyncExternalStore(subscribeAnimate, readAnimateMascot, () => true);
+}
+
 /**
- * True when motion should not play. Without matchMedia (tests, old hosts)
+ * True when motion should not play: the system asks for reduced motion, or the
+ * user turned "Animate mascot" off. Without matchMedia (tests, old hosts)
  * the safe answer is "reduce": the state art carries meaning on its own.
  */
 export function useReducedMotion(): boolean {
-	return useSyncExternalStore(
+	const animate = useAnimateMascot();
+	const systemReduced = useSyncExternalStore(
 		subscribeReducedMotion,
 		() => reducedMotionList()?.matches ?? true,
 		() => true,
 	);
+	return systemReduced || !animate;
 }
 
 /** Continuous blur this long before the figure counts the user as away. */
