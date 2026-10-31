@@ -11,10 +11,13 @@ import { join, resolve } from "node:path";
 import { loadAgentPluginPackages } from "@cline/core";
 import { describe, expect, it } from "vitest";
 import {
+	HABITS_PLUGIN_NAME,
+	habitsAgentPluginPaths,
 	MEDIA_PLUGIN_NAME,
 	mediaAgentPluginPaths,
 	parseMediaDoctorReport,
 	readMediaToolsSettings,
+	resolveBundledHabitsPluginRoot,
 	resolveBundledMediaPluginRoot,
 	writeMediaToolsSettings,
 } from "./media-tools";
@@ -126,6 +129,51 @@ describe("bundled media plugin", () => {
 			join(PLUGIN_ROOT, "skills", "media-tools", "gpu-extras.md"),
 		]) {
 			expect(readFileSync(file, "utf8")).not.toContain("\u2014");
+		}
+	});
+});
+
+describe("bundled habits plugin", () => {
+	const HABITS_ROOT = join(APP_ROOT, "bundled-plugins", HABITS_PLUGIN_NAME);
+	const EXPECTED = [
+		"be-ambitious",
+		"point-me-to-it",
+		"status-card",
+		"verify-before-you-claim",
+		"wait-what",
+	];
+
+	it("is found from the app folder and given only to local sessions", () => {
+		expect(resolveBundledHabitsPluginRoot({ cwd: APP_ROOT })).toBe(HABITS_ROOT);
+		expect(habitsAgentPluginPaths(false, HABITS_ROOT)).toEqual([HABITS_ROOT]);
+		expect(habitsAgentPluginPaths(true, HABITS_ROOT)).toEqual([]);
+		expect(habitsAgentPluginPaths(false, "")).toEqual([]);
+	});
+
+	it("loads five skills with no problems through the SDK loader", async () => {
+		const report = await loadAgentPluginPackages({
+			pluginPaths: [HABITS_ROOT],
+			cwd: APP_ROOT,
+			pluginDataRoot: tempDir("habits-data"),
+		});
+		const plugin = report.plugins.find(
+			(entry) => entry.manifest.name === HABITS_PLUGIN_NAME,
+		);
+		expect(plugin?.skills.map((skill) => skill.metadata.name).sort()).toEqual(
+			EXPECTED,
+		);
+		expect(
+			report.diagnostics.filter(
+				(entry) => entry.pluginName === HABITS_PLUGIN_NAME,
+			),
+		).toEqual([]);
+	});
+
+	it("has no em-dashes and no project-specific names in the skill text", () => {
+		for (const name of EXPECTED) {
+			const text = readFileSync(join(HABITS_ROOT, "skills", name, "SKILL.md"), "utf8");
+			expect(text).not.toContain("\u2014");
+			expect(text).not.toMatch(/Project Zero|Whetstone|Commander|Cowork/);
 		}
 	});
 });

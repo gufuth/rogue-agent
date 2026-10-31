@@ -212,6 +212,11 @@ const main = async () => {
 		recursive: true,
 		force: true,
 	});
+	// Text-only working habits (verify before claiming, status card, ...).
+	cpSync("bundled-plugins/rogue-habits", `${BIN_DIR}/bundled-plugins/rogue-habits`, {
+		recursive: true,
+		force: true,
+	});
 	// Every build cross-compiles the Linux SSH copies (and macOS builds both
 	// architectures), which needs the target platforms' OpenTUI native
 	// packages in addition to the host's.

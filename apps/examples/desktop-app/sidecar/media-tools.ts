@@ -18,23 +18,38 @@ import { linuxResourceCandidates } from "./remote-helper";
  */
 
 export const MEDIA_PLUGIN_NAME = "rogue-media";
-const BUNDLED_PLUGIN = join("bin", "bundled-plugins", MEDIA_PLUGIN_NAME);
+/** Text-only working habits (verify before claiming, status card, ...). */
+export const HABITS_PLUGIN_NAME = "rogue-habits";
 const DOCTOR_SCRIPT = join("skills", "media-tools", "scripts", "doctor.ps1");
 const DOCTOR_TIMEOUT_MS = 60_000;
+
+function resolveBundledPluginRoot(
+	pluginName: string,
+	options: { execPath?: string; cwd?: string } = {},
+): string | undefined {
+	const bundledPlugin = join("bin", "bundled-plugins", pluginName);
+	const executableDirectory = dirname(options.execPath ?? process.execPath);
+	const cwd = options.cwd ?? process.cwd();
+	return [
+		join(executableDirectory, bundledPlugin),
+		join(executableDirectory, "..", "Resources", bundledPlugin),
+		...linuxResourceCandidates(executableDirectory, bundledPlugin),
+		// In development the source folder wins over a copy left by an older build.
+		join(cwd, "bundled-plugins", pluginName),
+		join(cwd, "src-tauri", bundledPlugin),
+	].find((candidate) => existsSync(join(candidate, "plugin.json")));
+}
 
 export function resolveBundledMediaPluginRoot(
 	options: { execPath?: string; cwd?: string } = {},
 ): string | undefined {
-	const executableDirectory = dirname(options.execPath ?? process.execPath);
-	const cwd = options.cwd ?? process.cwd();
-	return [
-		join(executableDirectory, BUNDLED_PLUGIN),
-		join(executableDirectory, "..", "Resources", BUNDLED_PLUGIN),
-		...linuxResourceCandidates(executableDirectory, BUNDLED_PLUGIN),
-		// In development the source folder wins over a copy left by an older build.
-		join(cwd, "bundled-plugins", MEDIA_PLUGIN_NAME),
-		join(cwd, "src-tauri", BUNDLED_PLUGIN),
-	].find((candidate) => existsSync(join(candidate, "plugin.json")));
+	return resolveBundledPluginRoot(MEDIA_PLUGIN_NAME, options);
+}
+
+export function resolveBundledHabitsPluginRoot(
+	options: { execPath?: string; cwd?: string } = {},
+): string | undefined {
+	return resolveBundledPluginRoot(HABITS_PLUGIN_NAME, options);
 }
 
 export interface MediaToolEntry {
@@ -249,6 +264,15 @@ export function runMediaDoctor(
 export function mediaAgentPluginPaths(
 	isRemote: boolean,
 	pluginRoot = resolveBundledMediaPluginRoot(),
+): string[] {
+	if (isRemote || !pluginRoot) return [];
+	return [pluginRoot];
+}
+
+/** Same rule for the working-habits skills: local sessions only. */
+export function habitsAgentPluginPaths(
+	isRemote: boolean,
+	pluginRoot = resolveBundledHabitsPluginRoot(),
 ): string[] {
 	if (isRemote || !pluginRoot) return [];
 	return [pluginRoot];

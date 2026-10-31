@@ -61,7 +61,7 @@ import {
 	sendEvent,
 } from "./context";
 import { isCloudAgentsEnabled } from "./feature-flags";
-import { mediaAgentPluginPaths } from "./media-tools";
+import { habitsAgentPluginPaths, mediaAgentPluginPaths } from "./media-tools";
 import { readSessionManifest, sharedSessionDataDir } from "./paths";
 import { runPluginSlashCommand } from "./plugin-commands";
 import {
@@ -747,7 +747,10 @@ function mediaPluginConfig(config: JsonRecord): JsonRecord {
 	const environmentId = readEnvironmentId(config);
 	const isRemote =
 		environmentId !== undefined && environmentId !== LOCAL_ENVIRONMENT_ID;
-	const paths = mediaAgentPluginPaths(isRemote);
+	const paths = [
+		...mediaAgentPluginPaths(isRemote),
+		...habitsAgentPluginPaths(isRemote),
+	];
 	return paths.length > 0 ? { agentPluginPaths: paths } : {};
 }
 

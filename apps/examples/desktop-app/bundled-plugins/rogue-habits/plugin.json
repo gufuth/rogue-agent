@@ -1,0 +1,7 @@
+{
+	"$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+	"name": "rogue-habits",
+	"version": "1.0.0",
+	"description": "Built-in working habits for Rogue Agent: check a cause before stating it, give one clear status, re-explain plainly, point to the exact file or click, and raise the bar on vague tasks.",
+	"license": "Apache-2.0"
+}
