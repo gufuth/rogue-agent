@@ -33,6 +33,10 @@ const TRAY_OPEN_MENU_ID: &str = "tray-open";
 const TRAY_NEW_SESSION_MENU_ID: &str = "tray-new-session";
 const TRAY_SETTINGS_MENU_ID: &str = "tray-settings";
 const TRAY_QUIT_MENU_ID: &str = "tray-quit";
+#[cfg(not(target_os = "macos"))]
+const TRAY_IDLE_PNG: &[u8] = include_bytes!("../icons/tray/tray-idle.png");
+#[cfg(not(target_os = "macos"))]
+const TRAY_AWAY_PNG: &[u8] = include_bytes!("../icons/tray/tray-away.png");
 const CHECK_FOR_UPDATES_MENU_ID: &str = "check-for-updates";
 const DESKTOP_ACTION_PENDING_EVENT: &str = "desktop-action-pending";
 #[cfg(any(target_os = "macos", test))]
@@ -1889,11 +1893,10 @@ fn setup_tray_icon(
     // the current menu-bar appearance.
     #[cfg(target_os = "macos")]
     let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray/cline-template.png"))?;
+    // Rogue Agent: a light bust glyph made for dark taskbars (brand/mascot/icons),
+    // with a blue dot on the hat while sessions are running (see set_tray_status).
     #[cfg(not(target_os = "macos"))]
-    let icon = app
-        .default_window_icon()
-        .cloned()
-        .ok_or_else(|| tauri::Error::InvalidIcon(std::io::Error::other("missing app icon")))?;
+    let icon = tauri::image::Image::from_bytes(TRAY_IDLE_PNG)?;
 
     let tray = TrayIconBuilder::with_id(TRAY_ICON_ID)
         .icon(icon)
@@ -1956,6 +1959,18 @@ fn set_tray_status(
         .map_err(|error| format!("failed updating tray tooltip: {error}"))?;
         tray.set_title(tray_badge_text(running_sessions))
             .map_err(|error| format!("failed updating tray badge: {error}"))?;
+        #[cfg(not(target_os = "macos"))]
+        {
+            let bytes = if running_sessions > 0 {
+                TRAY_AWAY_PNG
+            } else {
+                TRAY_IDLE_PNG
+            };
+            if let Ok(icon) = tauri::image::Image::from_bytes(bytes) {
+                tray.set_icon(Some(icon))
+                    .map_err(|error| format!("failed updating tray icon: {error}"))?;
+            }
+        }
     }
     Ok(())
 }
