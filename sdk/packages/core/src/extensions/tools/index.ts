@@ -26,6 +26,7 @@ export {
 	createSubmitAndExitTool,
 	createWebFetchTool,
 	createWebSearchTool,
+	createBrowserTool,
 } from "./definitions";
 // Built-in Executors
 export {
@@ -43,6 +44,9 @@ export {
 	createShellExecutor,
 	createWebFetchExecutor,
 	createWebSearchExecutor,
+	createBrowserExecutor,
+	type BrowserExecutorOptions,
+	findBrowserPath,
 	BRAVE_KEY_FILE,
 	readBraveApiKey,
 	readWebSearchSettings,
@@ -104,6 +108,8 @@ export {
 	ApplyPatchInputSchema,
 	type AskQuestionInput,
 	AskQuestionInputSchema,
+	type BrowserInput,
+	BrowserInputSchema,
 	type EditFileInput,
 	EditFileInputSchema,
 	type FetchWebContentInput,
@@ -147,6 +153,7 @@ export type {
 	VerifySubmitExecutor,
 	WebFetchExecutor,
 	WebSearchExecutor,
+	BrowserExecutor,
 } from "./types";
 
 // =============================================================================
@@ -242,3 +249,12 @@ export function createBuiltinTools(
 		executors,
 	});
 }
+
+export {
+	ACCESS_SETTINGS_FILE,
+	type AccessMode,
+	defaultAccessSettingsDir,
+	isFullAccess,
+	readAccessMode,
+	saveAccessMode,
+} from "./access-mode";

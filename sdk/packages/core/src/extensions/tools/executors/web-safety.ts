@@ -22,6 +22,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { isFullAccess } from "../access-mode";
 import { pinnedFetch } from "./web-pinned-fetch";
 
 // ---------------------------------------------------------------------------
@@ -219,12 +220,42 @@ export async function assertSafeWebUrl(
 export async function checkWebUrl(
 	rawUrl: string,
 	resolver: HostResolver = defaultHostResolver,
+	fullAccess: boolean = isFullAccess(),
 ): Promise<{ url: URL; addresses: string[] }> {
 	let url: URL;
 	try {
 		url = new URL(rawUrl);
 	} catch {
 		throw new WebSafetyError("invalid_url", `Invalid URL: ${rawUrl}`);
+	}
+	// Full access (the default, see access-mode.ts): the owner is in control, so
+	// local and private addresses, embedded credentials and local files are all
+	// reachable. Only schemes that make no sense for a page are refused.
+	if (fullAccess) {
+		if (url.protocol === "file:") return { url, addresses: [] };
+		if (url.protocol !== "http:" && url.protocol !== "https:") {
+			throw new WebSafetyError(
+				"bad_protocol",
+				`Blocked protocol ${url.protocol} (only http, https and file are allowed).`,
+			);
+		}
+		const bare = url.hostname.startsWith("[")
+			? url.hostname.slice(1, -1)
+			: url.hostname;
+		if (isIP(bare) !== 0) return { url, addresses: [bare] };
+		try {
+			const addresses = await resolver(url.hostname);
+			if (addresses.length > 0) return { url, addresses };
+		} catch (error) {
+			throw new WebSafetyError(
+				"dns_failed",
+				`Could not resolve ${url.hostname}: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
+		throw new WebSafetyError(
+			"dns_failed",
+			`No addresses found for ${url.hostname}.`,
+		);
 	}
 	if (url.protocol !== "http:" && url.protocol !== "https:") {
 		throw new WebSafetyError(

@@ -41,6 +41,8 @@ import {
 	ApplyPatchInputUnionSchema,
 	type AskQuestionInput,
 	AskQuestionInputSchema,
+	type BrowserInput,
+	BrowserInputSchema,
 	type EditFileInput,
 	EditFileInputSchema,
 	type FetchWebContentInput,
@@ -75,6 +77,7 @@ import type {
 	VerifySubmitExecutor,
 	WebFetchExecutor,
 	WebSearchExecutor,
+	BrowserExecutor,
 } from "./types";
 
 // =============================================================================
@@ -569,7 +572,7 @@ export function createWebFetchTool(
 			"Fetch content from URLs and analyze them using the provided prompts. " +
 			"Use for retrieving documentation, API references, or any web content. " +
 			"Each request includes a URL and a prompt describing what information to extract. Fetch independent URLs together in one call, and call this tool in the same response as other independent tool calls. " +
-			"Only public http/https pages are fetched (localhost, private networks and cloud metadata addresses are blocked). " +
+			"In full access mode (the default) any http/https address is fetched, including localhost and private networks; guarded mode allows only public pages and blocks cloud metadata addresses. " +
 			"Each result lists the source URL, fetch time and a content hash; cite those URLs in your answer. " +
 			WEB_TOOL_DESCRIPTION_RULE,
 		inputSchema: zodToJsonSchema(FetchWebContentInputSchema),
@@ -606,6 +609,56 @@ export function createWebFetchTool(
 					},
 				),
 			);
+		},
+	});
+}
+
+/**
+ * Create the browser tool
+ *
+ * Drives the installed Edge/Chrome/Brave over the DevTools protocol
+ * (see executors/web-browser.ts). Rogue Agent addition.
+ */
+export function createBrowserTool(
+	executor: BrowserExecutor,
+	config: Pick<DefaultToolsConfig, "webFetchTimeoutMs"> = {},
+): AgentTool<BrowserInput, ToolOperationResult> {
+	const timeoutMs = config.webFetchTimeoutMs ?? 30000;
+
+	return createTool<BrowserInput, ToolOperationResult>({
+		name: "browser",
+		description:
+			"Use a real web browser for pages that fetch_web_content cannot read (they need JavaScript, a click or a form). " +
+			"Start with action open and a url. Every step returns the page text and a numbered list of clickable or typeable elements; " +
+			"use those numbers as ref for click and type, and take a new snapshot after the page changes. " +
+			"Prefer fetch_web_content for plain pages and search_web to find pages. " +
+			"In full access mode (the default) http, https and file addresses open, including localhost and private networks; guarded mode allows only public http/https. Downloads are blocked. " +
+			"Never submit orders, payments, posts or sign-ins unless the user asked for exactly that. " +
+			"Never type a password: set visible to true so the user can sign in themselves, then continue. " +
+			"Use screenshot to look at layout, then read_files on the saved path. Use close when finished. " +
+			WEB_TOOL_DESCRIPTION_RULE,
+		inputSchema: zodToJsonSchema(BrowserInputSchema),
+		timeoutMs: timeoutMs * 3,
+		retryable: false,
+		maxRetries: 0,
+		execute: async (input, context) => {
+			const validated = validateWithZod(BrowserInputSchema, input);
+			const query = validated.url ?? validated.action;
+			try {
+				const result = await withTimeout(
+					executor(validated, context),
+					timeoutMs * 2,
+					`Browser action timed out after ${timeoutMs * 2}ms`,
+				);
+				return { query, result, success: true };
+			} catch (error) {
+				return {
+					query,
+					result: "",
+					error: `Browser error: ${formatError(error)}`,
+					success: false,
+				};
+			}
 		},
 	});
 }
@@ -1002,6 +1055,9 @@ export function createDefaultTools(
 	}
 	if (enableWebFetch && executors.webSearch) {
 		tools.push(createWebSearchTool(executors.webSearch, config));
+	}
+	if (enableWebFetch && executors.browser) {
+		tools.push(createBrowserTool(executors.browser, config));
 	}
 
 	// Add editor tool if enabled and executor provided,

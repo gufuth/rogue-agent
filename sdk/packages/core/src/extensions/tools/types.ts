@@ -12,6 +12,7 @@ import type {
 } from "@cline/shared";
 import type {
 	ApplyPatchInput,
+	BrowserInput,
 	EditFileInput,
 	ReadFileRequest,
 	StructuredCommandInput,
@@ -108,6 +109,16 @@ export type WebFetchExecutor = (
 export type WebSearchExecutor = (
 	query: string,
 	maxResults: number | undefined,
+	context: AgentToolContext,
+) => Promise<string>;
+
+/**
+ * Executor for the browser tool (Rogue Agent addition)
+ *
+ * @returns Text for the model: a page snapshot, a screenshot path or a short note
+ */
+export type BrowserExecutor = (
+	input: BrowserInput,
 	context: AgentToolContext,
 ) => Promise<string>;
 
@@ -222,6 +233,8 @@ export interface ToolExecutors {
 	webFetch?: WebFetchExecutor;
 	/** Web search implementation (search_web tool; enabled with enableWebFetch) */
 	webSearch?: WebSearchExecutor;
+	/** Real browser (browser tool; enabled with enableWebFetch) */
+	browser?: BrowserExecutor;
 	/** Filesystem editor implementation */
 	editor?: EditorExecutor;
 	/** Apply patch implementation */
@@ -247,6 +260,7 @@ export type DefaultToolName =
 	| "run_commands"
 	| "fetch_web_content"
 	| "search_web"
+	| "browser"
 	| "apply_patch"
 	| "editor"
 	| "skills"

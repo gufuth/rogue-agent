@@ -203,6 +203,43 @@ export const SearchWebInputSchema = z.object({
 });
 
 /**
+ * Schema for browser tool input (Rogue Agent addition)
+ */
+export const BrowserInputSchema = z.object({
+	action: z
+		.enum([
+			"open",
+			"snapshot",
+			"click",
+			"type",
+			"press",
+			"scroll",
+			"back",
+			"screenshot",
+			"close",
+		])
+		.describe("What to do in the browser"),
+	url: z.string().max(2000).optional().describe("Address to open (action open)"),
+	ref: z
+		.number()
+		.int()
+		.min(1)
+		.optional()
+		.describe("Element number from the latest snapshot (click, type)"),
+	text: z.string().max(5000).optional().describe("Text to type (action type)"),
+	submit: z.boolean().optional().describe("Press Enter after typing"),
+	key: z
+		.string()
+		.optional()
+		.describe("Key for action press: Enter, Tab, Escape, Backspace, ArrowDown, ArrowUp, PageDown, PageUp, Space"),
+	direction: z.enum(["up", "down"]).optional().describe("Scroll direction"),
+	visible: z
+		.boolean()
+		.optional()
+		.describe("Show the browser window so the user can see or take over (sign-ins, CAPTCHAs)"),
+});
+
+/**
  * Schema for editor tool input
  */
 export const EditFileInputSchema = z
@@ -343,6 +380,7 @@ export type WebFetchRequest = z.infer<typeof WebFetchRequestSchema>;
  * Input for the fetch_web_content tool
  */
 export type SearchWebInput = z.infer<typeof SearchWebInputSchema>;
+export type BrowserInput = z.infer<typeof BrowserInputSchema>;
 export type FetchWebContentInput = z.infer<typeof FetchWebContentInputSchema>;
 
 /**

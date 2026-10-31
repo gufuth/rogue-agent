@@ -263,6 +263,29 @@ describe("search / web summaries", () => {
 		expect(ok.label).not.toContain("failed");
 	});
 
+	it("labels browser steps plainly and marks a refused address as failed", () => {
+		const ok = buildToolSummary({
+			toolName: "browser",
+			input: { action: "open", url: "https://example.com/" },
+			result: { query: "https://example.com/", result: "page", success: true },
+		});
+		expect(ok.label).toBe("Opened https://example.com/");
+		expect(ok.failed).toBeUndefined();
+		const blocked = buildToolSummary({
+			toolName: "browser",
+			input: { action: "open", url: "http://localhost:3000/" },
+			result: {
+				query: "http://localhost:3000/",
+				result: "",
+				error: "Browser error: Blocked (private or local target): host \"localhost\" is local.",
+				success: false,
+			},
+		});
+		expect(blocked.label).toBe("Browser failed http://localhost:3000/");
+		expect(blocked.failed).toBe(true);
+		expect(blocked.errorText).toContain("Blocked (private or local target)");
+	});
+
 	it("labels a refused fetch as blocked, not fetched (KNOWN_ISSUES 8)", () => {
 		const blocked = {
 			query: "http://127.0.0.1:8080/",

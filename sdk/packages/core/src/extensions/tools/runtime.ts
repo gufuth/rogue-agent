@@ -84,6 +84,12 @@ const BASE_TOOL_CATALOG: readonly RuntimeToolCatalogEntry[] = [
 		headlessToolNames: ["search_web"],
 	},
 	{
+		id: "browser",
+		description:
+			"Drive a real browser (the installed Edge, Chrome or Brave) for pages that need JavaScript: open, read, click, type, scroll and screenshot.",
+		headlessToolNames: ["browser"],
+	},
+	{
 		id: "skills",
 		description:
 			"Execute a configured skill within the main conversation when a matching skill exists for the task.",
@@ -138,6 +144,7 @@ const TOOL_NAME_TO_FLAG: Partial<
 	run_commands: "enableBash",
 	fetch_web_content: "enableWebFetch",
 	search_web: "enableWebFetch",
+	browser: "enableWebFetch",
 	apply_patch: "enableApplyPatch",
 	editor: "enableEditor",
 	skills: "enableSkills",

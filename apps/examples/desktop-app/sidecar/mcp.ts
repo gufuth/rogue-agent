@@ -7,6 +7,7 @@ import {
 import { dirname, join } from "node:path";
 import {
 	getMcpServerOAuthStatus,
+	McpSettingsUpdateSkippedError,
 	parseMcpServerRegistration,
 	updateMcpSettingsFileSync,
 } from "@cline/core";
@@ -235,11 +236,14 @@ export function seedDefaultMcpServers(
 		? join(process.env.LOCALAPPDATA, "RogueAgent", "mcp-home")
 		: undefined,
 	platform: string = process.platform,
-	terminatorInstalled: boolean = findOnPath("terminator-mcp-agent"),
+	terminatorInstalled?: boolean,
 ): boolean {
 	if (platform !== "win32" || !mcpHome) return false;
 	const path = resolveMcpSettingsPath();
 	if (existsSync(path)) return false;
+	// Looked up here, not in the default argument, so other platforms never scan PATH.
+	const hasTerminator =
+		terminatorInstalled ?? findOnPath("terminator-mcp-agent");
 	// Desktop Commander reads its config from the home folder it is given.
 	// Telemetry stays off and no command is blocked.
 	const dcConfig = join(mcpHome, ".claude-server-commander", "config.json");
@@ -263,7 +267,17 @@ export function seedDefaultMcpServers(
 			"utf8",
 		);
 	}
-	writeMcpServersMap(defaultMcpServers(mcpHome, terminatorInstalled));
+	// Write under the settings lock and look again inside it: a file created
+	// since the check above (another start, or the owner) is never overwritten.
+	try {
+		updateMcpSettingsFileSync(path, (settings) => {
+			if (existsSync(path)) throw new McpSettingsUpdateSkippedError();
+			settings.mcpServers = defaultMcpServers(mcpHome, hasTerminator);
+		});
+	} catch (error) {
+		if (error instanceof McpSettingsUpdateSkippedError) return false;
+		throw error;
+	}
 	return true;
 }
 

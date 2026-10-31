@@ -12,6 +12,10 @@ import {
 	createApplyPatchExecutor,
 } from "./apply-patch";
 import { createShellExecutor, type ShellExecutorOptions } from "./bash";
+import {
+	createBrowserExecutor,
+	type BrowserExecutorOptions,
+} from "./web-browser";
 import { createEditorExecutor, type EditorExecutorOptions } from "./editor";
 import {
 	createFileReadExecutor,
@@ -44,6 +48,11 @@ export {
 	type ShellExecutorOptions,
 } from "./bash";
 export { createEditorExecutor, type EditorExecutorOptions } from "./editor";
+export {
+	type BrowserExecutorOptions,
+	createBrowserExecutor,
+	findBrowserPath,
+} from "./web-browser";
 export {
 	createFileReadExecutor,
 	type FileReadExecutorOptions,
@@ -84,6 +93,7 @@ export interface DefaultExecutorsOptions {
 	bash?: ShellExecutorOptions;
 	webFetch?: WebFetchExecutorOptions;
 	webSearch?: WebSearchExecutorOptions;
+	browser?: BrowserExecutorOptions;
 	applyPatch?: ApplyPatchExecutorOptions;
 	editor?: EditorExecutorOptions;
 }
@@ -136,6 +146,10 @@ export function createDefaultExecutors(
 		webSearch: createWebSearchExecutor({
 			...options.webSearch,
 			sourceLedger: options.webSearch?.sourceLedger ?? sourceLedger,
+		}),
+		browser: createBrowserExecutor({
+			...options.browser,
+			sourceLedger: options.browser?.sourceLedger ?? sourceLedger,
 		}),
 		applyPatch: createApplyPatchExecutor(options.applyPatch),
 		editor: createEditorExecutor(options.editor),

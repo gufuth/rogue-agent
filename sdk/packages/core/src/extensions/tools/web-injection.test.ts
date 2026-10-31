@@ -69,6 +69,7 @@ describe("T24 untrusted page cannot become instructions", () => {
 			enableAskQuestion: false,
 		});
 		expect(tools.map((t) => t.name).sort()).toEqual([
+			"browser",
 			"fetch_web_content",
 			"search_web",
 		]);

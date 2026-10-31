@@ -278,16 +278,24 @@ async function loadConfiguredMcpTools(options: {
 	}
 
 	const enabled = registrations.filter((r) => r.disabled !== true);
+	// A session must not wait on a slow MCP server (npx or uvx can need a
+	// minute on a busy PC). Each server gets a startup budget; one that misses
+	// it is skipped for this session and reported like any other failure.
+	// ROGUE_MCP_STARTUP_SECONDS changes the budget (0 turns the cap off).
+	const startupBudgetMs = resolveMcpStartupBudgetMs();
 	const results = await Promise.allSettled(
-		enabled.map((r) =>
-			createMcpTools({
+		enabled.map((r) => {
+			const loading = createMcpTools({
 				serverName: r.name,
 				provider: manager,
 				// Keep the tool wrapper timeout in agreement with the MCP
 				// request timeout: both derive from the server's registration.
 				timeoutMs: resolveMcpTimeoutSeconds(r.timeoutSeconds) * 1000,
-			}),
-		),
+			});
+			return startupBudgetMs > 0
+				? raceMcpStartup(loading, startupBudgetMs, r.name)
+				: loading;
+		}),
 	);
 	const tools: AgentTool[] = [];
 	for (const [i, result] of results.entries()) {
@@ -905,4 +913,37 @@ export class DefaultRuntimeBuilder implements RuntimeBuilder {
 			},
 		};
 	}
+}
+
+export function resolveMcpStartupBudgetMs(
+	env: Record<string, string | undefined> = process.env,
+): number {
+	const raw = env.ROGUE_MCP_STARTUP_SECONDS?.trim();
+	if (raw === undefined || raw === "") return 25_000;
+	const seconds = Number(raw);
+	return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : 25_000;
+}
+
+export function raceMcpStartup<T>(
+	loading: Promise<T>,
+	budgetMs: number,
+	serverName: string,
+): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const expired = new Promise<never>((_, reject) => {
+		timer = setTimeout(
+			() =>
+				reject(
+					new Error(
+						`MCP server "${serverName}" did not start within ${Math.round(budgetMs / 1000)}s`,
+					),
+				),
+			budgetMs,
+		);
+	});
+	// A server that finishes later must not raise an unhandled rejection.
+	loading.catch(() => {});
+	return Promise.race([loading, expired]).finally(() => {
+		if (timer) clearTimeout(timer);
+	});
 }

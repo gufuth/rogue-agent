@@ -630,6 +630,48 @@ export function buildToolSummary(
 		}
 	}
 
+	// Rogue Agent: the browser tool. A short plain label, and a failed row when
+	// the tool returned `success: false` (blocked address, no browser installed).
+	if (toolName === "browser") {
+		const inputRecord = isRecord(input) ? input : null;
+		const action =
+			typeof inputRecord?.action === "string" ? inputRecord.action : "";
+		const target =
+			typeof inputRecord?.url === "string" ? inputRecord.url.trim() : "";
+		const verb: Record<string, string> = {
+			open: "Opened",
+			snapshot: "Read page",
+			click: "Clicked on page",
+			type: "Typed on page",
+			press: "Pressed a key on page",
+			scroll: "Scrolled page",
+			back: "Went back",
+			screenshot: "Took screenshot",
+			close: "Closed browser",
+		};
+		const failure = inProgress ? null : webSearchFailure(payload.result);
+		const head = failure
+			? "Browser failed"
+			: inProgress
+				? "Using browser"
+				: (verb[action] ?? "Used browser");
+		return {
+			...base,
+			...labeled(
+				target
+					? [
+							{ text: `${head} ` },
+							{ text: truncate(target, opts.maxInlineChars), code: true },
+						]
+					: [{ text: head }],
+			),
+			aggregate: undefined,
+			...(failure
+				? { errorText: failure.replace(/^Browser error:\s*/i, ""), failed: true }
+				: {}),
+		};
+	}
+
 	if (toolName === "fetch_web_content") {
 		const info = parseWebFetchInput(input);
 		const outcome = inProgress ? null : webFetchOutcome(payload.result);

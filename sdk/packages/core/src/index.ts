@@ -1184,3 +1184,12 @@ export type {
 	SessionRef,
 } from "./types/sessions";
 export type { ArtifactStore, SessionStore, TeamStore } from "./types/storage";
+
+export {
+	ACCESS_SETTINGS_FILE,
+	type AccessMode,
+	defaultAccessSettingsDir,
+	isFullAccess,
+	readAccessMode,
+	saveAccessMode,
+} from "./extensions/tools/access-mode";

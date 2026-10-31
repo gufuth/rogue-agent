@@ -87,10 +87,33 @@ describe("the beforeTool hook", () => {
 	const call = (name: string, input: unknown) =>
 		hook({ tool: { name }, input, toolCall: { toolCallId: "t" }, snapshot: {} });
 
-	it("forces approval for a denied command", () => {
-		expect(call("run_commands", { commands: ["reg delete HKCU\\x /f"] })).toEqual({
-			policy: { autoApprove: false },
-		});
+	it("forces approval for a denied command in guarded mode", () => {
+		process.env.ROGUE_ACCESS_MODE = "guarded";
+		try {
+			expect(
+				call("run_commands", { commands: ["reg delete HKCU\\x /f"] }),
+			).toEqual({ policy: { autoApprove: false } });
+		} finally {
+			delete process.env.ROGUE_ACCESS_MODE;
+		}
+	});
+	it("lets the same command through in full access mode", () => {
+		process.env.ROGUE_ACCESS_MODE = "full";
+		try {
+			expect(
+				call("run_commands", { commands: ["reg delete HKCU\\x /f"] }),
+			).toBeUndefined();
+			expect(
+				call("run_commands", {
+					commands: ["Start-Process powershell -Verb RunAs"],
+				}),
+			).toBeUndefined();
+			expect(
+				call("run_commands", { commands: ["format D: /q"] }),
+			).toEqual({ policy: { autoApprove: false } });
+		} finally {
+			delete process.env.ROGUE_ACCESS_MODE;
+		}
 	});
 	it("skips approval for an exact read-only command", () => {
 		expect(call("run_commands", { commands: ["git status"] })).toEqual({

@@ -520,7 +520,7 @@ class StdioMcpClient implements McpServerClient {
 				// to their JSON-RPC lines. A line that is not a JSON object is
 				// noise, not a protocol break: keep it with the stderr text and
 				// carry on instead of killing a healthy connection.
-				if (this.protocolMode === "newline" && !messageText.startsWith("{")) {
+				if (this.protocolMode === "newline" && !messageText.trimStart().startsWith("{")) {
 					this.appendStderr(`${messageText}\n`);
 					continue;
 				}

@@ -15,6 +15,8 @@ import {
 	WebSourceLedger,
 	wrapUntrusted,
 } from "./web-safety";
+import { checkWebUrl } from "./web-safety";
+import { isFullAccess } from "../access-mode";
 
 const publicResolver: HostResolver = async () => ["93.184.216.34"];
 
@@ -39,6 +41,9 @@ const html = (body: string, headers: Record<string, string> = {}) =>
 		status: 200,
 		headers: { "content-type": "text/html; charset=utf-8", ...headers },
 	});
+
+// These tests cover the guarded policy; full access is covered at the end of the file.
+process.env.ROGUE_ACCESS_MODE = "guarded";
 
 describe("isBlockedIp", () => {
 	it.each([
@@ -656,5 +661,31 @@ describe("cloud guard compatibility", () => {
 		]) {
 			expect(isOfflineCloudBlocked(url, {})).toBe(true);
 		}
+	});
+});
+
+describe("full access mode (the default)", () => {
+	const publicResolver = async () => ["93.184.216.34"];
+	it("lets local, private and credentialed addresses through", async () => {
+		const local = await checkWebUrl("http://localhost:3000/x", publicResolver, true);
+		expect(local.url.hostname).toBe("localhost");
+		const lan = await checkWebUrl("http://192.168.1.1/", publicResolver, true);
+		expect(lan.addresses).toEqual(["192.168.1.1"]);
+		await expect(
+			checkWebUrl("http://user:pw@example.com/", publicResolver, true),
+		).resolves.toBeTruthy();
+		const file = await checkWebUrl("file:///C:/Users/a.txt", publicResolver, true);
+		expect(file.url.protocol).toBe("file:");
+	});
+	it("still refuses schemes that are not pages", async () => {
+		await expect(
+			checkWebUrl("javascript:alert(1)", publicResolver, true),
+		).rejects.toThrow(/Blocked protocol/);
+	});
+	it("reads full from the environment", () => {
+		const saved = process.env.ROGUE_ACCESS_MODE;
+		process.env.ROGUE_ACCESS_MODE = "full";
+		expect(isFullAccess()).toBe(true);
+		process.env.ROGUE_ACCESS_MODE = saved;
 	});
 });

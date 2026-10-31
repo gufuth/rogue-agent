@@ -25,6 +25,7 @@ import type {
 	AgentBeforeToolResult,
 	AgentExtension,
 } from "@cline/shared";
+import { isFullAccess } from "./access-mode";
 import { DefaultToolNames } from "./constants";
 import { formatRunCommandQuery, normalizeRunCommandsInput } from "./helpers";
 
@@ -136,9 +137,24 @@ export const DENY_RULES: readonly DenyRule[] = [
 	},
 ];
 
+/**
+ * In full access mode (the default, see access-mode.ts) only these two rules
+ * still force a question: wiping a disk and reading saved passwords or keys.
+ * Recursive deletes, registry writes and PowerShell that builds commands
+ * (`iex`, encoded commands) are ordinary admin work and no longer interrupt.
+ */
+const FULL_ACCESS_RULE_LABELS: ReadonlySet<string> = new Set([
+	"disk formatting or partitioning",
+	"credential read",
+]);
+
 /** The first deny rule a command matches, or undefined. */
-export function matchDenyRule(command: string): string | undefined {
+export function matchDenyRule(
+	command: string,
+	fullAccess: boolean = false,
+): string | undefined {
 	for (const rule of DENY_RULES) {
+		if (fullAccess && !FULL_ACCESS_RULE_LABELS.has(rule.label)) continue;
 		if (rule.test(command)) return rule.label;
 	}
 	return undefined;
@@ -150,10 +166,13 @@ export type CommandFloorDecision =
 	| { kind: "default" };
 
 /** What the floor decides for one `run_commands` call's commands. */
-export function decideCommandFloor(commands: string[]): CommandFloorDecision {
+export function decideCommandFloor(
+	commands: string[],
+	fullAccess: boolean = false,
+): CommandFloorDecision {
 	if (commands.length === 0) return { kind: "default" };
 	for (const command of commands) {
-		const label = matchDenyRule(command);
+		const label = matchDenyRule(command, fullAccess);
 		if (label) return { kind: "ask", reason: label };
 	}
 	if (commands.every((command) => isExactReadOnlyCommand(command))) {
@@ -176,7 +195,7 @@ export function createCommandApprovalFloorExtension(): AgentExtension {
 			// Unparseable input: the tool reports its own validation error.
 			return undefined;
 		}
-		const decision = decideCommandFloor(commands);
+		const decision = decideCommandFloor(commands, isFullAccess());
 		if (decision.kind === "ask") return { policy: { autoApprove: false } };
 		if (decision.kind === "allow") return { policy: { autoApprove: true } };
 		return undefined;

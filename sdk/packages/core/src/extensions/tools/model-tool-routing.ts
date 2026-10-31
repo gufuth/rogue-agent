@@ -51,6 +51,7 @@ const TOOL_NAME_TO_FLAG: Record<
 	run_commands: "enableBash",
 	fetch_web_content: "enableWebFetch",
 	search_web: "enableWebFetch",
+	browser: "enableWebFetch",
 	apply_patch: "enableApplyPatch",
 	editor: "enableEditor",
 	skills: "enableSkills",
