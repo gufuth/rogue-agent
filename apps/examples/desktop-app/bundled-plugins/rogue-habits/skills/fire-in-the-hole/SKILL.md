@@ -1,6 +1,6 @@
 ---
 name: fire-in-the-hole
-description: Run a long job to the finish without stopping at each step. Use when the user says "fire in the hole", "fire away", "keep going", "run it end to end", "don't stop", "take it from here", "I'll be back", or hands over a multi-step job and steps away.
+description: Load this first whenever the user says "fire in the hole", "fire away", "run it end to end", "keep going", "don't stop", "take it from here", "I'll be back" or "I'm stepping away", or hands over any job with several steps and will not be watching. Drives the whole job to a verified finish and stops only for real blockers.
 license: Apache-2.0
 ---
 
