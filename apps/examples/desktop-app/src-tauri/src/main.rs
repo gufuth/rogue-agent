@@ -37,6 +37,10 @@ const TRAY_QUIT_MENU_ID: &str = "tray-quit";
 const TRAY_IDLE_PNG: &[u8] = include_bytes!("../icons/tray/tray-idle.png");
 #[cfg(not(target_os = "macos"))]
 const TRAY_AWAY_PNG: &[u8] = include_bytes!("../icons/tray/tray-away.png");
+#[cfg(not(target_os = "macos"))]
+const TRAY_IDLE_LIGHT_PNG: &[u8] = include_bytes!("../icons/tray/tray-idle-light.png");
+#[cfg(not(target_os = "macos"))]
+const TRAY_AWAY_LIGHT_PNG: &[u8] = include_bytes!("../icons/tray/tray-away-light.png");
 const CHECK_FOR_UPDATES_MENU_ID: &str = "check-for-updates";
 const DESKTOP_ACTION_PENDING_EVENT: &str = "desktop-action-pending";
 #[cfg(any(target_os = "macos", test))]
@@ -1896,7 +1900,11 @@ fn setup_tray_icon(
     // Rogue Agent: a light bust glyph made for dark taskbars (brand/mascot/icons),
     // with a blue dot on the hat while sessions are running (see set_tray_status).
     #[cfg(not(target_os = "macos"))]
-    let icon = tauri::image::Image::from_bytes(TRAY_IDLE_PNG)?;
+    let icon = tauri::image::Image::from_bytes(if taskbar_uses_light_theme() {
+        TRAY_IDLE_LIGHT_PNG
+    } else {
+        TRAY_IDLE_PNG
+    })?;
 
     let tray = TrayIconBuilder::with_id(TRAY_ICON_ID)
         .icon(icon)
@@ -1961,10 +1969,12 @@ fn set_tray_status(
             .map_err(|error| format!("failed updating tray badge: {error}"))?;
         #[cfg(not(target_os = "macos"))]
         {
-            let bytes = if running_sessions > 0 {
-                TRAY_AWAY_PNG
-            } else {
-                TRAY_IDLE_PNG
+            let light = taskbar_uses_light_theme();
+            let bytes = match (running_sessions > 0, light) {
+                (true, false) => TRAY_AWAY_PNG,
+                (true, true) => TRAY_AWAY_LIGHT_PNG,
+                (false, false) => TRAY_IDLE_PNG,
+                (false, true) => TRAY_IDLE_LIGHT_PNG,
             };
             if let Ok(icon) = tauri::image::Image::from_bytes(bytes) {
                 tray.set_icon(Some(icon))
@@ -1973,6 +1983,29 @@ fn set_tray_status(
         }
     }
     Ok(())
+}
+
+/// The tray sits on the OS taskbar, so its glyph follows the Windows taskbar
+/// theme (SystemUsesLightTheme), not the app theme. Defaults to dark.
+#[cfg(target_os = "windows")]
+fn taskbar_uses_light_theme() -> bool {
+    use std::os::windows::process::CommandExt;
+    std::process::Command::new("reg")
+        .args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "/v",
+            "SystemUsesLightTheme",
+        ])
+        .creation_flags(0x0800_0000)
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).contains("0x1"))
+        .unwrap_or(false)
+}
+
+#[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+fn taskbar_uses_light_theme() -> bool {
+    false
 }
 
 /// Rogue Agent product change: keep all Cline-compatible state (sessions,
