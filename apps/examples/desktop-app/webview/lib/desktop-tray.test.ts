@@ -122,6 +122,7 @@ describe("desktop tray", () => {
 			expect(mocks.invoke).toHaveBeenCalledWith("set_tray_status", {
 				hubHealthy: true,
 				runningSessions: 2,
+				pendingApprovals: 0,
 			}),
 		);
 		stopWatching();
@@ -140,6 +141,27 @@ describe("desktop tray", () => {
 		expect(mocks.invoke).not.toHaveBeenCalledWith(
 			"set_tray_status",
 			expect.anything(),
+		);
+		stopWatching();
+	});
+
+	it("sends pending approvals to the tray when the count changes", async () => {
+		mocks.isTauriAvailable = true;
+		mocks.invoke.mockImplementation(async (command: string) =>
+			command === "get_process_context"
+				? { hub: { status: "connected" }, runningSessionCount: 0 }
+				: undefined,
+		);
+		const { watchDesktopTrayStatus, setTrayPendingApprovals } =
+			await importFresh();
+		const stopWatching = watchDesktopTrayStatus();
+		setTrayPendingApprovals(2);
+		await vi.waitFor(() =>
+			expect(mocks.invoke).toHaveBeenCalledWith("set_tray_status", {
+				hubHealthy: true,
+				runningSessions: 0,
+				pendingApprovals: 2,
+			}),
 		);
 		stopWatching();
 	});

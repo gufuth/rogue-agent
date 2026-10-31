@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/use-toast";
+import { setTrayPendingApprovals } from "@/lib/desktop-tray";
 import type {
 	ChatMessage,
 	ChatMessageImage,
@@ -299,6 +300,11 @@ function ChatMessagesImpl({
 	// Rogue Agent mascot: one mapping (lib/rogue-mascot-state.ts) from the real
 	// session state already in hand here; no mascot-only state or timers.
 	const latestTurn = useMemo(() => summarizeLatestTurn(messages), [messages]);
+	const pendingApprovalCount = pendingToolApprovals.length;
+	useEffect(() => {
+		setTrayPendingApprovals(pendingApprovalCount);
+		return () => setTrayPendingApprovals(0);
+	}, [pendingApprovalCount]);
 	const mascotState = deriveMascotState({
 		status,
 		isSessionSwitching,

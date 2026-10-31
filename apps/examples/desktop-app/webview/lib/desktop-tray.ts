@@ -114,6 +114,19 @@ export function subscribeToDesktopActions(
 	};
 }
 
+let pendingApprovals = 0;
+let refreshTrayNow: (() => void) | null = null;
+
+/** Tool approvals waiting in the open session; pushed when the count changes. */
+export function setTrayPendingApprovals(count: number): void {
+	const next = Math.max(0, Math.floor(count));
+	if (next === pendingApprovals) {
+		return;
+	}
+	pendingApprovals = next;
+	refreshTrayNow?.();
+}
+
 async function refreshDesktopTrayStatus(): Promise<void> {
 	let context: ProcessContext;
 	try {
@@ -135,6 +148,7 @@ async function refreshDesktopTrayStatus(): Promise<void> {
 		await desktopClient.invoke("set_tray_status", {
 			hubHealthy: context.hub?.status === "connected",
 			runningSessions,
+			pendingApprovals,
 		});
 	} catch {
 		// Tray status is best-effort and unavailable in the browser-only shell.
@@ -160,6 +174,7 @@ export function watchDesktopTrayStatus(): () => void {
 		}
 	};
 
+	refreshTrayNow = () => void refresh();
 	void refresh();
 	const unsubscribeStatus = desktopClient.subscribe(
 		"chat_session_status",
@@ -188,6 +203,7 @@ export function watchDesktopTrayStatus(): () => void {
 
 	return () => {
 		stopped = true;
+		refreshTrayNow = null;
 		unsubscribeStatus();
 		unsubscribeEnded();
 		unsubscribeChatEvents();
