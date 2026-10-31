@@ -463,7 +463,7 @@ export function WelcomeScreen({
 				<div className="cline-view-enter">
 					<h1 className="sr-only">What would you like to build?</h1>
 					{/* Rogue Agent operative, idle: nothing is running on the welcome
-					    screen. It sits on the pale Agent Stage (same in light and
+					    screen. It sits on the dark Agent Stage (same in light and
 					    dark), about a third of the hero, with the native controls
 					    beside it. Sized by window height so a short window (down
 					    to the 560px minimum) keeps both the mascot and the toolbar. */}

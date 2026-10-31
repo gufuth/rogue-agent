@@ -6,7 +6,7 @@ import { useSyncExternalStore } from "react";
  * Shared, module-level subscriptions the mascot reads. One visibilitychange
  * listener and one reduced-motion query serve every mascot on screen; nothing
  * is created per render. The theme is not read: the same black art sits on
- * the pale Agent Stage in light and dark (DARK_MODE_ART_DIRECTION.md).
+ * the dark Agent Stage in light and dark (DARK_MODE_ART_DIRECTION.md).
  */
 
 function subscribeVisibility(listener: () => void): () => void {
@@ -51,5 +51,32 @@ export function useReducedMotion(): boolean {
 		subscribeReducedMotion,
 		() => reducedMotionList()?.matches ?? true,
 		() => true,
+	);
+}
+
+function subscribeAttention(listener: () => void): () => void {
+	if (typeof window === "undefined") return () => undefined;
+	window.addEventListener("focus", listener);
+	window.addEventListener("blur", listener);
+	document.addEventListener("visibilitychange", listener);
+	return () => {
+		window.removeEventListener("focus", listener);
+		window.removeEventListener("blur", listener);
+		document.removeEventListener("visibilitychange", listener);
+	};
+}
+
+/**
+ * True while the user is not looking at the window: it is hidden or
+ * minimized, or another window has focus. Real window state, no timer. The
+ * away figure follows it while the agent works.
+ */
+export function useUserAway(): boolean {
+	return useSyncExternalStore(
+		subscribeAttention,
+		() =>
+			typeof document !== "undefined" &&
+			(document.hidden || !document.hasFocus()),
+		() => false,
 	);
 }

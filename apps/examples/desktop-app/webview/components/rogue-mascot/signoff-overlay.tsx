@@ -1,0 +1,70 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { desktopClient, isTauriAvailable } from "@/lib/desktop-client";
+import { useReducedMotion } from "./environment";
+import { RogueFigure } from "./rogue-figure";
+
+/** Sent by the native close handler when a plain quit starts. */
+export const SIGNOFF_EVENT = "rogue-signoff";
+
+function finishQuit(): void {
+	void desktopClient.invoke("quit_app").catch(() => {
+		// The native side quits on its own timer if this call fails.
+	});
+}
+
+/**
+ * Sign-off on quit: the operative tips his hat and walks off over about 3.4 s
+ * on the dark stage, then the app quits. Tied to the real quit event, never a
+ * timer of its own; the native side also quits after a hard cap. Under reduced
+ * motion there is no animation and the quit is immediate.
+ */
+export function SignoffOverlay() {
+	const reducedMotion = useReducedMotion();
+	const [leaving, setLeaving] = useState(false);
+
+	useEffect(() => {
+		if (!isTauriAvailable()) return;
+		let disposed = false;
+		let unlisten: (() => void) | undefined;
+		void import("@tauri-apps/api/event")
+			.then(async ({ listen }) => {
+				const stop = await listen<void>(SIGNOFF_EVENT, () => {
+					if (reducedMotion) finishQuit();
+					else setLeaving(true);
+				});
+				if (disposed) stop();
+				else unlisten = stop;
+			})
+			.catch(() => {
+				// No native event bridge in the browser-only shell.
+			});
+		return () => {
+			disposed = true;
+			unlisten?.();
+		};
+	}, [reducedMotion]);
+
+	if (!leaving) return null;
+	return (
+		<div
+			className="fixed inset-0 z-[100000] flex flex-col items-center justify-center gap-4"
+			data-testid="signoff-overlay"
+			style={{ background: "var(--ra-stage-bg)" }}
+		>
+			<RogueFigure
+				figure="signoff"
+				leaving
+				onLeft={finishQuit}
+				size={240}
+			/>
+			<p
+				className="text-sm"
+				style={{ color: "var(--ra-stage-copy)", opacity: 0.8 }}
+			>
+				Signing off.
+			</p>
+		</div>
+	);
+}

@@ -11,6 +11,7 @@ import {
 	providerRetrySecondsLeft,
 } from "@/lib/provider-retry-notice";
 import type { RogueMascotState } from "@/lib/rogue-mascot-state";
+import { useUserAway } from "./environment";
 import { RogueStatusModule } from "./rogue-stage";
 
 export type AgentStatusCopy = {
@@ -110,7 +111,7 @@ function ReasoningRunawayText({ live }: { live: ReasoningRunawayLive }) {
 
 /**
  * The live mascot for a chat pane: one per pane, at the end of the
- * transcript. A two-tone module: the mascot on its pale Stage bay at the
+ * transcript. A two-tone module: the mascot on its dark Stage bay at the
  * left, the native panel with what is happening at the right. The mascot is
  * aria-hidden; the text is the polite live region.
  */
@@ -131,12 +132,15 @@ function AgentStatusImpl({
 	/** A request thinking with no output yet; its seconds count up. */
 	reasoningRunaway?: ReasoningRunawayLive | null;
 }) {
+	const userAway = useUserAway();
 	const copy = agentStatusCopy(state, {
 		workingDetail,
 		listeningDetail,
 		recoveryInBanner,
 	});
 	if (!copy) return null;
+	// Only a working agent can be "away": it keeps going while nobody watches.
+	const away = userAway && state === "working";
 	const countdown =
 		retryCountdown && (state === "working" || state === "listening")
 			? retryCountdown
@@ -148,10 +152,11 @@ function AgentStatusImpl({
 			? reasoningRunaway
 			: null;
 	// The orange "Error" label lives on the Stage, beside the art's "!", where
-	// #B65008 reads 4.64:1 in both themes; on the native panel it would fail
+	// #F0782A reads 6.7:1 in both themes; on the native panel it would fail
 	// contrast in dark mode, so the title here stays in neutral body text.
 	return (
 		<RogueStatusModule
+			away={away}
 			className="mt-7 mb-2"
 			data-testid="agent-status"
 			state={state}
@@ -162,7 +167,7 @@ function AgentStatusImpl({
 					className="font-semibold text-foreground"
 					data-testid="agent-status-title"
 				>
-					{copy.title}
+					{away ? "Working while you are away" : copy.title}
 				</p>
 				<p className="text-foreground" data-testid="agent-status-detail">
 					{countdown ? (

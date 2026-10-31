@@ -11,14 +11,14 @@ export type { RogueMascotState } from "@/lib/rogue-mascot-state";
 
 /**
  * Approved art for a state. The same black art in every theme: dark layouts
- * place it on the pale Agent Stage instead of inverting it.
+ * place it on the dark Agent Stage instead of inverting it.
  */
 export function mascotMarkup(state: RogueMascotState): string {
 	return MASCOT_SVG[state];
 }
 
 /**
- * The v16 spy art sits on a shared 1024 x 1024 artboard with a wide
+ * The v16 spy art (dark set) sits on a shared 1024 x 1024 artboard with a wide
  * transparent margin. The app frames each pose to its drawn figure in CODE,
  * so the art files stay byte-identical: the box takes the frame's ratio and
  * the inline SVG is scaled and offset inside it. That keeps the feet on the
@@ -34,12 +34,12 @@ export const MASCOT_FRAME: Record<
 	RogueMascotState,
 	{ x: number; y: number; w: number; h: number }
 > = {
-	idle: { x: 280, y: 84, w: 464, h: 873 },
-	listening: { x: 262, y: 84, w: 524, h: 873 },
-	working: { x: 228, y: 85, w: 568, h: 872 },
-	approval: { x: 260, y: 84, w: 715, h: 872 },
-	done: { x: 265, y: 79, w: 706, h: 877 },
-	error: { x: 233, y: 77, w: 643, h: 879 },
+	idle: { x: 278, y: 82, w: 468, h: 876 },
+	listening: { x: 260, y: 82, w: 526, h: 876 },
+	working: { x: 225, y: 82, w: 573, h: 876 },
+	approval: { x: 258, y: 82, w: 717, h: 876 },
+	done: { x: 263, y: 76, w: 708, h: 882 },
+	error: { x: 230, y: 77, w: 646, h: 881 },
 };
 
 /** Artboard edge of the final art (its viewBox is 0 0 1024 1024). */

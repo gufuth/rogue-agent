@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { DesktopErrorTelemetry } from "@/components/desktop-error-telemetry";
 import { NativeShell } from "@/components/native-shell";
+import { SignoffOverlay } from "@/components/rogue-mascot/signoff-overlay";
 import { Toaster } from "@/components/ui/toaster";
 import { APP_FONT_SIZE_BOOTSTRAP_SCRIPT } from "@/lib/app-font-size";
 import { HUB_THEME_BOOTSTRAP_SCRIPT } from "@/lib/theme";
@@ -59,6 +60,7 @@ export default function RootLayout({
 				<NativeShell />
 				{children}
 				<Toaster />
+				<SignoffOverlay />
 			</body>
 		</html>
 	);

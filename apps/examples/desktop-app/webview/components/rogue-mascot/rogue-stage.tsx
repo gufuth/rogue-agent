@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import type { RogueMascotState } from "@/lib/rogue-mascot-state";
 import { cn } from "@/lib/utils";
 import { RogueMascot } from "./rogue-mascot";
-import { RogueWalkaway } from "./rogue-walkaway";
+import { RogueFigure, type RogueFigureName } from "./rogue-figure";
 
 /**
  * Agent Stage sizes (DARK_MODE_ART_DIRECTION.md, "Geometry and composition"):
@@ -24,13 +24,15 @@ export interface RogueStageProps {
 	mascotLabel?: string;
 	/**
 	 * Show the visible "Error" label under the mascot on the Stage, in the same
-	 * orange as the art's "!" (#B65008, 4.64:1 on the Stage) in both themes.
+	 * orange as the art's "!" (#F0782A, 6.7:1 on the Stage) in both themes.
 	 * It is aria-hidden: the module's live text carries the state.
 	 */
 	showErrorLabel?: boolean;
 	className?: string;
-	/** Show the walk-away figure (About only) instead of a state pose. */
-	figure?: "walkaway";
+	/** Show a walk-family figure (presence, not status) instead of a pose. */
+	figure?: RogueFigureName;
+	/** away figure: play its slide-in once as it takes over from the pose. */
+	figureEnter?: boolean;
 	/** Stage content before the mascot (e.g. the Alias R on About). */
 	children?: ReactNode;
 	/** Stage content after the mascot (e.g. About's line). Text here uses ink. */
@@ -44,8 +46,8 @@ const DEFAULT_MASCOT_SIZE: Record<RogueStageVariant, number | string> = {
 };
 
 /**
- * The pale Agent Stage: the same #F3F5F7 field in light and dark, so the one
- * black mascot never sits bare on a dark surface and never inverts. A layout
+ * The dark Agent Stage: the same #0F1115 field in light and dark themes, so
+ * the lit charcoal mascot never sits on a bright surface. A layout
  * part, not a sticker: no outline, glow or shadow, and it never animates.
  * Visual composition only; it never derives state.
  */
@@ -56,6 +58,7 @@ export function RogueStage({
 	mascotLabel,
 	showErrorLabel = false,
 	figure,
+	figureEnter = false,
 	className,
 	children,
 	after,
@@ -67,9 +70,11 @@ export function RogueStage({
 			data-testid="rogue-stage"
 		>
 			{children}
-			{figure === "walkaway" ? (
-				<RogueWalkaway
+			{figure ? (
+				<RogueFigure
 					className="ra-stage__art"
+					enter={figureEnter}
+					figure={figure}
 					label={mascotLabel}
 					size={mascotSize ?? DEFAULT_MASCOT_SIZE[variant]}
 				/>
@@ -96,17 +101,20 @@ export function RogueStage({
 }
 
 /**
- * Two-tone status module: a flush pale art bay on the left (124 px, 146 px
+ * Two-tone status module: a flush dark art bay on the left (124 px, 146 px
  * for the wide Working pose so the coat and laptop are not clipped) and the
  * app's native panel on the right for the real status text and controls.
  */
 export function RogueStatusModule({
 	state,
+	away = false,
 	className,
 	children,
 	...rest
 }: {
 	state: RogueMascotState;
+	/** The user is not watching: the away figure stands in for Working. */
+	away?: boolean;
 	className?: string;
 	children: ReactNode;
 	"data-testid"?: string;
@@ -114,10 +122,17 @@ export function RogueStatusModule({
 	return (
 		<div
 			className={cn("ra-status-module border bg-card", className)}
+			data-mascot-away={away ? "" : undefined}
 			data-mascot-state={state}
 			data-testid={rest["data-testid"]}
 		>
-			<RogueStage showErrorLabel state={state} variant="status" />
+			<RogueStage
+				figure={away ? "away" : undefined}
+				figureEnter={away}
+				showErrorLabel
+				state={state}
+				variant="status"
+			/>
 			<div className="ra-status-module__content">{children}</div>
 		</div>
 	);

@@ -56,7 +56,7 @@ function UpdateRow() {
 /**
  * The identity pair from the Build 14 brand package: the Alias R is the
  * signature (Windows icon, taskbar), the operative is its character. An
- * editorial composition on the pale Agent Stage, the same in light and dark,
+ * editorial composition on the dark Agent Stage, the same in light and dark,
  * so neither black mark ever sits on a dark surface. Text on the Stage uses
  * the Stage ink, not the app's theme colors.
  */
@@ -70,7 +70,7 @@ function IdentityRow() {
 					</p>
 				}
 				className="ra-about-stage"
-				mascotSize={128}
+				mascotSize={176}
 				state="idle"
 				variant="hero"
 			>

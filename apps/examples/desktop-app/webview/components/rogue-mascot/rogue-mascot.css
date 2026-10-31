@@ -3,22 +3,23 @@
  * prefers-reduced-motion and paused while the window is hidden.
  */
 
-/* Canonical Dark Stage tokens (DARK_MODE_ART_DIRECTION.md). None of these
- * switch with the theme: the Stage, the ink on it and the error orange are the
- * same in light and dark. The "!" in error.svg and the visible "Error" label
- * on the Stage are both #B65008 (4.64:1 on #F3F5F7). Text outside the Stage
+/* Dark Stage tokens (brand/mascot DARK_SET.md, "soft-hard lock"). The mascot
+ * only ever sits on a truly dark surface, in light and dark app themes alike:
+ * these never switch with the theme. The "!" in error.svg and the visible
+ * "Error" label are both #F0782A (6.7:1 on the Stage). Text outside the Stage
  * uses the app's own theme colors. */
 :root {
-	--ra-ink: #0f1115;
-	--ra-blue: #1f82de;
-	--ra-stage-bg: #f3f5f7;
-	--ra-stage-copy: #0f1115;
-	--ra-error-on-stage: #b65008;
+	--ra-ink: #d3dbe6;
+	--ra-blue: #3a9df5;
+	--ra-stage-bg: #0f1115;
+	--ra-plate: #161b23;
+	--ra-stage-copy: #d3dbe6;
+	--ra-error-on-stage: #f0782a;
 	--ra-stage-radius: 16px;
 	--ra-stage-radius-compact: 12px;
 }
 
-/* The Agent Stage: a pale plane that is part of the layout. No gradient,
+/* The Agent Stage: a dark plane that is part of the layout. No gradient,
  * border, outline, shadow or glow, and it never animates or changes color. */
 .ra-stage {
 	display: flex;
@@ -32,8 +33,8 @@
 	border-radius: var(--ra-stage-radius);
 	padding: 24px;
 	isolation: isolate;
-	/* Keeps the pale Stage visible on a near-white light-theme page. */
-	box-shadow: inset 0 0 0 1px rgb(15 17 21 / 0.08);
+	/* Keeps the dark Stage edge visible against a dark app background. */
+	box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
 }
 .ra-stage--hero {
 	min-height: 232px;
@@ -61,7 +62,7 @@
 	line-height: 1.2;
 }
 
-/* Two-tone status module: pale art bay + native panel. */
+/* Two-tone status module: dark art bay + native panel. */
 .ra-status-module {
 	display: grid;
 	grid-template-columns: 124px minmax(0, 1fr);
@@ -116,7 +117,7 @@
 	}
 }
 
-/* About: editorial composition on the pale field (Alias R + mascot + line). */
+/* About: editorial composition on the dark field (Alias R + mascot + line). */
 .ra-about-stage {
 	flex-direction: row;
 	flex-wrap: wrap;
@@ -141,7 +142,7 @@
 	margin: 0;
 	color: var(--ra-stage-copy);
 	font-size: 0.875rem;
-	opacity: 0.72;
+	opacity: 0.8;
 }
 
 .rogue-mascot {
@@ -368,6 +369,104 @@
  * per-state animation rules above, which are more specific. */
 /* biome-ignore-start lint/complexity/noImportantStyles: overrides must win over per-state rules */
 /* biome-ignore-start lint/style/noDescendingSpecificity: the blanket overrides come last on purpose */
+/* Walk family (away, signoff, hero, stroll): presence, not status. Slow, at
+ * most ~3 px of travel, no bounce. brand/mascot/assets/motion.css. */
+.ra-away .ra-fig {
+	transform-origin: 50% 100%;
+	animation: ra-stroll 1.6s ease-in-out infinite;
+}
+@keyframes ra-stroll {
+	0%,
+	100% {
+		transform: translateY(0) rotate(0);
+	}
+	50% {
+		transform: translateY(-2.5px) rotate(0.5deg);
+	}
+}
+.ra-away.ra-enter .ra-fig {
+	animation:
+		ra-slide-in 0.9s ease-out 1 both,
+		ra-stroll 1.6s ease-in-out 0.9s infinite;
+}
+@keyframes ra-slide-in {
+	from {
+		transform: translateX(34px);
+		opacity: 0;
+	}
+	to {
+		transform: translateX(0);
+		opacity: 1;
+	}
+}
+.ra-leave .ra-fig {
+	transform-origin: 50% 100%;
+	animation: ra-leave 2.8s ease-in 1 forwards;
+}
+@keyframes ra-leave {
+	0% {
+		transform: translateX(0) scale(1);
+		opacity: 1;
+	}
+	100% {
+		transform: translateX(-70px) scale(0.94);
+		opacity: 0;
+	}
+}
+.ra-signoff.ra-leave .ra-fig {
+	transform-origin: 50% 100%;
+	animation:
+		ra-bow 0.6s ease-in-out 1 both,
+		ra-leave 2.8s ease-in 0.6s 1 forwards;
+}
+@keyframes ra-bow {
+	0%,
+	100% {
+		transform: rotate(0);
+	}
+	50% {
+		transform: rotate(-2deg) translateY(1px);
+	}
+}
+.ra-hero .ra-fig,
+.ra-stroll .ra-fig {
+	transform-origin: 50% 100%;
+	animation: ra-sway 7s ease-in-out infinite;
+}
+.ra-hero .ra-body,
+.ra-stroll .ra-body {
+	transform-origin: 50% 100%;
+	animation: ra-breathe 4.2s ease-in-out infinite;
+}
+@keyframes ra-sway {
+	0%,
+	100% {
+		transform: skewX(0);
+	}
+	50% {
+		transform: skewX(-0.7deg);
+	}
+}
+.ra-hero .ra-eyes,
+.ra-stroll .ra-eyes {
+	animation:
+		ra-blink 6s ease-in-out infinite,
+		ra-glint 5s ease-in-out infinite;
+}
+@keyframes ra-glint {
+	0%,
+	80%,
+	100% {
+		opacity: 1;
+	}
+	88% {
+		opacity: 0.45;
+	}
+	94% {
+		opacity: 1;
+	}
+}
+
 .rogue-mascot[data-paused],
 .rogue-mascot[data-paused] * {
 	animation-play-state: paused !important;

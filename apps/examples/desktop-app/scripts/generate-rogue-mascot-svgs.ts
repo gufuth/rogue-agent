@@ -2,8 +2,8 @@
  * Emits webview/components/rogue-mascot/mascot-svgs.generated.ts from the
  * final brand package copy (Build 21) in webview/public/rogue-agent/assets/svg.
  *
- * Only the canonical black art ships: DARK_MODE_ART_DIRECTION.md retired the
- * inverse variants, so dark themes put the same art on the pale Agent Stage.
+ * Only the dark set ships (brand/mascot svg_dark, charcoal body with rim
+ * light). The mascot only ever sits on a dark surface, in both app themes.
  *
  * The markup is copied verbatim (no art edits): the mascot renders inline so
  * ANIMATION_SPEC.md motion can target the SVGs' `data-part` groups, and Next
@@ -33,6 +33,8 @@ const STATES = [
 	"error",
 ] as const;
 
+const FIGURES = ["away", "signoff", "hero", "stroll"] as const;
+
 const read = (name: string) =>
 	readFileSync(path.join(svgDir, `${name}.svg`), "utf8");
 
@@ -46,9 +48,10 @@ const lines: string[] = [
 	...STATES.map((state) => `\t${state}: ${JSON.stringify(read(state))},`),
 	"};",
 	"",
-	"// The seventh figure (About only; not a status). Revision 2 of the",
-	"// walk-away, copied verbatim from brand/mascot.",
-	`export const WALKAWAY_SVG = ${JSON.stringify(read("walkaway"))};`,
+	"// The walk family (presence, not status): copied verbatim from brand/mascot.",
+	"export const FIGURE_SVG = {",
+	...FIGURES.map((figure) => `	${figure}: ${JSON.stringify(read(figure))},`),
+	"} as const;",
 	"",
 ];
 

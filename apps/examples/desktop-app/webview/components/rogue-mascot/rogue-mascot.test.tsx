@@ -31,8 +31,12 @@ function renderedSvg(): string {
 	);
 }
 
+let hasFocus = true;
+
 beforeEach(() => {
 	Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+	hasFocus = true;
+	vi.spyOn(document, "hasFocus").mockImplementation(() => hasFocus);
 	document.documentElement.classList.add("dark");
 	container = document.createElement("div");
 	document.body.appendChild(container);
@@ -40,6 +44,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+	vi.restoreAllMocks();
 	await act(async () => root.unmount());
 	container.remove();
 	document.documentElement.classList.remove("dark");
@@ -67,10 +72,10 @@ describe("RogueMascot", () => {
 		const mascot = container.querySelector<HTMLElement>(
 			'[data-testid="rogue-mascot"]',
 		);
-		expect(mascotAspectRatio("working")).toBeCloseTo(568 / 872);
+		expect(mascotAspectRatio("working")).toBeCloseTo(573 / 876);
 		expect(mascot?.style.height).toBe("146px");
 		expect(mascot?.style.width).toBe("");
-		expect(Number(mascot?.style.aspectRatio)).toBeCloseTo(568 / 872);
+		expect(Number(mascot?.style.aspectRatio)).toBeCloseTo(573 / 876);
 	});
 
 	it("frames each pose inside the art's own artboard without editing the art", async () => {
@@ -90,10 +95,10 @@ describe("RogueMascot", () => {
 			'[data-layer="current"]',
 		);
 		expect(layer?.style.getPropertyValue("--ra-art-width")).toBe(
-			`${((1024 / 464) * 100).toFixed(4)}%`,
+			`${((1024 / 468) * 100).toFixed(4)}%`,
 		);
 		expect(layer?.style.getPropertyValue("--ra-art-left")).toBe(
-			`${((-280 / 464) * 100).toFixed(4)}%`,
+			`${((-278 / 468) * 100).toFixed(4)}%`,
 		);
 		// The markup inside the layer is still the file, byte for byte.
 		expect(renderedSvg()).toBe(parsedSvg(MASCOT_SVG.idle));
@@ -126,7 +131,7 @@ describe("RogueMascot", () => {
 });
 
 describe("RogueStage", () => {
-	it("puts the black art on the pale Stage in the dark theme", async () => {
+	it("puts the art on the dark Stage", async () => {
 		await act(async () =>
 			root.render(<RogueStage state="idle" variant="hero" />),
 		);
@@ -161,8 +166,8 @@ describe("Stage CSS", () => {
 	const css = readFileSync(join(__dirname, "rogue-mascot.css"), "utf8");
 
 	it("keeps the Stage, its ink and the error orange theme-independent", () => {
-		expect(css).toContain("--ra-stage-bg: #f3f5f7;");
-		expect(css).toContain("--ra-error-on-stage: #b65008;");
+		expect(css).toContain("--ra-stage-bg: #0f1115;");
+		expect(css).toContain("--ra-error-on-stage: #f0782a;");
 		// No dark-theme override of any Stage token, and no inverse treatment.
 		expect(css).not.toMatch(/\.dark\s*\{[^}]*--ra-/);
 		expect(css).not.toMatch(/filter:\s*invert/);
@@ -173,7 +178,7 @@ describe("Stage CSS", () => {
 		const rules = css.replace(/\/\*[\s\S]*?\*\//g, "");
 		const boxShadows = rules.match(/box-shadow\s*:[^;]*;/g) ?? [];
 		expect(boxShadows).toEqual([
-			"box-shadow: inset 0 0 0 1px rgb(15 17 21 / 0.08);",
+			"box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);",
 		]);
 		// The one allowed edge sits on the base .ra-stage rule.
 		const stageRule = rules.match(/\.ra-stage\s*\{[^}]*\}/)?.[0] ?? "";
@@ -480,6 +485,33 @@ describe("AgentStatus", () => {
 		);
 		expect(live?.getAttribute("aria-live")).toBe("polite");
 		expect(live?.textContent).toContain("Running a tool");
+	});
+
+	it("shows the away figure while the agent works and the window lost focus, then crossfades back", async () => {
+		hasFocus = false;
+		await act(async () =>
+			root.render(<AgentStatus state="working" workingDetail="Running a tool" />),
+		);
+		const module = container.querySelector('[data-testid="agent-status"]');
+		expect(module?.hasAttribute("data-mascot-away")).toBe(true);
+		expect(module?.querySelector('[data-testid="rogue-figure"] svg.ra-enter')).not.toBeNull();
+		expect(module?.textContent).toContain("Working while you are away");
+		expect(module?.querySelector('[data-testid="rogue-mascot"]')).toBeNull();
+
+		hasFocus = true;
+		await act(async () => {
+			window.dispatchEvent(new Event("focus"));
+		});
+		expect(module?.hasAttribute("data-mascot-away")).toBe(false);
+		expect(module?.querySelector('[data-testid="rogue-mascot"]')).not.toBeNull();
+	});
+
+	it("never shows the away figure for a state other than working", async () => {
+		hasFocus = false;
+		await act(async () => root.render(<AgentStatus state="approval" />));
+		const module = container.querySelector('[data-testid="agent-status"]');
+		expect(module?.hasAttribute("data-mascot-away")).toBe(false);
+		expect(module?.querySelector('[data-testid="rogue-figure"]')).toBeNull();
 	});
 
 	it("tells the owner nothing runs until they decide", async () => {

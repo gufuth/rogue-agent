@@ -651,6 +651,39 @@ fn quit_application(app: &tauri::AppHandle) {
     app.exit(0);
 }
 
+/// Event the webview listens for to play the sign-off figure before quitting.
+const SIGNOFF_EVENT: &str = "rogue-signoff";
+/// Upper bound on the sign-off: the webview normally calls `quit_app` as soon
+/// as the animation ends (about 3.4 s); this guarantees the quit even if the
+/// page never answers.
+const SIGNOFF_MAX: Duration = Duration::from_millis(3600);
+static SIGNING_OFF: AtomicBool = AtomicBool::new(false);
+
+/// The plain "nothing is running" quit: tell the webview to play the sign-off
+/// (the operative tips his hat and walks off), then quit. Forced or prompted
+/// quits skip it. A hidden or minimized window quits at once; the animation
+/// would have no one to see it.
+fn quit_with_signoff(app: &tauri::AppHandle) {
+    if SIGNING_OFF.swap(true, AtomicOrdering::AcqRel) {
+        return;
+    }
+    let watching = app
+        .get_webview_window(MAIN_WINDOW_LABEL)
+        .map(|window| {
+            window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false)
+        })
+        .unwrap_or(false);
+    if !watching || app.emit(SIGNOFF_EVENT, ()).is_err() {
+        quit_application(app);
+        return;
+    }
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(SIGNOFF_MAX);
+        quit_application(&app);
+    });
+}
+
 /// Close (X / Alt+F4) quits the app. With a task running it asks first.
 /// Quitting runs the run-loop exit handler, which stops the sidecar and the
 /// Hub daemon it owns (and the daemon's child processes).
@@ -665,7 +698,7 @@ fn handle_close_request(window: &tauri::Window) {
         .map(|list| list.clone())
         .unwrap_or_default();
     match close_guard::decide_close_with_servers(running, servers.len(), prompt_open) {
-        close_guard::CloseAction::Quit => quit_application(&app),
+        close_guard::CloseAction::Quit => quit_with_signoff(&app),
         close_guard::CloseAction::Ignore => {}
         close_guard::CloseAction::PromptServers => {
             guard.prompt_open.store(true, AtomicOrdering::Release);
