@@ -38,7 +38,7 @@ export const MASCOT_FRAME: Record<
 	listening: { x: 260, y: 82, w: 526, h: 876 },
 	working: { x: 225, y: 82, w: 573, h: 876 },
 	approval: { x: 258, y: 82, w: 717, h: 876 },
-	done: { x: 263, y: 76, w: 708, h: 882 },
+	done: { x: 278, y: 82, w: 678, h: 876 },
 	error: { x: 230, y: 77, w: 646, h: 881 },
 };
 
