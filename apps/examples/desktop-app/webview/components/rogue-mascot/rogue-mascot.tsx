@@ -18,32 +18,28 @@ export function mascotMarkup(state: RogueMascotState): string {
 }
 
 /**
- * The final art (Build 21 package) sits on a shared 1024 x 1024 artboard with
- * a wide transparent margin. The app frames each pose to its drawn figure in
- * CODE, so the art files stay byte-identical: the box takes the frame's ratio
- * and the inline SVG is scaled and offset inside it. That keeps the feet on
- * the box's base and the Working pose from floating in a square.
+ * The v16 spy art sits on a shared 1024 x 1024 artboard with a wide
+ * transparent margin. The app frames each pose to its drawn figure in CODE,
+ * so the art files stay byte-identical: the box takes the frame's ratio and
+ * the inline SVG is scaled and offset inside it. That keeps the feet on the
+ * box's base.
  *
- * Frames are in artboard units. Measured from the vector itself (union of the
- * rendered bounds of every drawn element, strokes included, headless Edge),
- * cross-checked against the package's transparent PNGs, then widened by 12
- * units on the top and sides and 4 at the feet, rounded outward. Re-measure
- * if the art changes; rogue-mascot.test.tsx checks the frames stay inside
- * the viewBox.
+ * Frames are in artboard units, measured from the rendered art (alpha bounds
+ * of each SVG drawn at 1024 px, headless Chromium), then widened by 12 units
+ * on the top and sides and 4 at the feet. Re-measure if the art changes;
+ * rogue-mascot.test.tsx checks the frames stay inside the viewBox. Every pose
+ * is taller than wide, so a size is the figure's height.
  */
 export const MASCOT_FRAME: Record<
 	RogueMascotState,
 	{ x: number; y: number; w: number; h: number }
 > = {
-	idle: { x: 117, y: 144, w: 771, h: 736 },
-	listening: { x: 101, y: 110, w: 873, h: 807 },
-	working: { x: 94, y: 362, w: 820, h: 441 },
-	approval: { x: 100, y: 150, w: 808, h: 740 },
-	done: { x: 109, y: 243, w: 807, h: 673 },
-	// The frame is square (w = h) on purpose: every frame is at
-	// least as wide as tall, so a "100%" size (the status bay) always sizes by
-	// width, as every pose did before.
-	error: { x: 64, y: 93, w: 809, h: 809 },
+	idle: { x: 280, y: 84, w: 464, h: 873 },
+	listening: { x: 262, y: 84, w: 524, h: 873 },
+	working: { x: 228, y: 85, w: 568, h: 872 },
+	approval: { x: 260, y: 84, w: 715, h: 872 },
+	done: { x: 265, y: 79, w: 706, h: 877 },
+	error: { x: 233, y: 77, w: 643, h: 879 },
 };
 
 /** Artboard edge of the final art (its viewBox is 0 0 1024 1024). */
@@ -106,8 +102,8 @@ function MascotLayer({
 export interface RogueMascotProps {
 	state: RogueMascotState;
 	/**
-	 * The art's longer edge in CSS px, or any CSS length (e.g. a clamp() sized
-	 * by vh). The other edge follows the state's own aspect ratio.
+	 * The figure's height in CSS px, or any CSS length (e.g. a clamp() sized
+	 * by vh). The width follows the state's own aspect ratio.
 	 */
 	size?: number | string;
 	/**

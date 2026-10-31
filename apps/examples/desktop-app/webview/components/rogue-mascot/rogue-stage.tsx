@@ -17,7 +17,7 @@ export interface RogueStageProps {
 	/** Real agent state from the one mapping in lib/rogue-mascot-state.ts. */
 	state: RogueMascotState;
 	variant?: RogueStageVariant;
-	/** Mascot width (any CSS length); defaults per variant. */
+	/** Mascot height (any CSS length); defaults per variant. */
 	mascotSize?: number | string;
 	/** Accessible name for the mascot; leave unset when nearby text says it. */
 	mascotLabel?: string;
@@ -37,7 +37,7 @@ export interface RogueStageProps {
 const DEFAULT_MASCOT_SIZE: Record<RogueStageVariant, number | string> = {
 	hero: 176,
 	panel: 112,
-	status: "100%",
+	status: 96,
 };
 
 /**
