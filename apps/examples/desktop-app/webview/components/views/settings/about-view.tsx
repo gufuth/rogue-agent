@@ -86,7 +86,7 @@ function IdentityRow() {
 					className="size-14 shrink-0"
 					draggable={false}
 					height={56}
-					src="/rogue-agent/assets/mark/app-icon-blue.svg"
+					src="/rogue-agent/assets/mark/mark-tile.svg"
 					width={56}
 				/>
 			</RogueStage>

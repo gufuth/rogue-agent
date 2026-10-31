@@ -44,7 +44,7 @@ import {
 	useState,
 } from "react";
 import { AppUpdateIndicator } from "@/components/app-update-indicator";
-import { ClineLogo } from "@/components/cline-logo";
+import { RogueMarkTile } from "@/components/rogue-mark-tile";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -849,7 +849,7 @@ export function AgentSidebar({
 									title="Home"
 									type="button"
 								>
-									<ClineLogo className="size-5" />
+									<RogueMarkTile className="size-6" />
 								</button>
 							</HoverCardTrigger>
 							<HoverCardContent
