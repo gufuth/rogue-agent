@@ -137,10 +137,12 @@ describe("bundled habits plugin", () => {
 	const HABITS_ROOT = join(APP_ROOT, "bundled-plugins", HABITS_PLUGIN_NAME);
 	const EXPECTED = [
 		"be-ambitious",
+		"fire-in-the-hole",
 		"point-me-to-it",
 		"status-card",
 		"verify-before-you-claim",
 		"wait-what",
+		"whetstone",
 	];
 
 	it("is found from the app folder and given only to local sessions", () => {
@@ -150,7 +152,7 @@ describe("bundled habits plugin", () => {
 		expect(habitsAgentPluginPaths(false, "")).toEqual([]);
 	});
 
-	it("loads five skills with no problems through the SDK loader", async () => {
+	it("loads seven skills with no problems through the SDK loader", async () => {
 		const report = await loadAgentPluginPackages({
 			pluginPaths: [HABITS_ROOT],
 			cwd: APP_ROOT,
@@ -173,7 +175,7 @@ describe("bundled habits plugin", () => {
 		for (const name of EXPECTED) {
 			const text = readFileSync(join(HABITS_ROOT, "skills", name, "SKILL.md"), "utf8");
 			expect(text).not.toContain("\u2014");
-			expect(text).not.toMatch(/Project Zero|Whetstone|Commander|Cowork/);
+			expect(text).not.toMatch(/Project Zero|Commander|Cowork/);
 		}
 	});
 });
