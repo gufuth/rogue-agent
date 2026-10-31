@@ -277,9 +277,15 @@
 .ra * {
 	transform-box: fill-box;
 }
-.ra-fig {
+/* The loops run on the svg root, not on the inner group: inner SVG
+ * transforms repaint on the main thread (measured ~9 points of one core), the
+ * root can sit on its own compositor layer. Same keyframes and durations; the
+ * easing is steps(24) because the amplitudes are a pixel or two, and fewer
+ * rendered frames is what brings the idle cost down. Pivot stays at the feet. */
+.ra {
 	transform-origin: 50% 100%;
-	animation: ra-breathe 4.2s ease-in-out infinite;
+	will-change: transform;
+	animation: ra-breathe 4.2s steps(24, end) infinite;
 }
 .ra-eyes {
 	transform-origin: 50% 50%;
@@ -321,7 +327,7 @@
 		opacity: 1;
 	}
 }
-.ra-listening .ra-fig {
+.ra-listening {
 	animation-name: ra-tilt;
 }
 @keyframes ra-tilt {
@@ -334,9 +340,8 @@
 	}
 }
 /* working: small typing bob */
-.ra-working .ra-fig {
-	transform-origin: 50% 100%;
-	animation: ra-type 0.9s ease-in-out infinite;
+.ra-working {
+	animation: ra-type 0.9s steps(24, end) infinite;
 }
 @keyframes ra-type {
 	0%,
@@ -400,15 +405,16 @@
 		transform: scale(1);
 	}
 }
-.ra-done .ra-fig {
+.ra-done {
 	animation: none;
 }
 /* error: short shake, then the mark pulses */
 .ra-error .ra-fig {
 	transform-origin: 50% 100%;
-	animation:
-		ra-shake 0.5s ease-in-out 3,
-		ra-breathe 4.2s ease-in-out 1.5s infinite;
+	animation: ra-shake 0.5s ease-in-out 3;
+}
+.ra-error {
+	animation: ra-breathe 4.2s steps(24, end) 1.5s infinite;
 }
 @keyframes ra-shake {
 	0%,
@@ -442,9 +448,8 @@
 /* biome-ignore-start lint/style/noDescendingSpecificity: the blanket overrides come last on purpose */
 /* Walk family (away, signoff, hero, stroll): presence, not status. Slow, at
  * most ~3 px of travel, no bounce. brand/mascot/assets/motion.css. */
-.ra-away .ra-fig {
-	transform-origin: 50% 100%;
-	animation: ra-stroll 1.6s ease-in-out infinite;
+.ra-away {
+	animation: ra-stroll 1.6s steps(24, end) infinite;
 }
 @keyframes ra-stroll {
 	0%,
@@ -456,9 +461,10 @@
 	}
 }
 .ra-away.ra-enter .ra-fig {
-	animation:
-		ra-slide-in 0.9s ease-out 1 both,
-		ra-stroll 1.6s ease-in-out 0.9s infinite;
+	animation: ra-slide-in 0.9s ease-out 1 both;
+}
+.ra-away.ra-enter {
+	animation: ra-stroll 1.6s steps(24, end) 0.9s infinite;
 }
 @keyframes ra-slide-in {
 	from {
@@ -469,6 +475,9 @@
 		transform: translateX(0);
 		opacity: 1;
 	}
+}
+.ra-leave {
+	animation: none;
 }
 .ra-leave .ra-fig {
 	transform-origin: 50% 100%;
@@ -499,15 +508,14 @@
 		transform: rotate(-2deg) translateY(1px);
 	}
 }
-.ra-hero .ra-fig,
-.ra-stroll .ra-fig {
-	transform-origin: 50% 100%;
-	animation: ra-sway 7s ease-in-out infinite;
+.ra-hero,
+.ra-stroll {
+	animation: ra-sway 7s steps(24, end) infinite;
 }
 .ra-hero .ra-body,
 .ra-stroll .ra-body {
 	transform-origin: 50% 100%;
-	animation: ra-breathe 4.2s ease-in-out infinite;
+	animation: ra-breathe 4.2s steps(24, end) infinite;
 }
 @keyframes ra-sway {
 	0%,
