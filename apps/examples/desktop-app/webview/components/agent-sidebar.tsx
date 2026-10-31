@@ -849,7 +849,7 @@ export function AgentSidebar({
 									title="Home"
 									type="button"
 								>
-									<RogueMarkTile className="size-6" />
+									<RogueMarkTile className="size-7" />
 								</button>
 							</HoverCardTrigger>
 							<HoverCardContent

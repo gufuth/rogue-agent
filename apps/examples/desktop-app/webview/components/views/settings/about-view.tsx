@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { RogueMarkTile } from "@/components/rogue-mark-tile";
 import { RogueStage } from "@/components/rogue-mascot/rogue-stage";
 import { Badge } from "@/components/ui/badge";
 import { isBetaVersion, productNameForVersion } from "@/lib/app-channel";
@@ -60,6 +61,10 @@ function UpdateRow() {
  * so neither black mark ever sits on a dark surface. Text on the Stage uses
  * the Stage ink, not the app's theme colors.
  */
+function AboutMark() {
+	return <RogueMarkTile className="size-10" />;
+}
+
 function IdentityRow() {
 	return (
 		<div className="border-b py-4" data-testid="about-identity">
@@ -79,17 +84,7 @@ function IdentityRow() {
 				mascotSize={176}
 				state="idle"
 				variant="hero"
-			>
-				{/* biome-ignore lint/performance/noImgElement: static export, local brand file */}
-				<img
-					alt="Rogue Agent R mark"
-					className="size-14 shrink-0"
-					draggable={false}
-					height={56}
-					src="/rogue-agent/assets/mark/mark-tile.svg"
-					width={56}
-				/>
-			</RogueStage>
+			/>
 		</div>
 	);
 }
@@ -100,6 +95,7 @@ export function AboutContent() {
 	return (
 		<PageFrame>
 			<PageHeader
+				icon={AboutMark}
 				meta={
 					<span className="flex items-center gap-2">
 						<span

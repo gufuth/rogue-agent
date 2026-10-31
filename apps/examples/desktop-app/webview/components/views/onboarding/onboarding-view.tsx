@@ -12,7 +12,7 @@ import {
 	Loader2,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ClineLogo } from "@/components/cline-logo";
+import { RogueMarkTile } from "@/components/rogue-mark-tile";
 import { ImportSessionsDialog } from "@/components/import-sessions-dialog";
 import { RogueStage } from "@/components/rogue-mascot/rogue-stage";
 import { Badge } from "@/components/ui/badge";
@@ -574,7 +574,7 @@ function ConnectStep({
 										))}
 									</ul>
 								}
-								icon={<ClineLogo className="size-5" />}
+								icon={<RogueMarkTile className="size-6" />}
 								title="Sign in with Cline"
 							/>
 							{user ? (
