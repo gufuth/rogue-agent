@@ -46,4 +46,16 @@ describe("AboutContent", () => {
 		);
 		expect(rest).not.toContain("Cline");
 	});
+	it("stages the hero figure with the tagline and caption", async () => {
+		await act(async () => root.render(<AboutContent />));
+		const identity = container.querySelector('[data-testid="about-identity"]');
+		const fig = identity?.querySelector('[data-testid="rogue-figure"]');
+		expect(fig?.getAttribute("data-figure")).toBe("hero");
+		expect(identity?.textContent).toContain(
+			"Independent of everyone else. Accountable to you.",
+		);
+		expect(identity?.textContent).toContain(
+			"Give it the task, then go do something else.",
+		);
+	});
 });

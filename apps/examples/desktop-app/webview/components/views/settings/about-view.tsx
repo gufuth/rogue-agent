@@ -65,11 +65,17 @@ function IdentityRow() {
 		<div className="border-b py-4" data-testid="about-identity">
 			<RogueStage
 				after={
-					<p className="ra-about-stage__tagline">
-						Independent of everyone else. Accountable to you.
-					</p>
+					<div className="ra-about-stage__copy">
+						<p className="ra-about-stage__tagline">
+							Independent of everyone else. Accountable to you.
+						</p>
+						<p className="ra-about-stage__caption">
+							Give it the task, then go do something else.
+						</p>
+					</div>
 				}
 				className="ra-about-stage"
+				figure="hero"
 				mascotSize={176}
 				state="idle"
 				variant="hero"
