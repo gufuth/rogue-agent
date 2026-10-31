@@ -173,16 +173,12 @@ describe("Stage CSS", () => {
 		expect(css).not.toMatch(/filter:\s*invert/);
 	});
 
-	it("allows only the faint inset edge on the Stage, no glow, gradient or other shadow", () => {
+	it("puts no border, edge, glow, gradient or shadow behind the figure", () => {
 		// Comments name the banned treatments in prose; check declarations only.
 		const rules = css.replace(/\/\*[\s\S]*?\*\//g, "");
-		const boxShadows = rules.match(/box-shadow\s*:[^;]*;/g) ?? [];
-		expect(boxShadows).toEqual([
-			"box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);",
-		]);
-		// The one allowed edge sits on the base .ra-stage rule.
-		const stageRule = rules.match(/\.ra-stage\s*\{[^}]*\}/)?.[0] ?? "";
-		expect(stageRule).toContain(boxShadows[0]);
+		expect(rules.match(/box-shadow\s*:[^;]*;/g) ?? []).toEqual([]);
+		// Dark theme: the surface is already dark, so no plate at all.
+		expect(rules).toMatch(/\.dark \.ra-stage\s*\{\s*background:\s*transparent;/);
 		expect(rules).not.toMatch(/drop-shadow|text-shadow|outline\s*:/);
 		expect(rules).not.toMatch(/gradient\s*\(/);
 		expect(rules).not.toMatch(/glow/i);

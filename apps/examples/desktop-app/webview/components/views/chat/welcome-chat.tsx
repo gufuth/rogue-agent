@@ -473,7 +473,7 @@ export function WelcomeScreen({
 						data-welcome-hero-mascot="idle"
 					>
 						<RogueStage
-							mascotSize="clamp(96px, calc(26vh - 40px), 176px)"
+							mascotSize="clamp(112px, calc(26vh - 20px), 200px)"
 							state="idle"
 							variant="hero"
 						/>

@@ -33,12 +33,21 @@
 	border-radius: var(--ra-stage-radius);
 	padding: 24px;
 	isolation: isolate;
-	/* Keeps the dark Stage edge visible against a dark app background. */
-	box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+}
+/* On a dark app theme the surface is already dark, so the figure stands
+ * directly on it: no plate, no border, no card. The plate only exists on a
+ * light theme, where the dark art would otherwise vanish. Padding stays, so
+ * the box (and the layout) never changes size between themes. */
+.dark .ra-stage {
+	background: transparent;
 }
 .ra-stage--hero {
 	min-height: 232px;
 	padding: 28px 32px;
+}
+.ra-welcome-hero .ra-stage--hero {
+	min-height: 0;
+	padding: 12px 24px;
 }
 .ra-stage--panel {
 	border-radius: var(--ra-stage-radius-compact);
@@ -93,19 +102,16 @@
 	}
 }
 
-/* Welcome hero: the Stage takes about a third of the composition, the native
- * controls sit beside it; stacked when the hero is narrow. */
+/* Welcome hero: the figure stands centred above the composer at a fixed
+ * size, with the native controls (chip row) under it, where they were. */
 .ra-welcome-hero {
 	display: grid;
-	grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr);
-	align-items: end;
-	gap: 24px;
+	grid-template-columns: minmax(0, 1fr);
+	justify-items: center;
+	gap: 16px;
 }
-@media (max-width: 720px) {
-	.ra-welcome-hero {
-		grid-template-columns: minmax(0, 1fr);
-		gap: 16px;
-	}
+.ra-welcome-hero > :last-child {
+	justify-self: stretch;
 }
 /* Short window (down to the 560px minimum): give the height back so the
  * toolbar stays on screen. Plain CSS, because this unlayered file beats
