@@ -70,7 +70,7 @@ export function RogueStage({
 			data-testid="rogue-stage"
 		>
 			{children}
-			{figure ? (
+			{figure && figure !== "away" ? (
 				<RogueFigure
 					className="ra-stage__art"
 					enter={figureEnter}
@@ -84,6 +84,8 @@ export function RogueStage({
 					label={mascotLabel}
 					size={mascotSize ?? DEFAULT_MASCOT_SIZE[variant]}
 					state={state}
+					away={figure === "away"}
+					awayEnter={figureEnter}
 				/>
 			)}
 			{showErrorLabel && state === "error" ? (

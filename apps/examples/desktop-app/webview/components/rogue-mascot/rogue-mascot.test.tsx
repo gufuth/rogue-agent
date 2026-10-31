@@ -501,9 +501,15 @@ describe("AgentStatus", () => {
 		vi.useRealTimers();
 		const module = container.querySelector('[data-testid="agent-status"]');
 		expect(module?.hasAttribute("data-mascot-away")).toBe(true);
-		expect(module?.querySelector('[data-testid="rogue-figure"] svg.ra-enter')).not.toBeNull();
+		// The away figure is a layer in the same mascot box, not a separate figure.
+		expect(module?.querySelector('[data-testid="rogue-figure"]')).toBeNull();
+		expect(
+			module?.querySelectorAll('[data-testid="rogue-mascot"]').length,
+		).toBe(1);
+		expect(
+			module?.querySelector('[data-layer="current"][data-away] svg.ra-away.ra-enter'),
+		).not.toBeNull();
 		expect(module?.textContent).toContain("Working while you are away");
-		expect(module?.querySelector('[data-testid="rogue-mascot"]')).toBeNull();
 
 		hasFocus = true;
 		await act(async () => {
@@ -511,6 +517,7 @@ describe("AgentStatus", () => {
 		});
 		expect(module?.hasAttribute("data-mascot-away")).toBe(false);
 		expect(module?.querySelector('[data-testid="rogue-mascot"]')).not.toBeNull();
+		expect(module?.querySelector('[data-layer="current"][data-away]')).toBeNull();
 	});
 
 	it("never shows the away figure for a state other than working", async () => {

@@ -3,8 +3,9 @@
 import { type CSSProperties, memo, useId, useState } from "react";
 import type { RogueMascotState } from "@/lib/rogue-mascot-state";
 import { cn } from "@/lib/utils";
+import { FIGURE_FRAME } from "./rogue-figure";
 import { useDocumentHidden, useReducedMotion } from "./environment";
-import { MASCOT_SVG } from "./mascot-svgs.generated";
+import { FIGURE_SVG, MASCOT_SVG } from "./mascot-svgs.generated";
 import "./rogue-mascot.css";
 
 export type { RogueMascotState } from "@/lib/rogue-mascot-state";
@@ -54,9 +55,31 @@ export function mascotAspectRatio(state: RogueMascotState): number {
 	return frame.w / frame.h;
 }
 
-/** Places the full-artboard SVG so only the state's frame fills the layer. */
-function frameStyle(state: RogueMascotState): CSSProperties {
-	const { x, y, w, h } = MASCOT_FRAME[state];
+/** Stable 0-5 value from a React id, for the per-instance blink offset. */
+function seedFromId(id: string): number {
+	let hash = 0;
+	for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) | 0;
+	return Math.abs(hash % 50) / 10;
+}
+
+/** The away figure is a layer in the same box: it crossfades like a pose. */
+type Shown = { state: RogueMascotState; away: boolean; enter: boolean };
+
+function shownFrame(shown: Shown) {
+	return shown.away ? FIGURE_FRAME.away : MASCOT_FRAME[shown.state];
+}
+
+function shownMarkup(shown: Shown): string {
+	if (!shown.away) return mascotMarkup(shown.state);
+	if (!shown.enter) return FIGURE_SVG.away;
+	return FIGURE_SVG.away.replace(
+		/^<svg ([^>]*?)class="([^"]*)"/,
+		(_all, pre, cls) => `<svg ${pre}class="${cls} ra-enter"`,
+	);
+}
+
+function shownLayerStyle(shown: Shown): CSSProperties {
+	const { x, y, w, h } = shownFrame(shown);
 	const pct = (value: number) => `${(value * 100).toFixed(4)}%`;
 	return {
 		"--ra-art-left": pct(-x / w),
@@ -65,15 +88,6 @@ function frameStyle(state: RogueMascotState): CSSProperties {
 		"--ra-art-height": pct(MASCOT_ARTBOARD / h),
 	} as CSSProperties;
 }
-
-/** Stable 0-5 value from a React id, for the per-instance blink offset. */
-function seedFromId(id: string): number {
-	let hash = 0;
-	for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) | 0;
-	return Math.abs(hash % 50) / 10;
-}
-
-type Shown = { state: RogueMascotState };
 
 function MascotLayer({
 	shown,
@@ -89,10 +103,11 @@ function MascotLayer({
 			className="rogue-mascot__layer"
 			data-layer={layer}
 			data-state={shown.state}
-			style={frameStyle(shown.state)}
+			data-away={shown.away ? "" : undefined}
+			style={shownLayerStyle(shown)}
 			// biome-ignore lint/security/noDangerouslySetInnerHtml: verbatim brand SVGs generated at build time from webview/public/rogue-agent/assets/svg (mascot-svgs.generated.ts), never user data
 			dangerouslySetInnerHTML={{
-				__html: mascotMarkup(shown.state),
+				__html: shownMarkup(shown),
 			}}
 			onAnimationEnd={
 				onDone
@@ -120,6 +135,10 @@ export interface RogueMascotProps {
 	 */
 	label?: string;
 	className?: string;
+	/** The user is not watching: the away figure takes over the same box. */
+	away?: boolean;
+	/** Play the away slide-in as it takes over (the window just lost focus). */
+	awayEnter?: boolean;
 }
 
 /**
@@ -133,10 +152,16 @@ function RogueMascotImpl({
 	size = 176,
 	label,
 	className,
+	away = false,
+	awayEnter = false,
 }: RogueMascotProps) {
 	const reducedMotion = useReducedMotion();
 	const documentHidden = useDocumentHidden();
-	const [shown, setShown] = useState<Shown>({ state });
+	const [shown, setShown] = useState<Shown>({
+		state,
+		away,
+		enter: away && awayEnter,
+	});
 	const [leaving, setLeaving] = useState<Shown | null>(null);
 
 	// A per-instance 0-5 s seed shifts the blink so figures never blink in sync.
@@ -145,17 +170,18 @@ function RogueMascotImpl({
 	// Derive the crossfade from the previous render (no effect, no timer).
 	// A state change while a crossfade is still running swaps without a new
 	// fade, so quick changes never stack layers.
-	if (shown.state !== state) {
+	if (shown.state !== state || shown.away !== away) {
 		setLeaving(
 			!reducedMotion && !documentHidden && !leaving ? shown : null,
 		);
-		setShown({ state });
+		setShown({ state, away, enter: away && awayEnter });
 	}
 	// A hidden window never finishes a fade (animations pause): drop the old layer.
 	if (documentHidden && leaving) setLeaving(null);
 
 	const edge = typeof size === "number" ? `${size}px` : size;
-	const ratio = mascotAspectRatio(shown.state);
+	const frame = shownFrame(shown);
+	const ratio = frame.w / frame.h;
 	const style = {
 		...(ratio >= 1
 			? { width: edge, aspectRatio: String(ratio) }
@@ -170,20 +196,21 @@ function RogueMascotImpl({
 			className={cn("rogue-mascot", className)}
 			data-paused={documentHidden ? "" : undefined}
 			data-reduced-motion={reducedMotion ? "" : undefined}
+			data-away={shown.away ? "" : undefined}
 			data-state={shown.state}
 			data-testid="rogue-mascot"
 			style={style}
 		>
 			{leaving ? (
 				<MascotLayer
-					key={`leaving-${leaving.state}`}
+					key={`leaving-${leaving.away ? "away" : leaving.state}`}
 					layer="leaving"
 					onDone={() => setLeaving(null)}
 					shown={leaving}
 				/>
 			) : null}
 			<MascotLayer
-				key={`current-${shown.state}`}
+				key={`current-${shown.away ? "away" : shown.state}`}
 				layer="current"
 				shown={shown}
 			/>
