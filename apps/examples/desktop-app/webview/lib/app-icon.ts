@@ -3,12 +3,13 @@ import { desktopClient, isTauriAvailable } from "@/lib/desktop-client";
 export const APP_ICON_STORAGE_KEY = "cline.code.app-icon.v1";
 
 /**
- * App icon variants selectable in Settings. "alias" (the Alias R from the
- * Build 14 brand package) is the icon bundled with the app; every variant
+ * App icon variants selectable in Settings. "operative" (the spy mascot bust on its plate)
+ * is the icon bundled with the app; "alias" is the older Alias R; every variant
  * also lives in webview/public/app-icons (picker + browser favicon) and
  * src-tauri/icons/app (runtime app icon resources).
  */
 export const APP_ICONS = [
+	{ id: "operative", label: "Operative" },
 	{ id: "alias", label: "Alias R" },
 	{ id: "midnight", label: "Midnight" },
 	{ id: "chip", label: "Chip" },
@@ -16,7 +17,7 @@ export const APP_ICONS = [
 
 export type AppIconId = (typeof APP_ICONS)[number]["id"];
 
-export const DEFAULT_APP_ICON: AppIconId = "alias";
+export const DEFAULT_APP_ICON: AppIconId = "operative";
 
 const RETIRED_APP_ICON_MIGRATIONS = {
 	sunrise: DEFAULT_APP_ICON,
