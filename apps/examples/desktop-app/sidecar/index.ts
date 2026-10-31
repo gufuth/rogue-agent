@@ -30,6 +30,7 @@ import {
 	reconcileDesktopHub,
 	releaseDesktopHub,
 } from "./hub-lifecycle";
+import { seedDefaultMcpServers } from "./mcp";
 import { createDesktopObservability } from "./observability";
 import { configurePluginBootstrap } from "./plugin-bootstrap";
 import { resolveWorkspaceRoot } from "./paths";
@@ -92,6 +93,17 @@ async function main(desktopCliPath?: string) {
 		}
 	} catch (error) {
 		observability.logger.error?.("Failed to seed web search default", {
+			error,
+		});
+	}
+
+	// First run only: register the extra tool servers (see seedDefaultMcpServers).
+	try {
+		if (seedDefaultMcpServers()) {
+			observability.logger.log("Seeded default MCP servers");
+		}
+	} catch (error) {
+		observability.logger.error?.("Failed to seed default MCP servers", {
 			error,
 		});
 	}

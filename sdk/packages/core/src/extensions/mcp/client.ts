@@ -441,10 +441,7 @@ class StdioMcpClient implements McpServerClient {
 			if (this.process !== child) {
 				return;
 			}
-			this.stderrBuffer += chunk.toString("utf8");
-			if (this.stderrBuffer.length > 16_384) {
-				this.stderrBuffer = this.stderrBuffer.slice(-16_384);
-			}
+			this.appendStderr(chunk.toString("utf8"));
 		});
 		child.once("error", (error) => {
 			if (this.process !== child) {
@@ -503,6 +500,13 @@ class StdioMcpClient implements McpServerClient {
 		});
 	}
 
+	private appendStderr(text: string): void {
+		this.stderrBuffer += text;
+		if (this.stderrBuffer.length > 16_384) {
+			this.stderrBuffer = this.stderrBuffer.slice(-16_384);
+		}
+	}
+
 	private handleStdout(chunk: Buffer): void {
 		try {
 			const messages =
@@ -511,6 +515,15 @@ class StdioMcpClient implements McpServerClient {
 					: this.newlineParser.push(chunk);
 
 			for (const messageText of messages) {
+				// Some servers (and the launchers around them, e.g. a Windows
+				// `chcp` line from an npm shim) write plain text to stdout next
+				// to their JSON-RPC lines. A line that is not a JSON object is
+				// noise, not a protocol break: keep it with the stderr text and
+				// carry on instead of killing a healthy connection.
+				if (this.protocolMode === "newline" && !messageText.startsWith("{")) {
+					this.appendStderr(`${messageText}\n`);
+					continue;
+				}
 				const message = JSON.parse(messageText) as JsonRpcMessage;
 				if (typeof message.id !== "number") {
 					continue;

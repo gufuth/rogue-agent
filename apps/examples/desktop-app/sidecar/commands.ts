@@ -137,6 +137,7 @@ import {
 	runMediaDoctor,
 	writeMediaToolsSettings,
 } from "./media-tools";
+import { getAccessSettingsView, setAccessSettings } from "./access-settings";
 import { getWebSearchSettingsView, setWebSearchSettings } from "./web-search-settings";
 import {
 	identifyDesktopFeatureFlagsAccount,
@@ -3251,6 +3252,13 @@ export async function handleCommand(
 			throw new Error("toolsFolder must be a string or null");
 		}
 		return writeMediaToolsSettings(folder ?? null);
+	}
+	// ── Access mode: full (default) or guarded ──
+	if (command === "get_access_settings") {
+		return getAccessSettingsView();
+	}
+	if (command === "set_access_settings") {
+		return setAccessSettings(args);
 	}
 	// ── Web search provider (the key is write-only; views say only "set") ──
 	if (command === "get_web_search_settings") {

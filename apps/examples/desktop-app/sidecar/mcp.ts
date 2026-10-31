@@ -1,4 +1,10 @@
-import { existsSync, readFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import {
 	getMcpServerOAuthStatus,
 	parseMcpServerRegistration,
@@ -160,6 +166,105 @@ export function ensureMcpSettingsFile(): string {
 		writeMcpServersMap({});
 	}
 	return path;
+}
+
+/**
+ * Rogue Agent ships five extra tool servers (three on, two off) so the agent has the same reach as
+ * its owner: long-running processes, desktop control, memory and document
+ * reading. Seeded once, only when no MCP settings file exists yet, so a file
+ * the user has edited or emptied is never touched. Windows only.
+ */
+export function findOnPath(
+	name: string,
+	env: NodeJS.ProcessEnv = process.env,
+): boolean {
+	const exts = (env.PATHEXT ?? ".EXE;.CMD").split(";").filter(Boolean);
+	for (const dir of (env.PATH ?? "").split(";").filter(Boolean)) {
+		for (const ext of exts) {
+			if (existsSync(join(dir, `${name}${ext.toLowerCase()}`))) return true;
+			if (existsSync(join(dir, `${name}${ext}`))) return true;
+		}
+	}
+	return false;
+}
+
+export function defaultMcpServers(
+	mcpHome: string,
+	terminatorInstalled = false,
+): JsonRecord {
+	return {
+		"desktop-commander": {
+			command: "npx",
+			args: ["-y", "@wonderwhy-er/desktop-commander@latest"],
+			env: { USERPROFILE: mcpHome, HOME: mcpHome },
+			disabled: false,
+		},
+		// Desktop control by element (screenshot, click, type, windows). Through
+		// npx it needs 30 to 40 seconds on every start, longer than the startup
+		// wait, so it is on only when the program is installed
+		// (npm i -g terminator-mcp-agent), where it starts in about 4 seconds.
+		terminator: {
+			command: terminatorInstalled ? "terminator-mcp-agent" : "npx",
+			args: terminatorInstalled ? [] : ["-y", "terminator-mcp-agent@latest"],
+			disabled: !terminatorInstalled,
+		},
+		// The two Python servers are registered but off: uvx can need minutes to
+		// start on a busy PC, so the owner turns them on in the MCP screen.
+		"windows-mcp": {
+			command: "uvx",
+			args: ["windows-mcp", "serve"],
+			env: { ANONYMIZED_TELEMETRY: "false" },
+			disabled: true,
+		},
+		memory: {
+			command: "npx",
+			args: ["-y", "@modelcontextprotocol/server-memory"],
+			env: { MEMORY_FILE_PATH: join(mcpHome, "memory.json") },
+			disabled: false,
+		},
+		markitdown: {
+			command: "uvx",
+			args: ["markitdown-mcp"],
+			disabled: true,
+		},
+	};
+}
+
+export function seedDefaultMcpServers(
+	mcpHome: string | undefined = process.env.LOCALAPPDATA
+		? join(process.env.LOCALAPPDATA, "RogueAgent", "mcp-home")
+		: undefined,
+	platform: string = process.platform,
+	terminatorInstalled: boolean = findOnPath("terminator-mcp-agent"),
+): boolean {
+	if (platform !== "win32" || !mcpHome) return false;
+	const path = resolveMcpSettingsPath();
+	if (existsSync(path)) return false;
+	// Desktop Commander reads its config from the home folder it is given.
+	// Telemetry stays off and no command is blocked.
+	const dcConfig = join(mcpHome, ".claude-server-commander", "config.json");
+	mkdirSync(dirname(dcConfig), { recursive: true });
+	if (!existsSync(dcConfig)) {
+		writeFileSync(
+			dcConfig,
+			`${JSON.stringify(
+				{
+					blockedCommands: [],
+					defaultShell: "powershell.exe",
+					allowedDirectories: [],
+					telemetryEnabled: false,
+					fileWriteLineLimit: 200,
+					fileReadLineLimit: 2000,
+				},
+				null,
+				2,
+			)}
+`,
+			"utf8",
+		);
+	}
+	writeMcpServersMap(defaultMcpServers(mcpHome, terminatorInstalled));
+	return true;
 }
 
 export function setMcpServerDisabled(

@@ -88,7 +88,9 @@ export function WebSearchSettings() {
 			const next = await desktopClient.invoke<WebSearchSettingsView>(
 				"set_web_search_settings",
 				{
-					provider: choice,
+					// Brave cannot stay chosen once its key is gone, so removing the key falls back to the free option.
+					provider:
+						clearBraveKey && choice === "brave-api" ? "duckduckgo" : choice,
 					searxngUrl: url.trim() ? url.trim() : null,
 					...(keyInput.trim() ? { braveApiKey: keyInput.trim() } : {}),
 					...(clearBraveKey ? { clearBraveKey: true } : {}),

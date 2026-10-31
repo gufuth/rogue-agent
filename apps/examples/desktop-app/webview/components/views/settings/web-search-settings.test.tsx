@@ -156,15 +156,17 @@ describe("WebSearchSettings", () => {
 
 	it("removes a saved key on request and says so", async () => {
 		await render({ ...EMPTY, provider: "brave-api", keySet: true });
-		invoke.mockResolvedValueOnce({ ...EMPTY, provider: "brave-api" });
+		invoke.mockResolvedValueOnce({ ...EMPTY, provider: "duckduckgo" });
 		await click(container.querySelector('button[aria-label="Remove the saved Brave key"]'));
 		expect(invoke).toHaveBeenLastCalledWith("set_web_search_settings", {
-			provider: "brave-api",
+			provider: "duckduckgo",
 			searxngUrl: null,
 			clearBraveKey: true,
 		});
 		expect(container.textContent).toContain("The saved Brave key was removed.");
-		expect(container.textContent).toContain("Key set: no.");
+		// Brave is no longer chosen, so the key box is gone and the free option is picked.
+		expect(radio("duckduckgo")?.checked).toBe(true);
+		expect(container.querySelector("#web-search-key")).toBeNull();
 	});
 
 	it("says when an environment variable is choosing the provider", async () => {

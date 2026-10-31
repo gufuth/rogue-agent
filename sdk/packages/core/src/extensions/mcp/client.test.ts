@@ -226,6 +226,45 @@ for (;;) {
 }
 `;
 
+
+// Behaves like a launcher that prints plain text to stdout (a Windows `chcp`
+// line from an npm shim) shortly after the first JSON-RPC reply. The text is
+// not JSON-RPC and must not break an otherwise healthy connection.
+const NOISY_STDOUT_SERVER_SCRIPT = `
+let buffer = "";
+let noisy = false;
+process.stdin.on("data", (chunk) => {
+	buffer += chunk.toString("utf8");
+	let idx;
+	while ((idx = buffer.indexOf("\\n")) >= 0) {
+		const line = buffer.slice(0, idx).trim();
+		buffer = buffer.slice(idx + 1);
+		if (!line) continue;
+		let msg;
+		try {
+			msg = JSON.parse(line);
+		} catch {
+			continue;
+		}
+		if (msg.id === undefined || !msg.method) continue;
+		let result = {};
+		if (msg.method === "initialize") {
+			result = { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "noisy", version: "0.0.0" } };
+		} else if (msg.method === "tools/list") {
+			result = { tools: [] };
+		} else if (msg.method === "tools/call") {
+			result = { content: [{ type: "text", text: "ok" }] };
+		}
+		process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\\n");
+		if (!noisy && msg.method === "tools/list") {
+			noisy = true;
+			setTimeout(() => process.stdout.write("Active code page: 65001\\n"), 30);
+		}
+	}
+});
+process.stdin.on("end", () => process.exit(0));
+`;
+
 let tempRoot: string;
 
 beforeAll(() => {
@@ -244,6 +283,11 @@ beforeAll(() => {
 	writeFileSync(
 		join(tempRoot, "framed-server.js"),
 		FRAMED_SERVER_SCRIPT,
+		"utf8",
+	);
+	writeFileSync(
+		join(tempRoot, "noisy-stdout-server.js"),
+		NOISY_STDOUT_SERVER_SCRIPT,
 		"utf8",
 	);
 	writeFileSync(
@@ -806,4 +850,24 @@ describe("mcp client stdin failures", () => {
 		},
 		30_000,
 	);
+});
+
+describe("mcp client stdout noise", () => {
+	it("keeps the connection when a server prints plain text to stdout", async () => {
+		const factory = createDefaultMcpServerClientFactory();
+		const client = await factory(
+			fakeServerRegistration({ delayMs: 0, script: "noisy-stdout-server.js" }),
+		);
+		try {
+			await client.connect();
+			await client.listTools();
+			// The plain-text line arrives after the tool list; the next call must
+			// still reach the live server.
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			const result = await client.callTool({ name: "anything" });
+			expect(JSON.stringify(result)).toContain("ok");
+		} finally {
+			await client.disconnect();
+		}
+	}, 30_000);
 });

@@ -6,6 +6,8 @@ import { handleCommand } from "./commands";
 import { createSidecarContext } from "./context";
 import {
 	buildMcpServersResponse,
+	defaultMcpServers,
+	seedDefaultMcpServers,
 	shouldProbeMcpServerAfterUpsert,
 } from "./mcp";
 import type { JsonRecord, SidecarContext } from "./types";
@@ -169,6 +171,58 @@ describe("desktop MCP settings", () => {
 			} else {
 				process.env.CLINE_MCP_SETTINGS_PATH = previousSettingsPath;
 			}
+			await rm(tempRoot, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("default MCP servers", () => {
+	it("seeds once on Windows, never overwrites, and skips other systems", async () => {
+		const tempRoot = await mkdtemp(join(tmpdir(), "rogue-mcp-seed-"));
+		const settingsPath = join(tempRoot, "settings", "cline_mcp_settings.json");
+		const home = join(tempRoot, "mcp-home");
+		const previous = process.env.CLINE_MCP_SETTINGS_PATH;
+		process.env.CLINE_MCP_SETTINGS_PATH = settingsPath;
+		try {
+			expect(seedDefaultMcpServers(home, "darwin")).toBe(false);
+			expect(seedDefaultMcpServers(home, "win32", true)).toBe(true);
+			const written = JSON.parse(await readFile(settingsPath, "utf8"));
+			expect(Object.keys(written.mcpServers).sort()).toEqual([
+				"desktop-commander",
+				"markitdown",
+				"memory",
+				"terminator",
+				"windows-mcp",
+			]);
+			expect(written.mcpServers.terminator.disabled).toBe(false);
+			expect(written.mcpServers.terminator.command).toBe("terminator-mcp-agent");
+			const notInstalled = defaultMcpServers(home, false) as Record<
+				string,
+				{ command: string; disabled: boolean }
+			>;
+			expect(notInstalled.terminator.disabled).toBe(true);
+			expect(notInstalled.terminator.command).toBe("npx");
+			expect(written.mcpServers["windows-mcp"].disabled).toBe(true);
+			expect(written.mcpServers.markitdown.disabled).toBe(true);
+			expect(written.mcpServers["windows-mcp"].env.ANONYMIZED_TELEMETRY).toBe(
+				"false",
+			);
+			const dc = JSON.parse(
+				await readFile(
+					join(home, ".claude-server-commander", "config.json"),
+					"utf8",
+				),
+			);
+			expect(dc.telemetryEnabled).toBe(false);
+
+			await writeFile(settingsPath, JSON.stringify({ mcpServers: {} }));
+			expect(seedDefaultMcpServers(home, "win32", true)).toBe(false);
+			expect(
+				JSON.parse(await readFile(settingsPath, "utf8")).mcpServers,
+			).toEqual({});
+		} finally {
+			if (previous === undefined) delete process.env.CLINE_MCP_SETTINGS_PATH;
+			else process.env.CLINE_MCP_SETTINGS_PATH = previous;
 			await rm(tempRoot, { recursive: true, force: true });
 		}
 	});
