@@ -9,17 +9,55 @@ import { useEffect, useState, useSyncExternalStore } from "react";
  * the dark Agent Stage in light and dark (brand/mascot/DARK_SET.md).
  */
 
+/**
+ * WebView2 keeps the page "visible" and focused when the window is minimized
+ * (measured on Build 56: IsIconic true, document.hidden false), so the native
+ * window state is read from Tauri and treated like a hidden document.
+ */
+let minimized = false;
+const minimizedListeners = new Set<() => void>();
+let minimizedWatching = false;
+
+function setMinimized(next: boolean): void {
+	if (next === minimized) return;
+	minimized = next;
+	for (const listener of minimizedListeners) listener();
+}
+
+function watchMinimized(): void {
+	if (minimizedWatching || typeof window === "undefined") return;
+	if (!("__TAURI_INTERNALS__" in window)) return;
+	minimizedWatching = true;
+	void import("@tauri-apps/api/window")
+		.then(async ({ getCurrentWindow }) => {
+			const current = getCurrentWindow();
+			const sync = () => {
+				void current.isMinimized().then(setMinimized, () => undefined);
+			};
+			sync();
+			await current.onResized(sync);
+		})
+		.catch(() => {
+			minimizedWatching = false;
+		});
+}
+
 function subscribeVisibility(listener: () => void): () => void {
 	if (typeof document === "undefined") return () => undefined;
+	watchMinimized();
+	minimizedListeners.add(listener);
 	document.addEventListener("visibilitychange", listener);
-	return () => document.removeEventListener("visibilitychange", listener);
+	return () => {
+		minimizedListeners.delete(listener);
+		document.removeEventListener("visibilitychange", listener);
+	};
 }
 
 /** True while the window is hidden or minimized; loops pause then. */
 export function useDocumentHidden(): boolean {
 	return useSyncExternalStore(
 		subscribeVisibility,
-		() => typeof document !== "undefined" && document.hidden,
+		() => (typeof document !== "undefined" && document.hidden) || minimized,
 		() => false,
 	);
 }
@@ -99,8 +137,9 @@ export const AWAY_AFTER_BLUR_MS = 8000;
 /** True when the window is hidden or has lost focus. */
 function attentionSnapshot(): boolean {
 	return (
-		typeof document !== "undefined" &&
-		(document.hidden || !document.hasFocus())
+		minimized ||
+		(typeof document !== "undefined" &&
+			(document.hidden || !document.hasFocus()))
 	);
 }
 
@@ -121,7 +160,7 @@ export function useUserAway(): boolean {
 		};
 		const sync = () => {
 			clear();
-			if (typeof document !== "undefined" && document.hidden) {
+			if (minimized || (typeof document !== "undefined" && document.hidden)) {
 				setAway(true);
 			} else if (attentionSnapshot()) {
 				timer = window.setTimeout(() => setAway(true), AWAY_AFTER_BLUR_MS);
@@ -130,11 +169,14 @@ export function useUserAway(): boolean {
 			}
 		};
 		sync();
+		watchMinimized();
+		minimizedListeners.add(sync);
 		window.addEventListener("focus", sync);
 		window.addEventListener("blur", sync);
 		document.addEventListener("visibilitychange", sync);
 		return () => {
 			clear();
+			minimizedListeners.delete(sync);
 			window.removeEventListener("focus", sync);
 			window.removeEventListener("blur", sync);
 			document.removeEventListener("visibilitychange", sync);
