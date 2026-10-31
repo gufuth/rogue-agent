@@ -196,7 +196,7 @@ describe("Stage CSS", () => {
 
 	it("gives a short window its height back on the welcome Stage", () => {
 		expect(css).toMatch(
-			/@media \(max-height: 620px\) \{\s*\.ra-welcome-hero \.ra-stage--hero \{\s*min-height: 0;/,
+			/@media \(max-height: 620px\) \{\s*\.ra-welcome-hero \{\s*--ra-welcome-fig: 96px;[\s\S]*?\.ra-welcome-hero > \.ra-stage--hero \{\s*min-height: 0;/,
 		);
 	});
 });
@@ -484,10 +484,21 @@ describe("AgentStatus", () => {
 	});
 
 	it("shows the away figure while the agent works and the window lost focus, then crossfades back", async () => {
+		vi.useFakeTimers();
 		hasFocus = false;
 		await act(async () =>
 			root.render(<AgentStatus state="working" workingDetail="Running a tool" />),
 		);
+		// Away only after 8 s of continuous blur.
+		expect(
+			container
+				.querySelector('[data-testid="agent-status"]')
+				?.hasAttribute("data-mascot-away"),
+		).toBe(false);
+		await act(async () => {
+			vi.advanceTimersByTime(8000);
+		});
+		vi.useRealTimers();
 		const module = container.querySelector('[data-testid="agent-status"]');
 		expect(module?.hasAttribute("data-mascot-away")).toBe(true);
 		expect(module?.querySelector('[data-testid="rogue-figure"] svg.ra-enter')).not.toBeNull();

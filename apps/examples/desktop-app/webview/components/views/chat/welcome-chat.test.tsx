@@ -572,8 +572,8 @@ describe("WelcomeScreen", () => {
 		});
 
 		const heading = container.querySelector("h1");
-		expect(heading?.textContent).toBe("What would you like to build?");
-		expect(heading?.classList.contains("sr-only")).toBe(true);
+		expect(heading?.textContent).toBe("What should I take care of?");
+		expect(heading?.classList.contains("sr-only")).toBe(false);
 		expect(container.querySelector("[data-welcome-hero]")).not.toBeNull();
 		await clickButton("project-1");
 

@@ -1,12 +1,12 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 /**
  * Shared, module-level subscriptions the mascot reads. One visibilitychange
  * listener and one reduced-motion query serve every mascot on screen; nothing
  * is created per render. The theme is not read: the same black art sits on
- * the dark Agent Stage in light and dark (DARK_MODE_ART_DIRECTION.md).
+ * the dark Agent Stage in light and dark (brand/mascot/DARK_SET.md).
  */
 
 function subscribeVisibility(listener: () => void): () => void {
@@ -54,29 +54,52 @@ export function useReducedMotion(): boolean {
 	);
 }
 
-function subscribeAttention(listener: () => void): () => void {
-	if (typeof window === "undefined") return () => undefined;
-	window.addEventListener("focus", listener);
-	window.addEventListener("blur", listener);
-	document.addEventListener("visibilitychange", listener);
-	return () => {
-		window.removeEventListener("focus", listener);
-		window.removeEventListener("blur", listener);
-		document.removeEventListener("visibilitychange", listener);
-	};
+/** Continuous blur this long before the figure counts the user as away. */
+export const AWAY_AFTER_BLUR_MS = 8000;
+
+/** True when the window is hidden or has lost focus. */
+function attentionSnapshot(): boolean {
+	return (
+		typeof document !== "undefined" &&
+		(document.hidden || !document.hasFocus())
+	);
 }
 
 /**
- * True while the user is not looking at the window: it is hidden or
- * minimized, or another window has focus. Real window state, no timer. The
- * away figure follows it while the agent works.
+ * True once the user has not been looking at the window for a while: it is
+ * hidden or minimized right away, or another window has held focus for 8 s of
+ * continuous blur (a quick alt-tab never flips it). Real window state; the one
+ * timer here only debounces the blur.
  */
 export function useUserAway(): boolean {
-	return useSyncExternalStore(
-		subscribeAttention,
-		() =>
-			typeof document !== "undefined" &&
-			(document.hidden || !document.hasFocus()),
-		() => false,
-	);
+	const [away, setAway] = useState(false);
+	useEffect(() => {
+		if (typeof window === "undefined") return;
+		let timer: number | undefined;
+		const clear = () => {
+			if (timer !== undefined) window.clearTimeout(timer);
+			timer = undefined;
+		};
+		const sync = () => {
+			clear();
+			if (typeof document !== "undefined" && document.hidden) {
+				setAway(true);
+			} else if (attentionSnapshot()) {
+				timer = window.setTimeout(() => setAway(true), AWAY_AFTER_BLUR_MS);
+			} else {
+				setAway(false);
+			}
+		};
+		sync();
+		window.addEventListener("focus", sync);
+		window.addEventListener("blur", sync);
+		document.addEventListener("visibilitychange", sync);
+		return () => {
+			clear();
+			window.removeEventListener("focus", sync);
+			window.removeEventListener("blur", sync);
+			document.removeEventListener("visibilitychange", sync);
+		};
+	}, []);
+	return away;
 }

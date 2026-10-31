@@ -1,6 +1,6 @@
 "use client";
 
-import { type CSSProperties, memo, useState } from "react";
+import { type CSSProperties, memo, useId, useState } from "react";
 import type { RogueMascotState } from "@/lib/rogue-mascot-state";
 import { cn } from "@/lib/utils";
 import { useDocumentHidden, useReducedMotion } from "./environment";
@@ -64,6 +64,13 @@ function frameStyle(state: RogueMascotState): CSSProperties {
 		"--ra-art-width": pct(MASCOT_ARTBOARD / w),
 		"--ra-art-height": pct(MASCOT_ARTBOARD / h),
 	} as CSSProperties;
+}
+
+/** Stable 0-5 value from a React id, for the per-instance blink offset. */
+function seedFromId(id: string): number {
+	let hash = 0;
+	for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) | 0;
+	return Math.abs(hash % 50) / 10;
 }
 
 type Shown = { state: RogueMascotState };
@@ -132,18 +139,29 @@ function RogueMascotImpl({
 	const [shown, setShown] = useState<Shown>({ state });
 	const [leaving, setLeaving] = useState<Shown | null>(null);
 
+	// A per-instance 0-5 s seed shifts the blink so figures never blink in sync.
+	const seed = seedFromId(useId());
+
 	// Derive the crossfade from the previous render (no effect, no timer).
+	// A state change while a crossfade is still running swaps without a new
+	// fade, so quick changes never stack layers.
 	if (shown.state !== state) {
-		setLeaving(!reducedMotion && !documentHidden ? shown : null);
+		setLeaving(
+			!reducedMotion && !documentHidden && !leaving ? shown : null,
+		);
 		setShown({ state });
 	}
+	// A hidden window never finishes a fade (animations pause): drop the old layer.
+	if (documentHidden && leaving) setLeaving(null);
 
 	const edge = typeof size === "number" ? `${size}px` : size;
 	const ratio = mascotAspectRatio(shown.state);
-	const style: CSSProperties =
-		ratio >= 1
+	const style = {
+		...(ratio >= 1
 			? { width: edge, aspectRatio: String(ratio) }
-			: { height: edge, aspectRatio: String(ratio) };
+			: { height: edge, aspectRatio: String(ratio) }),
+		"--ra-seed": seed,
+	} as CSSProperties;
 	return (
 		<span
 			{...(label

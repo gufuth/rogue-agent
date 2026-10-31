@@ -2,7 +2,7 @@ import type { ChatSessionStatus } from "@/lib/chat-schema";
 
 /**
  * The six approved Rogue Agent mascot states (Build 14 brand package,
- * CLAUDE_CODE_HANDOFF.md section 4). Each one must match real agent state.
+ * brand/mascot/STATES_AND_MOTION.md). Each one must match real agent state.
  */
 export type RogueMascotState =
 	| "idle"
@@ -107,7 +107,7 @@ export function isFailureBannerKind(kind: string | null | undefined): boolean {
 
 /**
  * Asset for a state. One canonical black art set serves every theme
- * (DARK_MODE_ART_DIRECTION.md): dark layouts give it the pale Agent Stage,
+ * (brand/mascot/DARK_SET.md): the app places it on the dark Agent Stage,
  * the art itself never inverts.
  */
 export function mascotAssetName(state: RogueMascotState): string {

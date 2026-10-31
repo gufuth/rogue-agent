@@ -60,6 +60,14 @@
 	min-height: 126px;
 	padding: 12px;
 }
+/* Cue strokes scale down with the figure at hero size. */
+.ra-stage--hero .ra-cue * {
+	stroke-width: 14;
+}
+/* Per-instance seed so several figures do not blink in sync. */
+.rogue-mascot .ra-eyes {
+	animation-delay: calc(-1s * var(--ra-seed, 0));
+}
 .ra-stage__art {
 	flex: 0 0 auto;
 }
@@ -79,6 +87,17 @@
 	min-height: 126px;
 	overflow: hidden;
 	border-radius: 14px;
+	max-width: 560px;
+}
+.ra-status-module[data-mascot-state="approval"] {
+	border-left: 2px solid var(--ra-blue, #3b9cf0);
+}
+.ra-status-module[data-mascot-state="error"] {
+	border-left: 2px solid var(--ra-error-on-stage, #f0782a);
+}
+.ra-status-module[data-mascot-state="approval"] [data-testid="agent-status-title"],
+.ra-status-module[data-mascot-state="error"] [data-testid="agent-status-title"] {
+	font-size: 15px;
 }
 .ra-status-module[data-mascot-state="working"] {
 	grid-template-columns: 146px minmax(0, 1fr);
@@ -102,24 +121,70 @@
 	}
 }
 
-/* Welcome hero: the figure stands centred above the composer at a fixed
- * size, with the native controls (chip row) under it, where they were. */
+/* Welcome hero: one left-aligned row. The figure's left edge is flush with
+ * the composer's left border, the headline and one line sit beside it with
+ * their baseline on the figure's feet, and the chip row spans below. Fixed
+ * size per breakpoint so nothing jumps. */
 .ra-welcome-hero {
+	--ra-welcome-fig: 160px;
 	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	justify-items: center;
-	gap: 16px;
+	grid-template-columns: auto minmax(0, 1fr);
+	align-items: end;
+	column-gap: 20px;
+	row-gap: 20px;
+}
+.ra-welcome-hero > .ra-stage--hero {
+	grid-column: 1;
+	grid-row: 1;
+	align-items: flex-start;
+	min-height: 0;
+	padding: 0;
+	background: transparent;
+	border-radius: 0;
+}
+.ra-welcome-hero__text {
+	grid-column: 2;
+	grid-row: 1;
+	min-width: 0;
+	padding-bottom: 4px;
+}
+.ra-welcome-hero__title {
+	margin: 0;
+	font-size: 24px;
+	font-weight: 600;
+	line-height: 1.2;
+}
+.ra-welcome-hero__sub {
+	margin: 6px 0 0;
+	font-size: 14px;
+	line-height: 1.4;
+	opacity: 0.7;
 }
 .ra-welcome-hero > :last-child {
-	justify-self: stretch;
+	grid-column: 1 / -1;
+	grid-row: 2;
+}
+/* A light theme needs a plate, or the dark art vanishes; it hugs the figure. */
+:root:not(.dark) .ra-welcome-hero > .ra-stage--hero {
+	background: var(--ra-stage-bg);
+	padding: 16px;
+	border-radius: 12px;
+}
+@media (max-width: 720px) {
+	.ra-welcome-hero {
+		--ra-welcome-fig: 112px;
+	}
 }
 /* Short window (down to the 560px minimum): give the height back so the
  * toolbar stays on screen. Plain CSS, because this unlayered file beats
  * Tailwind's layered utilities. */
 @media (max-height: 620px) {
-	.ra-welcome-hero .ra-stage--hero {
+	.ra-welcome-hero {
+		--ra-welcome-fig: 96px;
+		row-gap: 12px;
+	}
+	.ra-welcome-hero > .ra-stage--hero {
 		min-height: 0;
-		padding-block: 16px;
 	}
 }
 

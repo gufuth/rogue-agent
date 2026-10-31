@@ -31,7 +31,8 @@ export function SignoffOverlay() {
 		void import("@tauri-apps/api/event")
 			.then(async ({ listen }) => {
 				const stop = await listen<void>(SIGNOFF_EVENT, () => {
-					if (reducedMotion) finishQuit();
+					// A hidden window never plays the walk-off (animations pause).
+					if (reducedMotion || document.hidden) finishQuit();
 					else setLeaving(true);
 				});
 				if (disposed) stop();
@@ -45,6 +46,14 @@ export function SignoffOverlay() {
 			unlisten?.();
 		};
 	}, [reducedMotion]);
+
+	// Hard cap: the figure's own end event normally quits at about 3.4 s; this
+	// fallback fires first only if that event never arrives.
+	useEffect(() => {
+		if (!leaving) return;
+		const timer = window.setTimeout(finishQuit, 3600);
+		return () => window.clearTimeout(timer);
+	}, [leaving]);
 
 	if (!leaving) return null;
 	return (

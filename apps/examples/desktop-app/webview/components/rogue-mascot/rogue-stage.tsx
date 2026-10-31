@@ -7,7 +7,7 @@ import { RogueMascot } from "./rogue-mascot";
 import { RogueFigure, type RogueFigureName } from "./rogue-figure";
 
 /**
- * Agent Stage sizes (DARK_MODE_ART_DIRECTION.md, "Geometry and composition"):
+ * Agent Stage sizes (brand/mascot/DARK_SET.md):
  * - hero: welcome / About, 16 px radius, 24-32 px padding
  * - panel: empty states and onboarding, 12 px radius, 16-20 px padding
  * - status: the flush left bay of a RogueStatusModule, square shared edge

@@ -61,6 +61,42 @@ type CloudSetupState = {
 
 const noop = () => undefined;
 
+/** The figure listens while the composer has focus and text; idle on blur, empty, or 3 s after the last keystroke. */
+function useComposerListening(active: boolean): boolean {
+	const [listening, setListening] = useState(false);
+	useEffect(() => {
+		if (!active) {
+			setListening(false);
+			return;
+		}
+		let timer: number | undefined;
+		const stop = () => {
+			if (timer !== undefined) window.clearTimeout(timer);
+			timer = undefined;
+			setListening(false);
+		};
+		const onInput = (event: Event) => {
+			const target = event.target;
+			if (!(target instanceof HTMLTextAreaElement)) return;
+			if (target.value.length === 0) return stop();
+			setListening(true);
+			if (timer !== undefined) window.clearTimeout(timer);
+			timer = window.setTimeout(stop, 3000);
+		};
+		const onFocusOut = (event: Event) => {
+			if (event.target instanceof HTMLTextAreaElement) stop();
+		};
+		document.addEventListener("input", onInput);
+		document.addEventListener("focusout", onFocusOut);
+		return () => {
+			document.removeEventListener("input", onInput);
+			document.removeEventListener("focusout", onFocusOut);
+			if (timer !== undefined) window.clearTimeout(timer);
+		};
+	}, [active]);
+	return listening;
+}
+
 export function WelcomeScreen({
 	active,
 	body,
@@ -100,6 +136,7 @@ export function WelcomeScreen({
 	onWorkInChange?: (next: WorkIn) => void;
 	onOpenSession?: (sessionId: string) => void | Promise<void>;
 }) {
+	const listening = useComposerListening(active);
 	const { user, activeOrganization, refreshAccount } = useAccount();
 	const cloudScope = user
 		? JSON.stringify([
@@ -461,7 +498,6 @@ export function WelcomeScreen({
 			hideWelcomeComposer={showCloudOnboarding}
 			welcomeHeader={
 				<div className="cline-view-enter">
-					<h1 className="sr-only">What would you like to build?</h1>
 					{/* Rogue Agent operative, idle: nothing is running on the welcome
 					    screen. It sits on the dark Agent Stage (same in light and
 					    dark), about a third of the hero, with the native controls
@@ -473,10 +509,18 @@ export function WelcomeScreen({
 						data-welcome-hero-mascot="idle"
 					>
 						<RogueStage
-							mascotSize="clamp(112px, calc(26vh - 20px), 200px)"
-							state="idle"
+							mascotSize="var(--ra-welcome-fig)"
+							state={listening ? "listening" : "idle"}
 							variant="hero"
 						/>
+						<div className="ra-welcome-hero__text">
+							<h1 className="ra-welcome-hero__title">
+								What should I take care of?
+							</h1>
+							<p className="ra-welcome-hero__sub">
+								Give it the task, then go do something else.
+							</p>
+						</div>
 
 						<div className="flex min-w-0 flex-wrap items-center gap-2">
 							{environmentSelector}
