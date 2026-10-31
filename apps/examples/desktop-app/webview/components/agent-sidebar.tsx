@@ -1,5 +1,6 @@
 "use client";
 
+import { AccessModeBadge } from "@/components/access-mode-badge";
 import {
 	AgentSessionOverview,
 	AgentSessionRow,
@@ -1219,6 +1220,9 @@ export function AgentSidebar({
 						isCollapsed ? "px-1.5" : "px-2",
 					)}
 				>
+					{!isCollapsed ? (
+						<AccessModeBadge onOpen={openSettings} />
+					) : null}
 					{user && !isCollapsed ? (
 						<div className="flex min-w-0 items-center gap-2">
 							<button

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Switch } from "@cline/ui";
+import { ACCESS_CHANGED_EVENT } from "@/components/access-mode-badge";
 import { desktopClient } from "@/lib/desktop-client";
 
 interface AccessSettingsView {
@@ -40,6 +41,7 @@ export function AccessSettings() {
 					mode: full ? "full" : "guarded",
 				}),
 			);
+			window.dispatchEvent(new Event(ACCESS_CHANGED_EVENT));
 		} catch (e) {
 			setError(errorText(e));
 		} finally {
