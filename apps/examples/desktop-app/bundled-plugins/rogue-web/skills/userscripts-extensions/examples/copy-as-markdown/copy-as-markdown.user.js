@@ -4,7 +4,6 @@
 // @version      1.0.0
 // @description  Adds a "Copy as Markdown" button to blog posts on example.com.
 // @match        https://example.com/posts/*
-// @match        file:///*
 // @run-at       document-idle
 // @noframes
 // @grant        GM_setClipboard
@@ -19,7 +18,6 @@
  *   Body           : [data-testid="post-body"]  - paragraphs, lists, links, code
  *   Constraints    : article arrives ~1.5 s after load (SPA); classes are generated
  *                    (sc-*, _x9Yz1), so they are never used as selectors.
- * The file:/// match exists only so the headless test can run it; drop it before shipping.
  */
 
 (() => {

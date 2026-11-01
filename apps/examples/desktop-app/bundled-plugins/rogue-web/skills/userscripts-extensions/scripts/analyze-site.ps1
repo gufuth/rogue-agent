@@ -67,7 +67,8 @@ $netLog = Join-Path $OutDir 'netlog.json'
 $target = if ($Url) { $Url } else { ConvertTo-FileUrl $File }
 $rendered = ''
 try {
-	$dump = Invoke-HeadlessDump -Url $target -BudgetMs $BudgetMs -NetLogPath $netLog
+	# A saved page may hold the user's signed-in content: load it offline.
+	$dump = Invoke-HeadlessDump -Url $target -BudgetMs $BudgetMs -NetLogPath $netLog -Offline:([bool]$File)
 	$rendered = $dump.Dom
 	$report.browser = $dump.Browser
 } catch { $report.renderError = "$_" }

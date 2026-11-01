@@ -9,7 +9,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { loadAgentPluginPackages } from "@cline/core";
+import {
+	createUserInstructionConfigService,
+	loadAgentPluginPackages,
+} from "@cline/core";
 import { describe, expect, it } from "vitest";
 import {
 	resolveBundledWebPluginRoot,
@@ -114,8 +117,55 @@ describe("bundled web plugin wiring", () => {
 		expect(withWebSkillPointer("Use tabs.", true, WEB_ROOT)).toBe("Use tabs.");
 		expect(withWebSkillPointer(undefined, true, WEB_ROOT)).toBeUndefined();
 		expect(withWebSkillPointer(undefined, false, "")).toBeUndefined();
-		expect(WEB_SKILL_POINTER).toContain(WEB_SKILL_ID);
+		expect(WEB_SKILL_POINTER).toContain(`"${WEB_SKILL_NAME}"`);
+		expect(WEB_SKILL_POINTER).not.toContain(WEB_SKILL_ID);
 		expect(WEB_SKILL_POINTER.length).toBeLessThan(400);
+	});
+
+	it("is wired into local session config and rules in chat-session", () => {
+		const source = readFileSync(join(APP_ROOT, "sidecar", "chat-session.ts"), "utf8");
+		expect(source).toContain("...webAgentPluginPaths(isRemote)");
+		expect(source).toContain(
+			"withWebSkillPointer(inlineRules, isRemoteEnvironment(config))",
+		);
+	});
+
+	it("uses the user's own copy when one exists, otherwise the bundled one", async () => {
+		const report = await loadAgentPluginPackages({
+			pluginPaths: [WEB_ROOT],
+			cwd: APP_ROOT,
+			pluginDataRoot: tempDir("web-data"),
+		});
+		const pluginSkills = report.plugins.flatMap((entry) => entry.skills);
+
+		async function run(userDirs: string[]): Promise<string> {
+			const service = createUserInstructionConfigService({
+				skills: { directories: userDirs, agentPluginSkills: pluginSkills },
+				rules: { directories: [] },
+				workflows: { directories: [] },
+			});
+			await service.start();
+			try {
+				const execute = service.createSkillsExecutor?.();
+				if (!execute) throw new Error("no skills executor");
+				return String(await execute(WEB_SKILL_NAME, undefined, {} as never));
+			} finally {
+				service.stop();
+			}
+		}
+
+		const bundled = await run([tempDir("no-user-skills")]);
+		expect(bundled).toContain("Pick the vehicle");
+
+		const userSkills = tempDir("user-skills");
+		mkdirSync(join(userSkills, WEB_SKILL_NAME), { recursive: true });
+		writeFileSync(
+			join(userSkills, WEB_SKILL_NAME, "SKILL.md"),
+			`---\nname: ${WEB_SKILL_NAME}\ndescription: My edited copy\n---\nUSER EDITED COPY`,
+		);
+		const edited = await run([userSkills]);
+		expect(edited).toContain("USER EDITED COPY");
+		expect(edited).not.toContain("Pick the vehicle");
 	});
 });
 
@@ -292,5 +342,28 @@ describe.skipIf(!canRunBrowser)("headless userscript test (Edge/Chrome)", () => 
 		expect(status).toBe(1);
 		expect(json.ok).toBe(false);
 		expect(json.granted).not.toContain("GM_setClipboard");
+	}, 180_000);
+
+	it("runs the MV3 content script, which has no metadata block or grants", () => {
+		const dir = tempDir("cs");
+		const fixture = join(dir, "page.html");
+		writeFileSync(fixture, "<!doctype html><html><head></head><body><main>hi</main></body></html>");
+		const assert = join(dir, "assert.js");
+		writeFileSync(
+			assert,
+			"check('one box', document.querySelectorAll('main > [data-example-tool]').length === 1);",
+		);
+		const { status, json } = runScript("test-userscript.ps1", [
+			"-Script",
+			join(SKILL_ROOT, "templates", "mv3", "content.js"),
+			"-Fixture",
+			fixture,
+			"-Assert",
+			assert,
+		]);
+		expect(json.mode).toBe("content-script");
+		expect(json.errors).toEqual([]);
+		expect(json.passed).toBe(1);
+		expect(status).toBe(0);
 	}, 180_000);
 });

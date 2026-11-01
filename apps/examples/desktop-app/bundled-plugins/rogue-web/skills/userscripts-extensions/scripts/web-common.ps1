@@ -35,7 +35,13 @@ function Invoke-HeadlessDump {
 		[Parameter(Mandatory)][string]$Url,
 		[int]$BudgetMs = 5000,
 		[int]$TimeoutSec = 60,
-		[string]$NetLogPath
+		[string]$NetLogPath,
+		# Offline: every host name fails to resolve, so a saved page (which may
+		# hold the user's signed-in content) cannot call home, load trackers or
+		# send beacons while it is tested. file: pages still load. Measured on
+		# Edge 156: the page's own requests get no socket, but Edge's built-in
+		# time/experiment calls to edge.microsoft.com still connect (no page data).
+		[switch]$Offline
 	)
 	$exe = Find-WebBrowser
 	if (-not $exe) { throw 'No Edge, Chrome or Brave found. Set ROGUE_BROWSER_PATH to the browser exe.' }
@@ -48,6 +54,7 @@ function Invoke-HeadlessDump {
 		'--disable-background-networking', '--disable-component-update', '--no-pings',
 		"--user-data-dir=`"$profileDir`"", "--virtual-time-budget=$BudgetMs"
 	)
+	if ($Offline) { $argList += '--host-resolver-rules="MAP * ~NOTFOUND"' }
 	if ($NetLogPath) { $argList += "--log-net-log=`"$NetLogPath`""; $argList += '--net-log-capture-mode=Default' }
 	$argList += '--dump-dom'
 	$argList += "`"$Url`""

@@ -33,7 +33,7 @@ function Protect-ScriptTag([string]$Code) { return ($Code -replace '</(script)',
 $shim = @"
 (function () {
   var mode = $(ConvertTo-JsLiteral $mode);
-  var grants = $(ConvertTo-JsLiteral ([string[]]$grants));
+  var grants = $(ConvertTo-Json -InputObject ([string[]]@($grants)) -Compress);
   var info = $(ConvertTo-JsLiteral $info);
   var r = window.__rogue = { clipboard: [], values: {}, styles: [], requests: [], menu: [], notifications: [], tabs: [], logs: [], errors: [], xhrResponses: {}, mode: mode, granted: [] };
   window.addEventListener('error', function (e) { r.errors.push(String(e.message || e)); });
@@ -128,7 +128,7 @@ $fixtureDir = Split-Path -Parent (Resolve-Path -LiteralPath $Fixture).Path
 $pagePath = Join-Path $fixtureDir ('.rogue-test-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.html')
 [System.IO.File]::WriteAllText($pagePath, $page, (New-Object System.Text.UTF8Encoding $false))
 try {
-	$dump = Invoke-HeadlessDump -Url (ConvertTo-FileUrl $pagePath) -BudgetMs ($SettleMs + 5000) -TimeoutSec $TimeoutSec
+	$dump = Invoke-HeadlessDump -Url (ConvertTo-FileUrl $pagePath) -BudgetMs ($SettleMs + 5000) -TimeoutSec $TimeoutSec -Offline
 } catch {
 	Remove-Item -LiteralPath $pagePath -Force -ErrorAction SilentlyContinue
 	Write-WebResult @{ ok = $false; error = "$_" } $false

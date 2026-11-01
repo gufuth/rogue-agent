@@ -14,9 +14,13 @@ export const WEB_SKILL_ID = `${WEB_PLUGIN_NAME}:${WEB_SKILL_NAME}`;
  * The skills tool lists skill names only, never their descriptions, so the
  * model would not know when to reach for this one. One line in the rules
  * tells it. Local sessions only, because only they load the plugin.
+ * It names the bare skill, not the plugin id: a user's own copy in
+ * ~/.cline/skills/userscripts-extensions ($CLINE_DIR/skills when set; also
+ * <workspace>/.cline/skills and ~/.agents/skills) has id = bare name and wins
+ * on exact match; without one the lookup falls back to rogue-web:<name>.
  */
 export const WEB_SKILL_POINTER = `# Web scripting skill
-For userscripts (Tampermonkey, Violentmonkey, Greasemonkey), Chrome or Edge extensions, bookmarklets, making a website do more, scraping a page, or analysing a site's DOM, network calls or API: call the skills tool with "${WEB_SKILL_ID}" before you start.`;
+For userscripts (Tampermonkey, Violentmonkey, Greasemonkey), Chrome or Edge extensions, bookmarklets, making a website do more, scraping a page, or analysing a site's DOM, network calls or API: call the skills tool with "${WEB_SKILL_NAME}" before you start.`;
 
 export function resolveBundledWebPluginRoot(
 	options: { execPath?: string; cwd?: string } = {},
