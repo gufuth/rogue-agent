@@ -38,6 +38,14 @@ export {
 	updateMcpSettingsFile,
 	updateMcpSettingsFileSync,
 } from "./config-loader";
+export {
+	approveMcpServers,
+	fingerprintMcpTransport,
+	isMcpServerApproved,
+	MCP_APPROVALS_FILE,
+	mcpApprovalsPath,
+	splitMcpServersByApproval,
+} from "./mcp-approval";
 export { InMemoryMcpManager } from "./manager";
 export type {
 	AuthorizeMcpServerOAuthOptions,

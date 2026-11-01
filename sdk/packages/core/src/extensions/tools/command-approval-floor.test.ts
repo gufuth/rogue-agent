@@ -109,8 +109,12 @@ describe("the beforeTool hook", () => {
 				}),
 			).toBeUndefined();
 			expect(
-				call("run_commands", { commands: ["format D: /q"] }),
+				call("run_commands", { commands: ["cmdkey /list"] }),
 			).toEqual({ policy: { autoApprove: false } });
+			// Disk formatting is on the hard-block list now: refused, not asked.
+			expect(
+				call("run_commands", { commands: ["format D: /q"] }),
+			).toMatchObject({ skip: true });
 		} finally {
 			delete process.env.ROGUE_ACCESS_MODE;
 		}

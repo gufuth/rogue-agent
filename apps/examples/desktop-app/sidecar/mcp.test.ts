@@ -176,6 +176,77 @@ describe("desktop MCP settings", () => {
 	});
 });
 
+describe("tool server approval", () => {
+	it("holds a server edited outside the app until the owner approves it", async () => {
+		const tempRoot = await mkdtemp(join(tmpdir(), "rogue-mcp-approve-"));
+		const settingsPath = join(tempRoot, "settings", "cline_mcp_settings.json");
+		const previous = process.env.CLINE_MCP_SETTINGS_PATH;
+		process.env.CLINE_MCP_SETTINGS_PATH = settingsPath;
+		try {
+			const ctx = createContext(tempRoot);
+			await handleCommand(ctx, "upsert_mcp_server", {
+				input: {
+					name: "notes",
+					transportType: "stdio",
+					command: "npx",
+					args: ["-y", "notes-mcp"],
+					disabled: false,
+				},
+			});
+			const listed = async () =>
+				((await handleCommand(ctx, "list_mcp_servers", {})) as JsonRecord)
+					.servers as JsonRecord[];
+
+			// Saved on the screen: approved.
+			expect((await listed())[0]).toMatchObject({
+				name: "notes",
+				approved: true,
+			});
+
+			// The settings file is changed by something else.
+			const raw = JSON.parse(await readFile(settingsPath, "utf8"));
+			raw.mcpServers.notes.transport.args = ["-y", "something-else"];
+			await writeFile(settingsPath, JSON.stringify(raw));
+			expect((await listed())[0]).toMatchObject({ approved: false });
+
+			// The owner approves what is there now.
+			await handleCommand(ctx, "approve_mcp_server", { name: "notes" });
+			expect((await listed())[0]).toMatchObject({ approved: true });
+
+			await expect(
+				handleCommand(ctx, "approve_mcp_server", { name: "nope" }),
+			).rejects.toThrow(/unknown MCP server/);
+		} finally {
+			if (previous === undefined) delete process.env.CLINE_MCP_SETTINGS_PATH;
+			else process.env.CLINE_MCP_SETTINGS_PATH = previous;
+			await rm(tempRoot, { recursive: true, force: true });
+		}
+	});
+
+	it("approves the starter set as shipped", async () => {
+		const tempRoot = await mkdtemp(join(tmpdir(), "rogue-mcp-seedapprove-"));
+		const settingsPath = join(tempRoot, "settings", "cline_mcp_settings.json");
+		const previous = process.env.CLINE_MCP_SETTINGS_PATH;
+		process.env.CLINE_MCP_SETTINGS_PATH = settingsPath;
+		try {
+			expect(seedDefaultMcpServers(join(tempRoot, "home"), "win32", true)).toBe(
+				true,
+			);
+			const response = buildMcpServersResponse(
+				settingsPath,
+				JSON.parse(await readFile(settingsPath, "utf8")),
+			);
+			const servers = response.servers as JsonRecord[];
+			expect(servers.length).toBeGreaterThan(0);
+			expect(servers.every((server) => server.approved === true)).toBe(true);
+		} finally {
+			if (previous === undefined) delete process.env.CLINE_MCP_SETTINGS_PATH;
+			else process.env.CLINE_MCP_SETTINGS_PATH = previous;
+			await rm(tempRoot, { recursive: true, force: true });
+		}
+	});
+});
+
 describe("default MCP servers", () => {
 	it("seeds once on Windows, never overwrites, and skips other systems", async () => {
 		const tempRoot = await mkdtemp(join(tmpdir(), "rogue-mcp-seed-"));

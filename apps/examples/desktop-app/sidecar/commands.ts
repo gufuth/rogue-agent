@@ -152,8 +152,10 @@ import {
 	uninstallMarketplaceEntryForDesktopCommand,
 } from "./marketplace";
 import {
+	approveMcpServer,
 	ensureMcpSettingsFile,
 	readMcpServersResponse,
+	recordMcpApproval,
 	shouldProbeMcpServerAfterUpsert,
 } from "./mcp";
 import {
@@ -3481,6 +3483,8 @@ export async function handleCommand(
 				return { shouldProbeAfterSave: shouldProbe };
 			},
 		);
+		// Saved on this screen by the owner: that is the approval.
+		recordMcpApproval(name);
 		if (shouldProbeAfterSave) {
 			const probe = await probeMcpServerConnection({
 				serverName: name,
@@ -3491,6 +3495,9 @@ export async function handleCommand(
 			}
 		}
 		return readMcpServersResponse();
+	}
+	if (command === "approve_mcp_server") {
+		return approveMcpServer(String(args?.name ?? "").trim());
 	}
 	if (command === "delete_mcp_server") {
 		const path = ensureMcpSettingsFile();

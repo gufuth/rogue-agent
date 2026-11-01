@@ -11,6 +11,7 @@ import {
 	hasRuntimeConfigExtension,
 	resolveMcpTimeoutSeconds,
 } from "@cline/shared";
+import { dirname } from "node:path";
 import { nanoid } from "nanoid";
 import type { AgentPluginPackageMcpServer } from "../../extensions/agent-plugin";
 import {
@@ -25,6 +26,7 @@ import {
 	InMemoryMcpManager,
 	registerMcpServersFromSettingsFile,
 	resolveDefaultMcpSettingsPath,
+	splitMcpServersByApproval,
 } from "../../extensions/mcp";
 import {
 	createBuiltinTools,
@@ -249,6 +251,7 @@ async function loadConfiguredMcpTools(options: {
 		}
 	}
 
+	const settingsRegistrations = [...registrations];
 	const registeredNames = new Set(registrations.map((entry) => entry.name));
 	for (const agentPluginServer of options.agentPluginServers ?? []) {
 		const registration = agentPluginServer.registration;
@@ -277,7 +280,25 @@ async function loadConfiguredMcpTools(options: {
 		return { tools: [] };
 	}
 
-	const enabled = registrations.filter((r) => r.disabled !== true);
+	// A settings-file server starts only if its launch details match what the
+	// owner approved (mcp-approval.ts). Others wait and are logged, not started.
+	const awaitingApproval = new Set<string>();
+	if (hasSettings && settingsRegistrations.length > 0) {
+		const { pending } = splitMcpServersByApproval(
+			dirname(settingsPath),
+			settingsRegistrations,
+		);
+		for (const server of pending) {
+			awaitingApproval.add(server.name);
+			options.logger?.log(
+				`[mcp] Server '${server.name}' is new or changed and has not been approved. It was not started. Approve it in Settings > MCP.`,
+				{ severity: "warn" },
+			);
+		}
+	}
+	const enabled = registrations.filter(
+		(r) => r.disabled !== true && !awaitingApproval.has(r.name),
+	);
 	// A session must not wait on a slow MCP server (npx or uvx can need a
 	// minute on a busy PC). Each server gets a startup budget; one that misses
 	// it is skipped for this session and reported like any other failure.

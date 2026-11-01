@@ -76,6 +76,8 @@ interface McpServer {
 	name: string;
 	transportType: McpTransportType;
 	disabled: boolean;
+	/** False when the launch details differ from what the owner approved. */
+	approved?: boolean;
 	command?: string;
 	args?: string[];
 	cwd?: string;
@@ -313,6 +315,24 @@ export function McpServersContent({
 					name: server.name,
 					disabled,
 				},
+			);
+			applyResponse(response);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			setServerActionError(server.name, message);
+		} finally {
+			setBusyServerName(null);
+		}
+	};
+
+	const approveServer = async (server: McpServer) => {
+		setBusyServerName(server.name);
+		setErrorMessage(null);
+		setServerActionError(server.name);
+		try {
+			const response = await desktopClient.invoke<McpServersResponse>(
+				"approve_mcp_server",
+				{ name: server.name },
 			);
 			applyResponse(response);
 		} catch (error) {
@@ -665,6 +685,35 @@ export function McpServersContent({
 							<p className="mt-0.5 wrap-break-word text-xs text-muted-foreground">
 								{server.configurationError}
 							</p>
+						</div>
+					) : null}
+					{server.approved === false ? (
+						<div
+							className="flex items-center justify-between gap-3 rounded-md border border-orange-500/30 bg-orange-500/10 px-3 py-2"
+							role="alert"
+						>
+							<div className="min-w-0 flex-1 grid gap-0.5">
+								<p className="text-xs font-medium text-foreground">
+									Not approved yet. It will not start.
+								</p>
+								<p className="wrap-break-word text-xs text-muted-foreground">
+									This server is new or its settings changed outside this screen.
+									If approved it will run:{" "}
+									{[server.command ?? server.url, ...(server.args ?? [])]
+										.filter(Boolean)
+										.join(" ")}
+								</p>
+							</div>
+							<Button
+								variant="default"
+								size="sm"
+								className="shrink-0"
+								aria-label={`Approve ${server.name}`}
+								onClick={() => void approveServer(server)}
+								disabled={isBusy}
+							>
+								Approve
+							</Button>
 						</div>
 					) : null}
 					{server.oauthStatus?.authorizationRequired ? (

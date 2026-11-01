@@ -28,6 +28,11 @@ import type {
 import { isFullAccess } from "./access-mode";
 import { DefaultToolNames } from "./constants";
 import { formatRunCommandQuery, normalizeRunCommandsInput } from "./helpers";
+import {
+	matchHardBlock,
+	matchProtectedPath,
+	patchTargetPaths,
+} from "./protected-paths";
 
 export const COMMAND_APPROVAL_FLOOR_EXTENSION_NAME =
 	"core.command-approval-floor";
@@ -161,6 +166,7 @@ export function matchDenyRule(
 }
 
 export type CommandFloorDecision =
+	| { kind: "block"; reason: string }
 	| { kind: "ask"; reason: string }
 	| { kind: "allow" }
 	| { kind: "default" };
@@ -171,6 +177,18 @@ export function decideCommandFloor(
 	fullAccess: boolean = false,
 ): CommandFloorDecision {
 	if (commands.length === 0) return { kind: "default" };
+	// Hard block first, in both access modes: approval cannot unlock these.
+	for (const command of commands) {
+		const blocked = matchHardBlock(command);
+		if (blocked) return { kind: "block", reason: blocked };
+	}
+	// Protected paths ask in both access modes.
+	for (const command of commands) {
+		const protectedLabel = matchProtectedPath(command);
+		if (protectedLabel) {
+			return { kind: "ask", reason: `protected path: ${protectedLabel}` };
+		}
+	}
 	for (const command of commands) {
 		const label = matchDenyRule(command, fullAccess);
 		if (label) return { kind: "ask", reason: label };
@@ -181,11 +199,46 @@ export function decideCommandFloor(
 	return { kind: "default" };
 }
 
+/**
+ * Edits to a protected path always ask, in both access modes. The editor tool
+ * names its target in `path`; apply_patch names targets in its patch headers.
+ */
+export function decideFileEditFloor(
+	toolName: string,
+	input: unknown,
+): AgentBeforeToolResult | undefined {
+	const targets: string[] = [];
+	if (input && typeof input === "object") {
+		const record = input as Record<string, unknown>;
+		if (toolName === DefaultToolNames.EDITOR) {
+			for (const key of ["path", "file_path", "filePath"]) {
+				if (typeof record[key] === "string") targets.push(record[key] as string);
+			}
+		} else {
+			const patch = record.input ?? record.patch ?? record.diff;
+			if (typeof patch === "string") targets.push(...patchTargetPaths(patch));
+		}
+	} else if (typeof input === "string" && toolName === DefaultToolNames.APPLY_PATCH) {
+		targets.push(...patchTargetPaths(input));
+	}
+	for (const target of targets) {
+		if (matchProtectedPath(target)) return { policy: { autoApprove: false } };
+	}
+	return undefined;
+}
+
 export function createCommandApprovalFloorExtension(): AgentExtension {
 	const beforeTool = (
 		context: AgentBeforeToolContext,
 	): AgentBeforeToolResult | undefined => {
-		if (context.tool.name !== DefaultToolNames.RUN_COMMANDS) return undefined;
+		const toolName = context.tool.name;
+		if (
+			toolName === DefaultToolNames.EDITOR ||
+			toolName === DefaultToolNames.APPLY_PATCH
+		) {
+			return decideFileEditFloor(toolName, context.input);
+		}
+		if (toolName !== DefaultToolNames.RUN_COMMANDS) return undefined;
 		let commands: string[];
 		try {
 			commands = normalizeRunCommandsInput(context.input).map((command) =>
@@ -196,6 +249,12 @@ export function createCommandApprovalFloorExtension(): AgentExtension {
 			return undefined;
 		}
 		const decision = decideCommandFloor(commands, isFullAccess());
+		if (decision.kind === "block") {
+			return {
+				skip: true,
+				reason: `Blocked by Rogue Agent's safety list (${decision.reason}). This is never allowed, even with approval. Tell the user what you were trying to do and let them run it themselves if they really mean it.`,
+			};
+		}
 		if (decision.kind === "ask") return { policy: { autoApprove: false } };
 		if (decision.kind === "allow") return { policy: { autoApprove: true } };
 		return undefined;

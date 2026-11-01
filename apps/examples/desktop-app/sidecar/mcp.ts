@@ -6,7 +6,9 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import {
+	approveMcpServers,
 	getMcpServerOAuthStatus,
+	isMcpServerApproved,
 	McpSettingsUpdateSkippedError,
 	parseMcpServerRegistration,
 	updateMcpSettingsFileSync,
@@ -81,8 +83,14 @@ export function buildMcpServersResponse(
 		const oauthStatus = registration
 			? getMcpServerOAuthStatus(registration)
 			: undefined;
+		// A server whose launch details differ from what the owner approved does
+		// not start (see mcp-approval in core). The screen shows it as waiting.
+		const approved = registration
+			? isMcpServerApproved(dirname(settingsPath), registration)
+			: true;
 		return {
 			name,
+			approved,
 			transportType: resolvedTransport?.type ?? fallbackTransportType,
 			disabled: record.disabled === true,
 			command: resolvedTransport
@@ -278,7 +286,45 @@ export function seedDefaultMcpServers(
 		if (error instanceof McpSettingsUpdateSkippedError) return false;
 		throw error;
 	}
+	// The app's own starter set is approved as shipped.
+	approveCurrentMcpServers(path);
 	return true;
+}
+
+/** Records the launch details now in the settings file as approved. */
+function approveCurrentMcpServers(settingsPath: string, only?: string): void {
+	const parsed = JSON.parse(readFileSync(settingsPath, "utf8")) as JsonRecord;
+	const servers = (parsed.mcpServers ?? {}) as JsonRecord;
+	const registrations: Array<
+		ReturnType<typeof parseMcpServerRegistration>
+	> = [];
+	for (const [name, body] of Object.entries(servers)) {
+		if (only && name !== only) continue;
+		try {
+			registrations.push(parseMcpServerRegistration(name, body));
+		} catch {
+			// A server that does not parse cannot start, so there is nothing to approve.
+		}
+	}
+	if (registrations.length > 0) {
+		approveMcpServers(dirname(settingsPath), registrations);
+	}
+}
+
+/** Approves the saved launch details of one server (owner added or edited it). */
+export function recordMcpApproval(name: string): void {
+	approveCurrentMcpServers(resolveMcpSettingsPath(), name);
+}
+
+/** The owner approving a server shown as waiting in Settings. */
+export function approveMcpServer(name: string): JsonRecord {
+	if (!name) throw new Error("server name is required");
+	const path = resolveMcpSettingsPath();
+	const parsed = JSON.parse(readFileSync(path, "utf8")) as JsonRecord;
+	const servers = (parsed.mcpServers ?? {}) as JsonRecord;
+	if (!servers[name]) throw new Error(`unknown MCP server: ${name}`);
+	approveCurrentMcpServers(path, name);
+	return readMcpServersResponse();
 }
 
 export function setMcpServerDisabled(
@@ -340,6 +386,8 @@ export function upsertMcpServer(input: JsonRecord): JsonRecord {
 		servers[name] = next;
 		settings.mcpServers = servers;
 	});
+	// Added or edited by the owner on this screen: that is the approval.
+	approveCurrentMcpServers(resolveMcpSettingsPath(), name);
 	return readMcpServersResponse();
 }
 
