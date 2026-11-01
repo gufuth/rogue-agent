@@ -9,6 +9,7 @@ import {
 	approveMcpServers,
 	getMcpServerOAuthStatus,
 	isMcpServerApproved,
+	mcpApprovalsPath,
 	McpSettingsUpdateSkippedError,
 	parseMcpServerRegistration,
 	updateMcpSettingsFileSync,
@@ -298,8 +299,11 @@ function approveCurrentMcpServers(settingsPath: string, only?: string): void {
 	const registrations: Array<
 		ReturnType<typeof parseMcpServerRegistration>
 	> = [];
+	// With no approvals file yet, everything present is trusted once. Recording
+	// only one server would leave the owner's other servers waiting.
+	const firstRecord = !existsSync(mcpApprovalsPath(dirname(settingsPath)));
 	for (const [name, body] of Object.entries(servers)) {
-		if (only && name !== only) continue;
+		if (only && !firstRecord && name !== only) continue;
 		try {
 			registrations.push(parseMcpServerRegistration(name, body));
 		} catch {

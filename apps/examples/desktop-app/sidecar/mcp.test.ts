@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -216,6 +216,35 @@ describe("tool server approval", () => {
 			await expect(
 				handleCommand(ctx, "approve_mcp_server", { name: "nope" }),
 			).rejects.toThrow(/unknown MCP server/);
+		} finally {
+			if (previous === undefined) delete process.env.CLINE_MCP_SETTINGS_PATH;
+			else process.env.CLINE_MCP_SETTINGS_PATH = previous;
+			await rm(tempRoot, { recursive: true, force: true });
+		}
+	});
+
+	it("saving one server first does not leave the others waiting", async () => {
+		const tempRoot = await mkdtemp(join(tmpdir(), "rogue-mcp-first-"));
+		const settingsPath = join(tempRoot, "settings", "cline_mcp_settings.json");
+		const previous = process.env.CLINE_MCP_SETTINGS_PATH;
+		process.env.CLINE_MCP_SETTINGS_PATH = settingsPath;
+		try {
+			await mkdir(join(tempRoot, "settings"), { recursive: true });
+			await writeFile(
+				settingsPath,
+				JSON.stringify({
+					mcpServers: {
+						old: { transport: { type: "stdio", command: "node", args: ["a"] } },
+					},
+				}),
+			);
+			const ctx = createContext(tempRoot);
+			await handleCommand(ctx, "upsert_mcp_server", {
+				input: { name: "fresh", transportType: "stdio", command: "node", args: ["b"] },
+			});
+			const servers = ((await handleCommand(ctx, "list_mcp_servers", {})) as JsonRecord)
+				.servers as JsonRecord[];
+			expect(servers.map((s) => s.approved)).toEqual([true, true]);
 		} finally {
 			if (previous === undefined) delete process.env.CLINE_MCP_SETTINGS_PATH;
 			else process.env.CLINE_MCP_SETTINGS_PATH = previous;
