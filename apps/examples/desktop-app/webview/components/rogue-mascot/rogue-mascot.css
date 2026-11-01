@@ -53,12 +53,17 @@
 	border-radius: var(--ra-stage-radius-compact);
 	padding: 16px 20px;
 }
-/* Flush left bay of a status module: the card owns the outer radius, the
- * shared edge stays square. */
+/* The figure slot of a status module: a flex child sized by the figure
+ * (--ra-status-fig), no fixed bay. On a dark theme it has no padding, the
+ * figure stands on the card; on a light theme it keeps a small dark plate. */
 .ra-stage--status {
-	border-radius: 0;
-	min-height: 126px;
-	padding: 12px;
+	flex: none;
+	border-radius: var(--ra-stage-radius-compact);
+	min-height: 0;
+	padding: 6px;
+}
+.dark .ra-stage--status {
+	padding: 0;
 }
 /* Cue strokes scale down with the figure at hero size. */
 .ra-stage--hero .ra-cue * {
@@ -79,15 +84,26 @@
 	line-height: 1.2;
 }
 
-/* Two-tone status module: dark art bay + native panel. */
+/* Status card (strip refine v2.1): hugs its content, figure and text share a
+ * centre line, hairline edge. The dark fill is the dark theme only; a light
+ * theme keeps bg-card and the figure's own dark plate. */
 .ra-status-module {
-	display: grid;
-	grid-template-columns: 124px minmax(0, 1fr);
-	align-items: stretch;
-	min-height: 126px;
+	--ra-status-fig: 84px;
+	display: inline-flex;
+	vertical-align: top;
+	align-items: center;
+	gap: 6px;
+	box-sizing: border-box;
+	max-width: 100%;
+	min-width: 300px;
+	padding: 10px 24px 10px 14px;
 	overflow: hidden;
-	border-radius: 14px;
-	max-width: 560px;
+	border-radius: 12px;
+}
+/* Before the accent rules: same specificity, so the 2px left bars win. */
+.dark .ra-status-module {
+	background: #14171c;
+	border-color: rgba(255, 255, 255, 0.07);
 }
 .ra-status-module[data-mascot-state="approval"] {
 	border-left: 2px solid var(--ra-blue, #3b9cf0);
@@ -95,25 +111,42 @@
 .ra-status-module[data-mascot-state="error"] {
 	border-left: 2px solid var(--ra-error-on-stage, #f0782a);
 }
-.ra-status-module[data-mascot-state="approval"] [data-testid="agent-status-title"],
-.ra-status-module[data-mascot-state="error"] [data-testid="agent-status-title"] {
-	font-size: 15px;
-}
-.ra-status-module[data-mascot-state="working"] {
-	grid-template-columns: 146px minmax(0, 1fr);
-}
 .ra-status-module__content {
-	align-self: center;
+	flex: 0 1 auto;
 	min-width: 0;
-	padding: 14px 18px;
+	max-width: 38ch;
+}
+/* The label: uppercase by CSS only, the DOM text is unchanged. */
+.ra-status-module [data-testid="agent-status-title"] {
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.07em;
+	text-transform: uppercase;
+}
+/* Signal colours only on the dark card, where both clear contrast (orange is
+ * the Stage rule, 6.7:1); on a light card they would not, so it stays muted. */
+.dark .ra-status-module[data-mascot-state="approval"] [data-testid="agent-status-title"] {
+	color: var(--ra-blue, #3b9cf0);
+}
+.dark .ra-status-module[data-mascot-state="error"] [data-testid="agent-status-title"] {
+	color: var(--ra-error-on-stage, #f0782a);
+}
+/* The fact: natural wrapping, balanced, never a lone orphan word. */
+.ra-status-module [data-testid="agent-status-detail"] {
+	margin-top: 3px;
+	font-size: 15px;
+	font-weight: 500;
+	max-width: 34ch;
+	text-wrap: balance;
+}
+.ra-status-module [data-testid="agent-status-flavor"] {
+	margin-top: 2px;
+	font-size: 12.5px;
 }
 @media (max-width: 520px) {
-	.ra-status-module,
-	.ra-status-module[data-mascot-state="working"] {
-		grid-template-columns: 112px minmax(0, 1fr);
-	}
-	.ra-status-module__content {
-		padding: 10px 12px;
+	.ra-status-module {
+		--ra-status-fig: 72px;
+		min-width: 0;
 	}
 	.ra-stage--hero {
 		min-height: 180px;

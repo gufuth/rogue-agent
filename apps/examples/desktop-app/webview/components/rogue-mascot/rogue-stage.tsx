@@ -42,7 +42,8 @@ export interface RogueStageProps {
 const DEFAULT_MASCOT_SIZE: Record<RogueStageVariant, number | string> = {
 	hero: 176,
 	panel: 112,
-	status: 96,
+	// 84 px, 72 px at <= 520 px: set on .ra-status-module in rogue-mascot.css.
+	status: "var(--ra-status-fig, 84px)",
 };
 
 /**
@@ -103,9 +104,9 @@ export function RogueStage({
 }
 
 /**
- * Two-tone status module: a flush dark art bay on the left (124 px, 146 px
- * for the wide Working pose so the coat and laptop are not clipped) and the
- * app's native panel on the right for the real status text and controls.
+ * Status card: the figure (84 px tall, a flex child with no fixed bay) and
+ * the real status text beside it, sharing one centre line. The card hugs its
+ * content (rogue-mascot.css, strip refine v2.1).
  */
 export function RogueStatusModule({
 	state,

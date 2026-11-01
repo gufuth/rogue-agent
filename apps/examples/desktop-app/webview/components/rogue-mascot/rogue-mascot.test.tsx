@@ -194,6 +194,24 @@ describe("Stage CSS", () => {
 		expect(reduced).toContain(".ra-status-module *");
 	});
 
+	it("colours the status label only on the dark card, after the dark fill", () => {
+		const rules = css.replace(/\/\*[\s\S]*?\*\//g, "");
+		// Blue and orange labels are scoped to .dark (they fail on a light card).
+		expect(rules).toMatch(
+			/\.dark \.ra-status-module\[data-mascot-state="approval"\] \[data-testid="agent-status-title"\] \{\s*color: var\(--ra-blue/,
+		);
+		expect(rules).toMatch(
+			/\.dark \.ra-status-module\[data-mascot-state="error"\] \[data-testid="agent-status-title"\] \{\s*color: var\(--ra-error-on-stage/,
+		);
+		expect(rules).not.toMatch(
+			/(^|\})\s*\.ra-status-module\[data-mascot-state="(approval|error)"\] \[data-testid="agent-status-title"\] \{[^}]*color:/,
+		);
+		// The dark fill comes before the accent bars, so it cannot reset them.
+		expect(rules.indexOf(".dark .ra-status-module {")).toBeLessThan(
+			rules.indexOf('.ra-status-module[data-mascot-state="approval"] {'),
+		);
+	});
+
 	it("gives a short window its height back on the welcome Stage", () => {
 		expect(css).toMatch(
 			/@media \(max-height: 620px\) \{\s*\.ra-welcome-hero \{\s*--ra-welcome-fig: 96px;[\s\S]*?\.ra-welcome-hero > \.ra-stage--hero \{\s*min-height: 0;/,
@@ -437,7 +455,7 @@ describe("AgentStatus", () => {
 		expect(agentStatusCopy("idle")).toBeNull();
 	});
 
-	it("puts the orange Error label on the Stage and keeps the panel text neutral", async () => {
+	it("puts the orange Error label on the Stage and makes the title a muted label", async () => {
 		await act(async () =>
 			root.render(<AgentStatus recoveryInBanner state="error" />),
 		);
@@ -450,7 +468,8 @@ describe("AgentStatus", () => {
 		expect(stageLabel?.className).toContain("ra-stage__error-label");
 		const title = container.querySelector('[data-testid="agent-status-title"]');
 		expect(title?.textContent).toBe("Error");
-		expect(title?.className).toContain("text-foreground");
+		expect(title?.className.split(" ")).toContain("text-muted-foreground");
+		expect(title?.className.split(" ")).not.toContain("text-foreground");
 		expect(title?.className).not.toContain("error-label");
 		const detail = container.querySelector(
 			'[data-testid="agent-status-detail"]',

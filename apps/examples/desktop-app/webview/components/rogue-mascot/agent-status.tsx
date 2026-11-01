@@ -112,9 +112,9 @@ function ReasoningRunawayText({ live }: { live: ReasoningRunawayLive }) {
 
 /**
  * The live mascot for a chat pane: one per pane, at the end of the
- * transcript. A two-tone module: the mascot on its dark Stage bay at the
- * left, the native panel with what is happening at the right. The mascot is
- * aria-hidden; the text is the polite live region.
+ * transcript. A card that hugs its content: the mascot at the left, what is
+ * happening beside it. The mascot is aria-hidden; the text is the polite
+ * live region.
  */
 function AgentStatusImpl({
 	state,
@@ -228,8 +228,9 @@ function AgentStatusImpl({
 	const title = away ? "Window in the background" : copy.title;
 	const detail = copy.detail;
 	// The orange "Error" label lives on the Stage, beside the art's "!", where
-	// #F0782A reads 6.7:1 in both themes; on the native panel it would fail
-	// contrast in dark mode, so the title here stays in neutral body text.
+	// #F0782A reads 6.7:1 in both themes. The title is a muted uppercase label
+	// (CSS); it takes the approval blue or error orange only on the dark card,
+	// where both clear contrast (rogue-mascot.css).
 	return (
 		<RogueStatusModule
 			away={away}
@@ -240,12 +241,15 @@ function AgentStatusImpl({
 			{/* biome-ignore lint/a11y/useSemanticElements: a live region around two paragraphs; <output> is for form results */}
 			<div aria-live="polite" className="min-w-0 text-sm" role="status">
 				<p
-					className="font-semibold text-foreground"
+					className="font-semibold text-muted-foreground"
 					data-testid="agent-status-title"
 				>
 					{title}
 				</p>
-				<p className="text-foreground" data-testid="agent-status-detail">
+				<p
+					className="font-medium text-foreground"
+					data-testid="agent-status-detail"
+				>
 					{countdown ? (
 						<>
 							{/* The ticking seconds are not re-announced every second;
@@ -272,7 +276,7 @@ function AgentStatusImpl({
 			{flavorText ? (
 				<p
 					aria-hidden="true"
-					className={`mt-1 min-w-0 select-none overflow-hidden whitespace-nowrap text-xs not-italic text-muted-foreground${cutOff ? " invisible" : ""}`}
+					className={`min-w-0 select-none overflow-hidden whitespace-nowrap not-italic text-muted-foreground${cutOff ? " invisible" : ""}`}
 					data-suppressed={cutOff ? "true" : undefined}
 					data-testid="agent-status-flavor"
 					ref={flavorRef}
