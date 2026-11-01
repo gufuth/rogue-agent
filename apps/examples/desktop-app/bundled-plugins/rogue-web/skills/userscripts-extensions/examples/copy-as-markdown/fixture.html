@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Field notes - Example Blog</title>
+<style>.css-9x7k2a{font-family:sans-serif}</style>
+</head>
+<body class="css-9x7k2a">
+<header><nav aria-label="Main"><a href="/">Example Blog</a></nav></header>
+<main id="app"><div class="css-loading">Loading...</div></main>
+<script>
+// Stands in for a single-page app: the article arrives 1.5 s after load,
+// inside a container with generated class names.
+setTimeout(function () {
+  var app = document.getElementById('app');
+  app.innerHTML =
+    '<article data-testid="post" class="sc-a1b2c3">' +
+      '<header class="_x9Yz1"><h1 data-testid="post-title">Field notes on <em>small</em> tools</h1>' +
+      '<time datetime="2026-10-30">30 October 2026</time></header>' +
+      '<div data-testid="post-body">' +
+        '<p>Small tools win when they do <strong>one</strong> job. Read the <a href="https://example.com/guide">guide</a>.</p>' +
+        '<h2>What to keep</h2>' +
+        '<ul><li>One button</li><li>No settings page</li></ul>' +
+        '<p>Run <code>npm test</code> before you ship.</p>' +
+      '</div>' +
+    '</article>';
+}, 1500);
+</script>
+</body>
+</html>

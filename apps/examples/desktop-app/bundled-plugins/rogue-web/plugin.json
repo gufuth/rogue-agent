@@ -1,0 +1,7 @@
+{
+	"$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+	"name": "rogue-web",
+	"version": "1.0.0",
+	"description": "Built-in web skills for Rogue Agent: analyse a website from evidence, then build Tampermonkey/Violentmonkey userscripts or Manifest V3 Chrome extensions that make it more useful, with a lint and a headless test you can run.",
+	"license": "Apache-2.0"
+}

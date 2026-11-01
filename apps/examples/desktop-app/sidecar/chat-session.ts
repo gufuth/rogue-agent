@@ -65,6 +65,7 @@ import { habitsAgentPluginPaths, mediaAgentPluginPaths } from "./media-tools";
 import { readSessionManifest, sharedSessionDataDir } from "./paths";
 import { runPluginSlashCommand } from "./plugin-commands";
 import { withRecoveryRule } from "./recovery-rule";
+import { webAgentPluginPaths, withWebSkillPointer } from "./web-skill";
 import {
 	latestUndoable,
 	readJournal,
@@ -744,13 +745,17 @@ function buildCoreSessionConfig(
 }
 
 /** The built-in media skill ships with the app, so only local sessions get it. */
-function mediaPluginConfig(config: JsonRecord): JsonRecord {
+function isRemoteEnvironment(config: JsonRecord): boolean {
 	const environmentId = readEnvironmentId(config);
-	const isRemote =
-		environmentId !== undefined && environmentId !== LOCAL_ENVIRONMENT_ID;
+	return environmentId !== undefined && environmentId !== LOCAL_ENVIRONMENT_ID;
+}
+
+function mediaPluginConfig(config: JsonRecord): JsonRecord {
+	const isRemote = isRemoteEnvironment(config);
 	const paths = [
 		...mediaAgentPluginPaths(isRemote),
 		...habitsAgentPluginPaths(isRemote),
+		...webAgentPluginPaths(isRemote),
 	];
 	return paths.length > 0 ? { agentPluginPaths: paths } : {};
 }
@@ -898,7 +903,9 @@ async function resolveSystemPrompt(config: JsonRecord): Promise<string> {
 		workspaceRoot: cwd,
 		workspaceName: basename(cwd),
 		metadata,
-		rules: withRecoveryRule(inlineRules),
+		rules: withRecoveryRule(
+			withWebSkillPointer(inlineRules, isRemoteEnvironment(config)),
+		),
 		mode,
 		providerId: providerId || undefined,
 		overridePrompt:
