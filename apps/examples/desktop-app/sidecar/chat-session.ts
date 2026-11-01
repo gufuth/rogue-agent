@@ -64,6 +64,7 @@ import { isCloudAgentsEnabled } from "./feature-flags";
 import { habitsAgentPluginPaths, mediaAgentPluginPaths } from "./media-tools";
 import { readSessionManifest, sharedSessionDataDir } from "./paths";
 import { runPluginSlashCommand } from "./plugin-commands";
+import { withRecoveryRule } from "./recovery-rule";
 import {
 	latestUndoable,
 	readJournal,
@@ -897,7 +898,7 @@ async function resolveSystemPrompt(config: JsonRecord): Promise<string> {
 		workspaceRoot: cwd,
 		workspaceName: basename(cwd),
 		metadata,
-		rules: inlineRules,
+		rules: withRecoveryRule(inlineRules),
 		mode,
 		providerId: providerId || undefined,
 		overridePrompt:
