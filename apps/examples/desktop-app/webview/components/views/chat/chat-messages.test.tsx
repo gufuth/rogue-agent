@@ -6,6 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "@/lib/chat-schema";
 import { MAX_LIVE_COMMAND_OUTPUT_CHARS } from "@/lib/command-output";
 import {
+	PACING_KEY,
+	readPacing,
+	recordQuip,
+	resetPacingForTests,
+	writePacing,
+} from "@/lib/flavor-pacing";
+import { FLAVORS } from "@/lib/status-flavor";
+import {
 	HANDOFF_PROMPT_PREFIX,
 	RETRY_CONTINUATION_PROMPT,
 } from "@/lib/routing/handoff";
@@ -20,6 +28,7 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+	resetPacingForTests();
 	Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 	HTMLElement.prototype.scrollTo = vi.fn();
 	container = document.createElement("div");
@@ -2646,11 +2655,16 @@ describe("ChatMessages thinking indicator", () => {
 	});
 
 	describe("plain step labels and event-gated lines", () => {
+		// Copy decisions v3 pacing: no quip in the first 45 s of a run or
+		// before 3 completed tool calls. Fixtures start the run at T, finish
+		// three plain reads, and set the clock to T + 60 s.
+		const T = 10_000_000;
+		const runUser: ChatMessage = { ...userMessage, createdAt: T };
 		const toolMessage = (
 			toolName: string,
 			input: unknown,
 			result: unknown,
-			createdAt = 2,
+			createdAt = T + 10,
 		): ChatMessage => ({
 			id: `tool-${createdAt}`,
 			sessionId: "session-1",
@@ -2660,37 +2674,74 @@ describe("ChatMessages thinking indicator", () => {
 			...(result == null ? { meta: { hookEventName: "tool_call_start" } } : {}),
 		});
 		const ok = [{ query: "x", result: "out", success: true }];
+		const passed = [{ query: "x", result: "Tests: 4 passed, 4 total", success: true }];
 		const failed = [
 			{ query: "x", result: "", error: "Command exited with code 1", success: false },
 		];
+		const warm = [1, 2, 3].map((index) =>
+			toolMessage("read_files", { paths: [`w${index}.ts`] }, ok, T + index),
+		);
+		const gitLog = (createdAt = T + 10) =>
+			toolMessage("run_commands", { commands: ["git log -3"] }, null, createdAt);
+		const expose = async () => {
+			await act(async () => {
+				vi.advanceTimersByTime(1600);
+			});
+		};
+
+		beforeEach(() => {
+			vi.useFakeTimers({ now: T + 60_000 });
+			vi.spyOn(document, "hasFocus").mockReturnValue(true);
+		});
+		afterEach(() => {
+			vi.useRealTimers();
+			window.localStorage.removeItem("rogue.characterLines");
+		});
 
 		it("names the running tool in plain words, falling back for unknown names", async () => {
 			await renderMessages(
-				[userMessage, toolMessage("read_files", { paths: ["a.ts"] }, null)],
+				[runUser, toolMessage("read_files", { paths: ["a.ts"] }, null)],
 				{ status: "running" },
 			);
 			expect(stripDetail()).toBe("Reading files");
 			await renderMessages(
-				[userMessage, toolMessage("mystery_tool", {}, null)],
+				[runUser, toolMessage("mystery_tool", {}, null)],
 				{ status: "running" },
 			);
 			expect(stripDetail()).toBe("Running a tool");
 		});
 
 		it("shows the commit-history line while git log runs", async () => {
-			await renderMessages(
-				[userMessage, toolMessage("run_commands", { commands: ["git log -3"] }, null)],
-				{ status: "running" },
-			);
+			await renderMessages([runUser, ...warm, gitLog()], { status: "running" });
 			expect(stripDetail()).toBe("Checking commit history.");
 			expect(stripFlavor()).toBe("The past has paperwork.");
 		});
 
+		it("drops an inspection line the moment its call ends", async () => {
+			const done = toolMessage("run_commands", { commands: ["git log -3"] }, ok);
+			await renderMessages([runUser, ...warm, done], { status: "running" });
+			expect(stripDetail()).toBe("Thinking");
+			expect(stripFlavor()).toBeUndefined();
+		});
+
+		it("warm-up: the fact shows but no quip before 3 completed calls or 45 s", async () => {
+			await renderMessages([runUser, ...warm.slice(0, 2), gitLog()], {
+				status: "running",
+			});
+			expect(stripDetail()).toBe("Checking commit history.");
+			expect(stripFlavor()).toBeUndefined();
+			await act(async () => root.unmount());
+			root = createRoot(container);
+			vi.setSystemTime(T + 30_000);
+			await renderMessages([runUser, ...warm, gitLog(T + 11)], {
+				status: "running",
+			});
+			expect(stripDetail()).toBe("Checking commit history.");
+			expect(stripFlavor()).toBeUndefined();
+		});
+
 		it("keeps the quip out of the live region and hidden from screen readers", async () => {
-			await renderMessages(
-				[userMessage, toolMessage("run_commands", { commands: ["git log -3"] }, null)],
-				{ status: "running" },
-			);
+			await renderMessages([runUser, ...warm, gitLog()], { status: "running" });
 			const flavor = container.querySelector('[data-testid="agent-status-flavor"]');
 			expect(flavor?.getAttribute("aria-hidden")).toBe("true");
 			expect(flavor?.closest('[aria-live]')).toBeNull();
@@ -2699,60 +2750,130 @@ describe("ChatMessages thinking indicator", () => {
 			).not.toContain("paperwork");
 		});
 
-		it("is fully plain when Character lines is switched off", async () => {
-			window.localStorage.setItem("rogue.characterLines", "off");
-			try {
-				await renderMessages(
-					[userMessage, toolMessage("run_commands", { commands: ["git log -3"] }, null)],
-					{ status: "running" },
-				);
-				expect(stripDetail()).toBe("Running a command");
-				expect(stripFlavor()).toBeUndefined();
-			} finally {
-				window.localStorage.removeItem("rogue.characterLines");
-			}
+		it("never writes a quip into the transcript or the counters", async () => {
+			const messages = [runUser, ...warm, gitLog()];
+			const before = JSON.stringify(messages);
+			await renderMessages(messages, { status: "running" });
+			await expose();
+			expect(stripFlavor()).toBe("The past has paperwork.");
+			expect(JSON.stringify(messages)).toBe(before);
+			// Everything outside the status strip is the transcript.
+			const transcript = container.cloneNode(true) as HTMLElement;
+			const cloneStrip = transcript.querySelector('[data-testid="agent-status"]');
+			expect(cloneStrip).not.toBeNull();
+			cloneStrip?.remove();
+			expect(transcript.textContent).toContain("Hello");
+			expect(transcript.textContent).not.toContain("paperwork");
+			expect(window.localStorage.getItem(PACING_KEY)).not.toContain("paperwork");
 		});
 
-		it("never shows a quip when the run has finished or errored", async () => {
-			const tests = toolMessage("run_commands", { commands: ["npm test"] }, ok);
-			await renderMessages([userMessage, tests], { status: "error" });
+		it("is fully plain when Character lines is switched off", async () => {
+			window.localStorage.setItem("rogue.characterLines", "off");
+			await renderMessages([runUser, ...warm, gitLog()], { status: "running" });
+			expect(stripDetail()).toBe("Running a command");
 			expect(stripFlavor()).toBeUndefined();
 		});
 
-		it("shows the test line only after a confirmed exit 0", async () => {
+		it("never shows a quip in a scheduled run", async () => {
+			await renderMessages([runUser, ...warm, gitLog()], {
+				status: "running",
+				isScheduledRun: true,
+			});
+			expect(stripDetail()).toBe("Checking commit history.");
+			expect(stripFlavor()).toBeUndefined();
+		});
+
+		it("never shows a quip when the run has finished or errored", async () => {
+			const tests = toolMessage("run_commands", { commands: ["npm test"] }, passed);
+			await renderMessages([runUser, ...warm, tests], { status: "error" });
+			expect(stripFlavor()).toBeUndefined();
+		});
+
+		it("shows the test line only after a confirmed exit 0 with tests counted", async () => {
 			const call = { commands: ["npm test"] };
-			await renderMessages([userMessage, toolMessage("run_commands", call, null)], {
+			await renderMessages([runUser, ...warm, toolMessage("run_commands", call, null)], {
 				status: "running",
 			});
 			expect(stripDetail()).toBe("Running a command");
-			await renderMessages([userMessage, toolMessage("run_commands", call, failed)], {
+			await renderMessages([runUser, ...warm, toolMessage("run_commands", call, failed)], {
 				status: "running",
 			});
 			expect(stripDetail()).toBe("Thinking");
-			await renderMessages([userMessage, toolMessage("run_commands", call, ok)], {
+			await renderMessages([runUser, ...warm, toolMessage("run_commands", call, ok, T + 11)], {
 				status: "running",
 			});
+			expect(stripDetail()).toBe("Tests finished, no failures reported.");
+			expect(stripFlavor()).toBeUndefined();
+			await renderMessages(
+				[runUser, ...warm, toolMessage("run_commands", call, passed, T + 12)],
+				{ status: "running" },
+			);
 			expect(stripDetail()).toBe("Tests passed.");
 			expect(stripFlavor()).toBe("The alibi holds.");
 			expect(strip()?.getAttribute("data-mascot-state")).toBe("working");
 		});
 
-		it("shows the branch line after exit 0, once per run", async () => {
+		it("drops the alibi quip once a test file was edited this session", async () => {
+			const editTest = toolMessage(
+				"editor",
+				{ path: "src/a.test.ts", new_text: "x" },
+				{ query: "edit", result: "ok", success: true },
+				T + 4,
+			);
+			const tests = toolMessage("run_commands", { commands: ["npm test"] }, passed);
+			await renderMessages([runUser, ...warm, editTest, tests], { status: "running" });
+			expect(stripDetail()).toBe("Tests passed.");
+			expect(stripFlavor()).toBeUndefined();
+		});
+
+		it("shows each id once per session, counted only once seen", async () => {
 			const branch = toolMessage("run_commands", { commands: ["git switch -c topic"] }, ok);
-			await renderMessages([userMessage, branch], { status: "running" });
+			await renderMessages([runUser, ...warm, branch], { status: "running" });
 			expect(stripDetail()).toBe("Branch created.");
 			expect(stripFlavor()).toBe("Best to keep things compartmentalized.");
-			const again = toolMessage("run_commands", { commands: ["git checkout -b other"] }, ok, 3);
-			await renderMessages([userMessage, branch, again], { status: "running" });
-			expect(stripDetail()).toBe("Thinking");
+			await expose();
+			expect(readPacing().views[FLAVORS.branch.id]).toBe(1);
+			vi.setSystemTime(T + 60_000 + 5 * 60_000);
+			const again = toolMessage("run_commands", { commands: ["git checkout -b other"] }, ok, T + 20);
+			await renderMessages([runUser, ...warm, branch, again], { status: "running" });
+			// The fact is real and stays; the quip has had its turn.
+			expect(stripDetail()).toBe("Branch created.");
+			expect(stripFlavor()).toBeUndefined();
+		});
+
+		it("keeps the quip on screen after it was counted", async () => {
+			await renderMessages([runUser, ...warm, gitLog()], { status: "running" });
+			await expose();
+			await renderMessages([runUser, ...warm, gitLog()], { status: "running" });
+			expect(stripFlavor()).toBe("The past has paperwork.");
+		});
+
+		it("allows two quips per session at most, 90 s apart", async () => {
+			const sessionState = recordQuip(
+				recordQuip(readPacing(), { sessionId: "session-1", id: "S27-01", now: T }),
+				{ sessionId: "session-1", id: "S35-01", now: T + 1 },
+			);
+			writePacing(sessionState);
+			await renderMessages([runUser, ...warm, gitLog()], { status: "running" });
+			expect(stripDetail()).toBe("Checking commit history.");
+			expect(stripFlavor()).toBeUndefined();
+		});
+
+		it("stops at five quips a day across the app", async () => {
+			let state = readPacing();
+			for (let index = 0; index < 5; index++) {
+				state = recordQuip(state, { sessionId: `other-${index}`, id: `X-${index}`, now: T });
+			}
+			writePacing(state);
+			await renderMessages([runUser, ...warm, gitLog()], { status: "running" });
 			expect(stripFlavor()).toBeUndefined();
 		});
 
 		it("lets Stopping and the runtime's activity label beat any line", async () => {
-			const tests = toolMessage("run_commands", { commands: ["npm test"] }, ok);
-			await renderMessages([userMessage, tests], { status: "stopping" });
+			const tests = toolMessage("run_commands", { commands: ["npm test"] }, passed);
+			await renderMessages([runUser, ...warm, tests], { status: "stopping" });
 			expect(stripDetail()).toBe("Stopping");
-			await renderMessages([userMessage, tests], {
+			await renderMessages([runUser, ...warm, tests], {
 				status: "running",
 				activityLabel: "Provider busy. Retrying (attempt 3 of 6).",
 			});
@@ -2760,9 +2881,17 @@ describe("ChatMessages thinking indicator", () => {
 			expect(stripFlavor()).toBeUndefined();
 		});
 
+		it("cuts the quip under a spend banner", async () => {
+			await renderMessages([runUser, ...warm, gitLog()], {
+				status: "running",
+				routingBannerKind: "spend",
+			});
+			expect(stripFlavor()).toBeUndefined();
+		});
+
 		it("never shows a line in the approval strip", async () => {
 			await renderMessages(
-				[userMessage, toolMessage("run_commands", { commands: ["npm test"] }, ok)],
+				[runUser, ...warm, toolMessage("run_commands", { commands: ["npm test"] }, passed)],
 				{
 					status: "running",
 					pendingToolApprovals: [
@@ -2779,7 +2908,113 @@ describe("ChatMessages thinking indicator", () => {
 			expect(strip()?.getAttribute("data-mascot-state")).toBe("approval");
 			expect(strip()?.textContent).not.toContain("alibi");
 		});
+
+		it("maps the codebase only in the first run of a new workspace", async () => {
+			const tree = toolMessage("run_commands", { commands: ["tree -L 2"] }, null);
+			await renderMessages([runUser, ...warm, tree], {
+				status: "running",
+				workspaceKey: "C:/repo-a",
+			});
+			expect(stripDetail()).toBe("Mapping the codebase.");
+			await act(async () => root.unmount());
+			root = createRoot(container);
+			await renderMessages([runUser, ...warm, tree], {
+				status: "running",
+				workspaceKey: "C:/repo-a",
+			});
+			expect(stripDetail()).toBe("Running a command");
+			await renderMessages([runUser, ...warm, tree], { status: "running" });
+			expect(stripDetail()).toBe("Running a command");
+		});
+
+		it("says Connection restored only on real output after a retry, then resets", async () => {
+			const assistant: ChatMessage = {
+				id: "assistant-1",
+				sessionId: "session-1",
+				role: "assistant",
+				content: "Back",
+				createdAt: T + 20,
+			};
+			await renderMessages([runUser], {
+				status: "running",
+				activityLabel: "Provider busy. Retrying (attempt 2 of 6).",
+			});
+			// The label clearing is not proof the resend worked.
+			await renderMessages([runUser], { status: "running" });
+			expect(stripDetail()).toBe("Thinking");
+			await renderMessages([runUser, assistant], {
+				status: "running",
+				streamingMessageId: "assistant-1",
+			});
+			expect(stripDetail()).toBe("Connection restored.");
+			expect(stripFlavor()).toBe("The line is clear again.");
+			await expose();
+			expect(readPacing().restoredDay).not.toBeNull();
+			await act(async () => {
+				vi.advanceTimersByTime(6000);
+			});
+			expect(stripDetail()).toBe("Writing the answer");
+			// A new run never inherits it.
+			const nextUser: ChatMessage = { ...userMessage, id: "user-2", createdAt: T + 30 };
+			await renderMessages([runUser, assistant, nextUser], { status: "running" });
+			expect(stripDetail()).toBe("Thinking");
+		});
+
+		it("says Connection restored at most once a day", async () => {
+			writePacing({ ...readPacing(), restoredDay: readPacing().day });
+			const assistant: ChatMessage = {
+				id: "assistant-1",
+				sessionId: "session-1",
+				role: "assistant",
+				content: "Back",
+				createdAt: T + 20,
+			};
+			await renderMessages([runUser], {
+				status: "running",
+				activityLabel: "Provider busy. Retrying (attempt 2 of 6).",
+			});
+			await renderMessages([runUser, assistant], {
+				status: "running",
+				streamingMessageId: "assistant-1",
+			});
+			expect(stripDetail()).toBe("Writing the answer");
+		});
+
+		describe("Done line (S09-04)", () => {
+			const answer = (createdAt: number): ChatMessage => ({
+				id: `assistant-${createdAt}`,
+				sessionId: "session-1",
+				role: "assistant",
+				content: "Here is the result.",
+				createdAt,
+			});
+			const finished = { status: "completed" as const, lastFinishReason: "completed" };
+
+			it("shows only after a clean run of at least two minutes", async () => {
+				await renderMessages([runUser, ...warm, answer(T + 130_000)], finished);
+				expect(strip()?.getAttribute("data-mascot-state")).toBe("done");
+				expect(stripFlavor()).toBe("You have the last word.");
+			});
+			it("is plain after a short run", async () => {
+				await renderMessages([runUser, ...warm, answer(T + 60_000)], finished);
+				expect(strip()?.getAttribute("data-mascot-state")).toBe("done");
+				expect(stripFlavor()).toBeUndefined();
+			});
+			it("is plain when a tool failed in the run", async () => {
+				const bad = toolMessage("run_commands", { commands: ["npm test"] }, failed, T + 5);
+				await renderMessages([runUser, ...warm, bad, answer(T + 130_000)], finished);
+				expect(stripFlavor()).toBeUndefined();
+			});
+			it("is plain in a scheduled run", async () => {
+				await renderMessages([runUser, ...warm, answer(T + 130_000)], {
+					...finished,
+					isScheduledRun: true,
+				});
+				expect(stripFlavor()).toBeUndefined();
+			});
+		});
 	});
+
 
 	it("names a pending provider resend in the Working strip", async () => {
 		await renderMessages([userMessage], {

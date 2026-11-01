@@ -119,22 +119,39 @@ export function useAnimateMascot(): boolean {
 const CHARACTER_KEY = "rogue.characterLines";
 const CHARACTER_EVENT = "rogue-character-lines-change";
 
-/** The saved "Character lines in status" choice; on unless turned off. */
+// The last choice made in this page. Used when storage refused the write, so a
+// blocked setItem followed by a working getItem cannot snap the switch back.
+let characterLinesMemory: boolean | null = null;
+let characterLinesStorageBroken = false;
+
+/** The saved "Occasional character lines" choice; on unless turned off. */
 export function readCharacterLines(): boolean {
+	if (characterLinesStorageBroken && characterLinesMemory !== null) {
+		return characterLinesMemory;
+	}
 	try {
 		return window.localStorage.getItem(CHARACTER_KEY) !== "off";
 	} catch {
-		return true;
+		return characterLinesMemory ?? true;
 	}
 }
 
 export function writeCharacterLines(on: boolean): void {
+	characterLinesMemory = on;
 	try {
 		window.localStorage.setItem(CHARACTER_KEY, on ? "on" : "off");
+		characterLinesStorageBroken = false;
 	} catch {
 		// Storage can be blocked; the choice then lasts until reload.
+		characterLinesStorageBroken = true;
 	}
 	window.dispatchEvent(new Event(CHARACTER_EVENT));
+}
+
+/** Test helper: forget the in-memory choice. */
+export function resetCharacterLinesForTests(): void {
+	characterLinesMemory = null;
+	characterLinesStorageBroken = false;
 }
 
 function subscribeCharacter(listener: () => void): () => void {

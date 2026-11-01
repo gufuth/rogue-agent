@@ -1657,7 +1657,7 @@ export function RoutineSchedulesContent({
 					}
 				}}
 			>
-				<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+				<DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-2xl">
 					<DialogHeader>
 						<DialogTitle>Schedule</DialogTitle>
 						<DialogDescription>
@@ -1667,6 +1667,10 @@ export function RoutineSchedulesContent({
 						</DialogDescription>
 					</DialogHeader>
 
+					<div
+						className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden px-1"
+						data-testid="schedule-dialog-scroll"
+					>
 					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 						<div className="sm:col-span-2 space-y-2">
 							<Label htmlFor="routine-name">Name</Label>
@@ -1996,7 +2000,7 @@ export function RoutineSchedulesContent({
 					    blocks the safety list and asks for protected paths and
 					    risky commands, so the sentence says "may stop". */}
 					<div
-						className="rounded-md border bg-muted/40 px-3 py-2 text-sm"
+						className="rounded-md border border-l-2 border-l-[#3a9df5] bg-muted/40 px-3 py-2 text-sm"
 						data-testid="schedule-auto-approve-notice"
 						role="note"
 					>
@@ -2004,10 +2008,9 @@ export function RoutineSchedulesContent({
 							Scheduled runs approve tool calls on their own.
 						</p>
 						<p className="text-muted-foreground">
-							Nothing asks you first when a schedule runs, including commands
-							and file edits. Blocked commands never run, and protected paths
-							or risky commands may stop the run. Rogue Agent must be open for
-							it to run.
+							Nothing asks you first, including for commands and file edits.
+							Blocked commands and protected paths can stop the run, and Rogue
+							Agent must be open for it to run.
 						</p>
 					</div>
 
@@ -2016,6 +2019,7 @@ export function RoutineSchedulesContent({
 							{createFormError}
 						</div>
 					)}
+					</div>
 
 					<DialogFooter>
 						<Button

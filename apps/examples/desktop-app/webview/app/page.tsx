@@ -134,6 +134,7 @@ import {
 	mergeAgentActivity,
 } from "@/lib/session-agents";
 import {
+	getSessionMetadataIsScheduled,
 	getSessionMetadataTitle,
 	type SessionHistoryItem,
 	type SessionMetadata,
@@ -2824,6 +2825,10 @@ function ChatThreadPane({
 								onFixCredentials={handleFixCredentials}
 								lastFinishReason={hideDeletedSessionUi ? null : lastFinishReason}
 								routingBannerKind={routing.banner?.kind ?? null}
+								isScheduledRun={getSessionMetadataIsScheduled(
+									historySession?.metadata,
+								)}
+								workspaceKey={activeWorkspaceCwd || null}
 								pendingToolApprovals={pendingToolApprovals}
 								pendingAskQuestions={pendingAskQuestions}
 								sessionId={displayedSessionId}

@@ -46,10 +46,20 @@ import {
 import { formatRunError } from "@/lib/run-error";
 import type { SessionImportTool } from "@/lib/session-import";
 import {
+	localDay,
+	noteWorkspaceRun,
+	type PacingState,
+	quipAllowed,
+	readPacing,
+	recordQuip,
+	updatePacing,
+} from "@/lib/flavor-pacing";
+import {
+	type EarnedLine,
+	earnedLineForToolCall,
+	editsTestFile,
 	FLAVORS,
-	type Flavor,
-	flavorKeyForToolCall,
-	pickFlavor,
+	reportsFailure,
 } from "@/lib/status-flavor";
 import { stepLabelForTool } from "@/lib/step-status";
 import { formatTurnUsage, turnUsageTitle } from "@/lib/turn-usage";
@@ -134,7 +144,30 @@ type ChatMessagesProps = {
 	lastFinishReason?: string | null;
 	/** Kind of the routing banner above the composer, if one is shown. */
 	routingBannerKind?: string | null;
+	/** The session was started by a schedule: no character lines at all. */
+	isScheduledRun?: boolean;
+	/** The run's workspace folder, for the first-run-in-a-workspace line. */
+	workspaceKey?: string | null;
 };
+
+/** Done gets its line only after a clean run at least this long. */
+const DONE_FLAVOR_MIN_RUN_MS = 120_000;
+/** How long "Connection restored" stays up. */
+const RESTORED_VISIBLE_MS = 6000;
+
+// Parsed once per tool message object: does it edit a test file?
+const testEditCache = new WeakMap<ChatMessage, boolean>();
+function messageEditsTestFile(message: ChatMessage): boolean {
+	const cached = testEditCache.get(message);
+	if (cached !== undefined) return cached;
+	const payload = parseToolPayload(message.content);
+	const value = editsTestFile({
+		toolName: message.meta?.toolName || payload?.toolName,
+		input: payload?.input,
+	});
+	testEditCache.set(message, value);
+	return value;
+}
 
 type AskQuestionRequestItem = {
 	requestId: string;
@@ -178,6 +211,8 @@ function ChatMessagesImpl({
 	onFixCredentials,
 	lastFinishReason = null,
 	routingBannerKind = null,
+	isScheduledRun = false,
+	workspaceKey = null,
 }: ChatMessagesProps) {
 	const hasMessages = messages.length > 0;
 	// Scanned from the tail without copying: this component re-renders on
@@ -223,40 +258,84 @@ function ChatMessagesImpl({
 			buildToolPresentation(lastConversationMessage).inProgress,
 		[lastConversationMessage],
 	);
-	// Plain step label for the tool that is running now, and the rare
-	// event-earned character line (lib/status-flavor.ts). Both only describe
-	// the last tool call of the current run.
+	// The current run starts at the owner's latest real prompt.
+	const runIndex = useMemo(
+		() =>
+			messages.findLastIndex(
+				(message) =>
+					message.role === "user" && !isMachineryUserMessage(message),
+			),
+		[messages],
+	);
+	const runStartedAt =
+		runIndex >= 0 ? messages[runIndex].createdAt : Number.NaN;
+	// S29: once the agent has edited a test file in this session, a passing
+	// test run is not an alibi, so the quip is dropped (the fact stays).
+	const testFilesEdited = useMemo(
+		() =>
+			messages.some(
+				(message) => message.role === "tool" && messageEditsTestFile(message),
+			),
+		[messages],
+	);
+	const isRunActiveNow =
+		status === "starting" || status === "running" || status === "stopping";
+	// S24: only the first run ever seen in this workspace may say it is
+	// mapping the codebase. Decided once per workspace per mount.
+	const [workspaceFirstRun, setWorkspaceFirstRun] = useState<{
+		workspace: string;
+		runIndex: number;
+		first: boolean;
+	} | null>(null);
+	useEffect(() => {
+		if (!workspaceKey || !isRunActiveNow || runIndex < 0) return;
+		if (workspaceFirstRun?.workspace === workspaceKey) return;
+		setWorkspaceFirstRun({
+			workspace: workspaceKey,
+			runIndex,
+			first: noteWorkspaceRun(workspaceKey),
+		});
+	}, [workspaceKey, isRunActiveNow, runIndex, workspaceFirstRun]);
+	const firstRunInWorkspace =
+		workspaceFirstRun !== null &&
+		workspaceFirstRun.workspace === workspaceKey &&
+		workspaceFirstRun.runIndex === runIndex &&
+		workspaceFirstRun.first;
+	// Plain step label for the tool that is running now, and the line its
+	// call earned (lib/status-flavor.ts). Both only describe the last tool
+	// call of the current run.
 	const lastToolStep = useMemo(() => {
 		if (lastConversationMessage?.role !== "tool") return null;
-		const lastUser = messages.findLastIndex(
-			(message) => message.role === "user" && !isMachineryUserMessage(message),
-		);
-		const entries = messages
-			.slice(lastUser + 1)
-			.filter((message) => message.role === "tool")
-			.map((message, index) => {
-				const payload = parseToolPayload(message.content);
-				return {
-					key: flavorKeyForToolCall(
-						{
-							toolName: message.meta?.toolName || payload?.toolName,
-							input: payload?.input,
-							result: payload?.result,
-							isError: payload?.isError,
-						},
-						index === 0,
-					),
-					at: message.createdAt,
-				};
-			});
+		let completedCalls = 0;
+		for (const message of messages.slice(runIndex + 1)) {
+			if (message.role !== "tool") continue;
+			if (parseToolPayload(message.content)?.result != null) completedCalls++;
+		}
 		const payload = parseToolPayload(lastConversationMessage.content);
+		const line: EarnedLine | null = earnedLineForToolCall(
+			{
+				toolName: lastConversationMessage.meta?.toolName || payload?.toolName,
+				input: payload?.input,
+				result: payload?.result,
+				isError: payload?.isError,
+			},
+			{ testFilesEdited, firstRunInWorkspace },
+		);
 		return {
 			label: stepLabelForTool(
 				lastConversationMessage.meta?.toolName || payload?.toolName,
 			),
-			flavor: pickFlavor(entries),
+			line,
+			messageId: lastConversationMessage.id,
+			completedCalls,
 		};
-	}, [messages, lastConversationMessage]);
+	}, [
+		messages,
+		lastConversationMessage,
+		runIndex,
+		testFilesEdited,
+		firstRunInWorkspace,
+	]);
 	const isAwaitingFirstOutput =
 		status === "running" &&
 		!streamingMessageId &&
@@ -369,65 +448,190 @@ function ChatMessagesImpl({
 	// (attempt 3 of 6)."), cleared when the resend goes through. The app's own
 	// retry resend is named from the transcript below.
 	const characterLines = useCharacterLines();
-	// "Connection restored" (S33-01): the provider retry notice cleared while
-	// the run is still going, so the resend went through. Once per run, shown
-	// for a few seconds, never over any other runtime detail.
-	const runIndex = useMemo(
-		() =>
-			messages.findLastIndex(
-				(message) =>
-					message.role === "user" && !isMachineryUserMessage(message),
-			),
-		[messages],
-	);
-	const previousActivityLabel = useRef(activityLabel);
-	const restoredRun = useRef<number | null>(null);
-	const [restoredVisible, setRestoredVisible] = useState(false);
-	useEffect(() => {
-		const previous = previousActivityLabel.current;
-		previousActivityLabel.current = activityLabel;
-		if (
-			previous &&
-			/retry/i.test(previous) &&
-			!activityLabel &&
-			status === "running" &&
-			restoredRun.current !== runIndex
-		) {
-			restoredRun.current = runIndex;
-			setRestoredVisible(true);
-		}
-	}, [activityLabel, status, runIndex]);
-	useEffect(() => {
-		if (!restoredVisible) return;
-		const timer = window.setTimeout(() => setRestoredVisible(false), 6000);
-		return () => window.clearTimeout(timer);
-	}, [restoredVisible]);
-	// An earned character line only when nothing truer is on the strip.
-	const earnedFlavor: Flavor | null =
+	const pacingSession = sessionId ?? "draft";
+	// Quip decisions are made once per line (the decay roll included) and
+	// cached, so a re-render can neither re-roll nor block a line that is
+	// already on screen. Counters move only when AgentStatus reports the line
+	// was really seen (lib/flavor-pacing.ts).
+	const quipDecisions = useRef(new Map<string, boolean>());
+	const committedQuips = useRef(new Set<string>());
+	const decideQuip = (
+		tag: string,
+		id: string,
+		warmup: { runStartedAt: number; completedCalls: number } | null,
+		extra?: () => boolean,
+	): boolean => {
+		const cached = quipDecisions.current.get(tag);
+		if (cached !== undefined) return cached;
+		const now = Date.now();
+		const allowed =
+			(extra ? extra() : true) &&
+			quipAllowed(readPacing(now), {
+				sessionId: pacingSession,
+				id,
+				now,
+				scheduled: isScheduledRun,
+				warmup,
+			});
+		quipDecisions.current.set(tag, allowed);
+		return allowed;
+	};
+	// Lines may only show while the strip is plain Working with nothing truer
+	// to say: no starting label, no runtime activity label, no app resend.
+	const workingLinesOpen =
 		characterLines &&
+		mascotState === "working" &&
 		status === "running" &&
 		!startingLabel &&
 		!activityLabel &&
-		!streamingMessageId &&
-		!latestTurn.isAwaitingRetryResend
-			? restoredVisible
-				? FLAVORS.restored
-				: (lastToolStep?.flavor ?? null)
+		!latestTurn.isAwaitingRetryResend;
+	// Quips are also cut in scheduled runs and while a spend, failure or
+	// stall banner is up.
+	const quipsOpen = !isScheduledRun && !isFailureBannerKind(routingBannerKind);
+	// "Connection restored" (S33-01): a provider retry was pending in this run
+	// and real output then streamed. At most once per run, once per day, for
+	// a few seconds, never over any other runtime detail.
+	const retryPendingRun = useRef<number | null>(null);
+	const [restoredRun, setRestoredRun] = useState<number | null>(null);
+	useEffect(() => {
+		if (
+			status === "running" &&
+			((activityLabel && /retry/i.test(activityLabel)) ||
+				latestTurn.isAwaitingRetryResend)
+		) {
+			retryPendingRun.current = runIndex;
+		}
+	}, [activityLabel, latestTurn.isAwaitingRetryResend, status, runIndex]);
+	useEffect(() => {
+		if (
+			streamingMessageId &&
+			status === "running" &&
+			retryPendingRun.current === runIndex
+		) {
+			retryPendingRun.current = null;
+			setRestoredRun(runIndex);
+		}
+	}, [streamingMessageId, status, runIndex]);
+	useEffect(() => {
+		if (restoredRun === null) return;
+		const timer = window.setTimeout(
+			() => setRestoredRun(null),
+			RESTORED_VISIBLE_MS,
+		);
+		return () => window.clearTimeout(timer);
+	}, [restoredRun]);
+	const restoredTag = `${pacingSession}:restored:${runIndex}`;
+	const restoredLine: EarnedLine | null =
+		workingLinesOpen &&
+		quipsOpen &&
+		restoredRun === runIndex &&
+		decideQuip(
+			restoredTag,
+			FLAVORS.restored.id,
+			null,
+			() => readPacing().restoredDay !== localDay(Date.now()),
+		)
+			? {
+					key: "restored",
+					id: FLAVORS.restored.id,
+					factual: FLAVORS.restored.factual,
+					quip: FLAVORS.restored.quip,
+					phase: "result",
+				}
 			: null;
+	// The tool line: an inspection only while its call runs, a result only
+	// after it ended, and nothing once output streams.
+	const stepLine = lastToolStep?.line ?? null;
+	const toolLine: EarnedLine | null =
+		workingLinesOpen &&
+		!streamingMessageId &&
+		stepLine &&
+		(stepLine.phase === "inspection" ? lastToolInProgress : !lastToolInProgress)
+			? stepLine
+			: null;
+	const toolTag =
+		toolLine && lastToolStep
+			? `${pacingSession}:${lastToolStep.messageId}:${toolLine.key}:${toolLine.phase}`
+			: null;
+	const toolQuip =
+		toolLine?.quip &&
+		toolTag &&
+		quipsOpen &&
+		decideQuip(toolTag, toolLine.id, {
+			runStartedAt,
+			completedCalls: lastToolStep?.completedCalls ?? 0,
+		})
+			? toolLine.quip
+			: null;
+	// Done (S09-04): only after a clean run (finished, no tool error, not
+	// stopped, not ended by spend or the provider) of at least two minutes.
+	const doneEligible = useMemo(() => {
+		if (mascotState !== "done" || runIndex < 0) return false;
+		const run = messages.slice(runIndex + 1);
+		const last = run.at(-1);
+		if (
+			!last ||
+			last.createdAt - messages[runIndex].createdAt < DONE_FLAVOR_MIN_RUN_MS
+		) {
+			return false;
+		}
+		return run.every((message) => {
+			if (message.role === "error") return false;
+			if (message.role !== "tool") return true;
+			const payload = parseToolPayload(message.content);
+			return !payload?.isError && !reportsFailure(payload?.result);
+		});
+	}, [mascotState, messages, runIndex]);
+	const doneTag = `${pacingSession}:done:${runIndex}`;
+	const doneQuip =
+		characterLines &&
+		quipsOpen &&
+		doneEligible &&
+		decideQuip(doneTag, FLAVORS.done.id, null)
+			? FLAVORS.done.quip
+			: null;
+	const shownQuip: { tag: string; id: string; text: string } | null =
+		restoredLine
+			? { tag: restoredTag, id: restoredLine.id, text: FLAVORS.restored.quip }
+			: toolQuip && toolTag && toolLine
+				? { tag: toolTag, id: toolLine.id, text: toolQuip }
+				: doneQuip
+					? { tag: doneTag, id: FLAVORS.done.id, text: doneQuip }
+					: null;
+	const shownQuipRef = useRef(shownQuip);
+	shownQuipRef.current = shownQuip;
+	const handleFlavorExposed = useCallback(() => {
+		const shown = shownQuipRef.current;
+		if (!shown || committedQuips.current.has(shown.tag)) return;
+		committedQuips.current.add(shown.tag);
+		const now = Date.now();
+		updatePacing((state: PacingState) => {
+			const next = recordQuip(state, {
+				sessionId: pacingSession,
+				id: shown.id,
+				now,
+			});
+			return shown.id === FLAVORS.restored.id
+				? { ...next, restoredDay: localDay(now) }
+				: next;
+		}, now);
+	}, [pacingSession]);
 	const mascotWorkingDetail =
 		status === "stopping"
 			? "Stopping"
 			: (startingLabel ??
 				activityLabel ??
-				(earnedFlavor
-					? earnedFlavor.factual
-					: lastToolInProgress
-						? (lastToolStep?.label ?? "Running a tool")
-						: streamingMessageId
-							? "Writing the answer"
-							: latestTurn.isAwaitingRetryResend
-								? "Retrying after a temporary provider error"
-								: "Thinking"));
+				(restoredLine
+					? restoredLine.factual
+					: toolLine
+						? toolLine.factual
+						: lastToolInProgress
+							? (lastToolStep?.label ?? "Running a tool")
+							: streamingMessageId
+								? "Writing the answer"
+								: latestTurn.isAwaitingRetryResend
+									? "Retrying after a temporary provider error"
+									: "Thinking"));
 	// The strip counts the resend wait down only while that wait is what it
 	// says; any later label, Stopping, or a clear hides the countdown.
 	const liveRetryCountdown =
@@ -1067,7 +1271,8 @@ function ChatMessagesImpl({
 								<AgentStatus
 									listeningDetail={startingLabel ?? activityLabel}
 									recoveryInBanner={isFailureBannerKind(routingBannerKind)}
-									flavor={earnedFlavor?.quip ?? null}
+									flavor={shownQuip?.text ?? null}
+									onFlavorExposed={handleFlavorExposed}
 									reasoningRunaway={liveReasoningRunaway}
 									retryCountdown={liveRetryCountdown}
 									state={mascotState}

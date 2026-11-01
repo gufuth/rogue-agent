@@ -39,8 +39,21 @@ export function singleCommand(input: unknown): string | null {
 	if (!list || list.length !== 1) return null;
 	const entry = list[0];
 	if (typeof entry === "string") return entry;
-	const command = asRecord(entry)?.command;
-	return typeof command === "string" ? command : null;
+	const record = asRecord(entry);
+	const command = record?.command;
+	if (typeof command !== "string") return null;
+	// A structured entry runs `command` with `args` as argv. Join them so the
+	// classifier sees every flag; an argument that is not one plain token
+	// (spaces, quotes, empty) makes the call unclassifiable.
+	const args = record?.args;
+	if (args == null) return command;
+	if (!Array.isArray(args)) return null;
+	const tokens: string[] = [];
+	for (const arg of args) {
+		if (typeof arg !== "string" || !/^[^\s"'`]+$/.test(arg)) return null;
+		tokens.push(arg);
+	}
+	return [command, ...tokens].join(" ");
 }
 
 /**

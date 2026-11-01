@@ -2,13 +2,17 @@ import { normalizeDisplayValue } from "@/components/views/chat/messages/tool-sum
 import { asRecord, exitedZero, singleCommand } from "./step-status";
 
 /**
- * Character lines for the run strip. A flavor has two halves: the factual
- * half goes in the status detail (inside the live region, so screen readers
- * get the fact) and the quip half goes in a separate aria-hidden line under
- * it. Every flavor is earned by one observed tool call and is classified from
- * an exact allowlist; a miss just leaves the plain step label. Nothing here
- * runs in approval, error, listening, Stopping, a provider retry or the
- * reasoning count-up; the caller enforces that.
+ * Character lines for the run strip. A line has two halves: the factual half
+ * goes in the status detail (inside the live region, so screen readers get the
+ * fact) and the quip half goes in a separate aria-hidden line under it. Every
+ * line is earned by one observed tool call and is classified from an exact
+ * allowlist; a miss just leaves the plain step label. The quip half is then
+ * paced by lib/flavor-pacing.ts. Nothing here runs in approval, error,
+ * listening, Stopping, a provider retry or the reasoning count-up; the caller
+ * enforces that.
+ *
+ * Cut in copy decisions v3: S28, S30, S38 (build warnings), S40 (stale
+ * branches). S31/S32 are tickets only.
  */
 
 export const FLAVORS = {
@@ -62,20 +66,10 @@ export const FLAVORS = {
 		factual: "Reading the logs.",
 		quip: "At least somebody kept notes.",
 	},
-	build: {
-		id: "S38-01",
-		factual: "Reviewing build warnings.",
-		quip: "They've formed a committee.",
-	},
 	notes: {
 		id: "S39-01",
 		factual: "Drafting release notes.",
 		quip: "The official version of events.",
-	},
-	branches: {
-		id: "S40-01",
-		factual: "Reviewing stale branches.",
-		quip: "Nobody filed an exit form.",
 	},
 	compare: {
 		id: "S41-01",
@@ -83,93 +77,187 @@ export const FLAVORS = {
 		quip: "Memory is a poor witness.",
 	},
 	done: {
-		id: "S09-01",
+		id: "S09-04",
 		factual: "The result is above.",
-		quip: "No victory lap.",
+		quip: "You have the last word.",
 	},
 } as const;
 
 export type FlavorKey = keyof typeof FLAVORS;
 export type Flavor = (typeof FLAVORS)[FlavorKey];
 
-/** Minimum gap between two flavor lines in one run. */
-export const FLAVOR_SPACING_MS = 90_000;
+/** The plain fact for a test command that exited 0 without proof tests ran. */
+export const TESTS_FINISHED_FACT = "Tests finished, no failures reported.";
+
 /** A flavor line is never longer than this, so it stays on one line. */
 export const FLAVOR_MAX_CHARS = 90;
+
+/**
+ * What one tool call earned. `quip` is null when only the plain fact may
+ * show. `phase` says when the line is true: "inspection" lines describe a
+ * call that is still running and die when it ends; "result" lines describe a
+ * confirmed result.
+ */
+export type EarnedLine = {
+	key: FlavorKey;
+	id: string;
+	factual: string;
+	quip: string | null;
+	phase: "inspection" | "result";
+};
 
 // Anything that chains, pipes, redirects, substitutes or spans lines is not a
 // single plain command, so it never earns a line.
 const COMPOUND = /[|&;<>`$(){}\n\r]/;
+const LINE_BREAK = /[\n\r]/;
 const REF = "[A-Za-z0-9_][A-Za-z0-9_./-]*";
-const ARG = String.raw`[A-Za-z0-9_./\\:@-]+`;
+// A plain argument; a token that starts with "-" is a flag, never a path.
+const PATH_ARG = String.raw`[A-Za-z0-9_./\\:@][A-Za-z0-9_./\\:@-]*`;
+const FLAG = String.raw`--?[A-Za-z][A-Za-z0-9-]*(?:=[A-Za-z0-9_.,-]+)?`;
+const SP = "[ \\t]+";
 
-const RECON = new RegExp(String.raw`^(?:ls|dir|tree)(?:\s+${ARG})*$`);
-const HISTORY = /^git\s+(?:log|show|blame)(?:\s|$)/;
+// S24: only an explicit directory map. ls/dir are ordinary first moves.
+const RECON = [
+	new RegExp(
+		String.raw`^tree(?:${SP}(?:-[A-Za-z]+|\d+|${PATH_ARG}))*$`,
+	),
+	new RegExp(
+		String.raw`^find${SP}${PATH_ARG}(?:${SP}-(?:max|min)depth${SP}\d+)*${SP}-type${SP}d(?:${SP}-(?:max|min)depth${SP}\d+)*$`,
+	),
+];
+const HISTORY = /^git[ \t]+(?:log|show|blame)(?:[ \t]|$)/;
 const BRANCH = new RegExp(
-	String.raw`^git\s+(?:(?:switch\s+-c|checkout\s+-b)\s+${REF}(?:\s+${REF})?|branch\s+${REF})$`,
+	String.raw`^git${SP}(?:(?:switch${SP}-c|checkout${SP}-b)${SP}${REF}(?:${SP}${REF})?|branch${SP}${REF})$`,
 );
-const BRANCH_REVIEW = new RegExp(
-	String.raw`^git\s+branch\s+(?:-a|--all|--merged(?:\s+${REF})?|--no-merged(?:\s+${REF})?)$`,
-);
-const DIFF = /^git\s+diff(?:\s|$)/;
+const DIFF = /^git[ \t]+diff(?:[ \t]|$)/;
 const TESTS = [
-	/^(?:bun|npm|pnpm|yarn)\s+(?:run\s+)?test(?:\s|$)/,
-	/^(?:npx\s+|bunx\s+)?(?:vitest|jest)(?:\s|$)/,
-	/^(?:python3?\s+-m\s+)?pytest(?:\s|$)/,
-	/^cargo\s+test(?:\s|$)/,
-	/^go\s+test(?:\s|$)/,
+	/^(?:bun|npm|pnpm|yarn)[ \t]+(?:run[ \t]+)?test(?:[ \t]|$)/,
+	/^(?:npx[ \t]+|bunx[ \t]+)?(?:vitest|jest)(?:[ \t]|$)/,
+	/^(?:python3?[ \t]+-m[ \t]+)?pytest(?:[ \t]|$)/,
+	/^cargo[ \t]+test(?:[ \t]|$)/,
+	/^go[ \t]+test(?:[ \t]|$)/,
 ];
-const UNUSED =
-	/^(?:(?:npx|bunx)\s+)?(?:knip|ts-prune|depcheck|vulture)(?:\s|$)/;
-const DEPS_COMMAND =
-	/^(?:npm\s+(?:ls|list)|bun\s+pm\s+ls|pnpm\s+(?:ls|list)|yarn\s+list|pip\s+(?:list|freeze)|cargo\s+tree)(?:\s|$)/;
-const BUILD = [
-	/^(?:bun|npm|pnpm|yarn)\s+(?:run\s+)?build(?:\s|$)/,
-	/^cargo\s+build(?:\s|$)/,
-	/^(?:npx\s+)?tsc(?:\s|$)/,
-	/^go\s+build(?:\s|$)/,
-];
-// rg/grep for the TODO family. The pattern may be quoted and use an
-// alternation bar, so this is matched before the compound check; the regex
-// itself allows only these tokens, so nothing else can ride along.
+// Flags and subcommands that exit 0 without running a single test.
+const TEST_NO_RUN_FLAGS = new Set([
+	"--listTests",
+	"--clearCache",
+	"--showConfig",
+	"--co",
+	"--collect-only",
+	"--version",
+	"-V",
+	"--help",
+	"-h",
+	"--no-run",
+	"--list",
+	"-list",
+	"--passWithNoTests",
+	"--if-present",
+	"--fixtures",
+	"--markers",
+	"--watch",
+	"--watchAll",
+]);
+const VITEST_NO_RUN_SUBCOMMANDS = new Set([
+	"list",
+	"bench",
+	"typecheck",
+	"watch",
+	"dev",
+]);
+const UNUSED = /^(?:(?:npx|bunx)[ \t]+)?(?:knip|ts-prune|depcheck|vulture)(?:[ \t]|$)/;
+// S36: only commands that list installed packages.
+const DEPS_COMMAND = new RegExp(
+	String.raw`^(?:npm${SP}ls|bun${SP}pm${SP}ls|pip3?${SP}list)(?:${SP}${FLAG})*$`,
+);
+// rg/grep for the TODO family. An alternation bar is allowed only inside a
+// matched quote pair; an unquoted bar is a real shell pipe and falls through
+// to the compound check. Only short flags and a few named long flags.
 const TODO_TOKEN = String.raw`(?:TODO|FIXME|HACK|XXX)`;
+const TODO_FLAGS = String.raw`(?:-[A-Za-z]+|--(?:line-number|ignore-case|count|files-with-matches|no-heading|hidden|recursive))`;
 const TODO = new RegExp(
-	String.raw`^(?:rg|grep)(?:\s+-[A-Za-z-]+)*\s+["']?${TODO_TOKEN}(?:\|${TODO_TOKEN})*["']?(?:\s+${ARG})*$`,
+	String.raw`^(?:rg|grep)(?:${SP}${TODO_FLAGS})*${SP}(?:(["'])${TODO_TOKEN}(?:\|${TODO_TOKEN})*\1|${TODO_TOKEN})(?:${SP}${PATH_ARG})*$`,
 );
 
-const DEPS_FILE = /(?:^|[/\\])(?:package\.json|package-lock\.json|bun\.lockb?|pnpm-lock\.yaml|yarn\.lock|requirements[\w.-]*\.txt|Cargo\.lock|poetry\.lock)$/i;
-const LOG_FILE = /(?:\.log$|(?:^|[/\\])logs?[/\\])/i;
+const LOG_FILE = /(?:\.log$|(?:^|[/\\])logs[/\\])/i;
 const NOTES_FILE = /(?:^|[/\\])(?:RELEASE[_-]?NOTES|CHANGELOG)(?:\.[A-Za-z]+)?$/i;
+// Files that may hold secrets never earn a line of any kind.
+const SECRET_FILE = /(?:^|[/\\])(?:\.npmrc|\.env[^/\\]*|[^/\\]*\.pem)$/i;
+/** A path that looks like a test file or a test folder. */
+export const TEST_FILE =
+	/(?:(?:^|[/\\])(?:__tests__|tests?|specs?)[/\\]|\.(?:test|spec)\.[A-Za-z0-9]+$|_test\.(?:go|py|rs)$|(?:^|[/\\])test_[^/\\]+\.py$)/i;
 
 function toolName(call: { toolName: string | undefined }): string {
 	return (call.toolName ?? "").toLowerCase();
 }
 
-function positionalCount(command: string): number {
-	return command
-		.trim()
-		.split(/\s+/)
-		.slice(2)
-		.filter((token) => !token.startsWith("-")).length;
+/**
+ * S27 vs S41. Working-tree or staged diffs are "diff"; two refs, a range
+ * (A..B, A...B) or two files (--no-index) are "compare"; a single ref other
+ * than HEAD (worktree vs another branch) is ambiguous and earns nothing.
+ * Paths after "--" never count as versions.
+ */
+function diffKind(command: string): "diff" | "compare" | null {
+	const tokens = command.trim().split(/[ \t]+/).slice(2);
+	const positional: string[] = [];
+	let noIndex = false;
+	for (const token of tokens) {
+		if (token === "--") break;
+		if (token.startsWith("--output")) return null;
+		if (token === "--no-index") {
+			noIndex = true;
+			continue;
+		}
+		if (token.startsWith("-")) continue;
+		positional.push(token);
+	}
+	if (noIndex) return positional.length === 2 ? "compare" : null;
+	if (positional.length === 0) return "diff";
+	if (positional.length === 1) {
+		const [only] = positional;
+		if (/^[A-Za-z0-9_][\w./~^@-]*?\.\.\.?[A-Za-z0-9_~^@][\w./~^@-]*$/.test(only)) {
+			return "compare";
+		}
+		return only === "HEAD" ? "diff" : null;
+	}
+	return positional.length === 2 ? "compare" : null;
 }
 
-/** Which flavor a plain shell command would earn, ignoring its outcome. */
+function testCommandRunsTests(command: string): boolean {
+	const tokens = command.trim().split(/[ \t]+/);
+	if (tokens.some((token) => TEST_NO_RUN_FLAGS.has(token.split("=")[0]))) {
+		return false;
+	}
+	const runner = tokens.findIndex((token) => token === "vitest");
+	if (runner >= 0 && VITEST_NO_RUN_SUBCOMMANDS.has(tokens[runner + 1] ?? "")) {
+		return false;
+	}
+	// `go test -c` compiles the test binary without running it.
+	if (tokens[0] === "go" && tokens.includes("-c")) return false;
+	return true;
+}
+
+/** Which line a plain shell command would earn, ignoring its outcome. */
 export function classifyFlavorCommand(command: string): FlavorKey | null {
 	const text = command.trim();
-	if (!text) return null;
+	if (!text || LINE_BREAK.test(text)) return null;
 	if (TODO.test(text)) return "todo";
 	if (COMPOUND.test(text)) return null;
-	if (HISTORY.test(text)) return "history";
+	if (HISTORY.test(text)) return text.includes("--output") ? null : "history";
 	if (BRANCH.test(text)) return "branch";
-	if (BRANCH_REVIEW.test(text)) return "branches";
-	if (DIFF.test(text)) return positionalCount(text) >= 2 ? "compare" : "diff";
-	if (TESTS.some((pattern) => pattern.test(text))) return "tests";
+	if (DIFF.test(text)) return diffKind(text);
+	if (TESTS.some((pattern) => pattern.test(text))) {
+		return testCommandRunsTests(text) ? "tests" : null;
+	}
 	if (UNUSED.test(text)) return "unused";
 	if (DEPS_COMMAND.test(text)) return "deps";
-	if (BUILD.some((pattern) => pattern.test(text))) return "build";
-	if (RECON.test(text)) return "recon";
+	if (RECON.some((pattern) => pattern.test(text))) return "recon";
 	return null;
 }
+
+// Only these keys name files; everything else (exclude globs, file_text,
+// old_text, new_text) is ignored.
+const PATH_KEYS = new Set(["path", "paths", "file", "files", "file_path", "file_paths"]);
 
 function collectPaths(value: unknown, out: string[], depth = 0): void {
 	if (depth > 4 || value == null) return;
@@ -184,61 +272,120 @@ function collectPaths(value: unknown, out: string[], depth = 0): void {
 	const record = asRecord(value);
 	if (!record) return;
 	for (const [key, inner] of Object.entries(record)) {
-		if (/path|file|name/i.test(key) || typeof inner === "object") {
-			collectPaths(inner, out, depth + 1);
-		}
+		if (PATH_KEYS.has(key)) collectPaths(inner, out, depth + 1);
 	}
 }
 
-function targetPaths(input: unknown): string[] {
+/** The files a file tool call names (read_files, editor, apply_patch). */
+export function targetPaths(toolNameValue: string, input: unknown): string[] {
+	const normalized = normalizeDisplayValue(input);
 	const paths: string[] = [];
-	collectPaths(normalizeDisplayValue(input), paths);
+	if (toolNameValue === "apply_patch") {
+		const record = asRecord(normalized);
+		const body =
+			typeof normalized === "string"
+				? normalized
+				: typeof record?.input === "string"
+					? record.input
+					: typeof record?.patch === "string"
+						? record.patch
+						: "";
+		for (const match of body.matchAll(/^\*\*\* (?:Add|Update) File: (.+)$/gm)) {
+			paths.push(match[1].trim());
+		}
+		return paths;
+	}
+	const record = asRecord(normalized);
+	// Defensive: an editor "view" is a read, never a write.
+	if (toolNameValue === "editor" && record?.command === "view") return [];
+	if (Array.isArray(normalized)) collectPaths(normalized, paths);
+	else if (record) collectPaths(record, paths);
 	return paths;
 }
 
-/** True when no record in the result reports a failure. */
-function notFailed(result: unknown): boolean {
-	if (result == null) return true;
+/**
+ * True only for a finished, successful result: present, and every record
+ * reports `success: true` with no error. A bare string (a denial such as
+ * "User rejected", an error message) is not a success, and a missing result
+ * (still running or awaiting approval) is not one yet.
+ */
+export function succeeded(result: unknown): boolean {
+	if (result == null) return false;
 	const normalized = normalizeDisplayValue(result);
 	const records = Array.isArray(normalized) ? normalized : [normalized];
+	if (records.length === 0) return false;
 	return records.every((entry) => {
 		const record = asRecord(entry);
-		return !record || (record.success !== false && !record.error);
+		return record !== null && record.success === true && !record.error;
 	});
 }
 
-function resultMentionsWarning(result: unknown): boolean {
+/** True when a run_commands result reports a failure. */
+export function reportsFailure(result: unknown): boolean {
+	if (result == null) return false;
 	const normalized = normalizeDisplayValue(result);
-	const text = typeof normalized === "string" ? normalized : JSON.stringify(normalized);
-	return /\bwarn(?:ing)?s?\b/i.test(text ?? "");
+	const records = Array.isArray(normalized) ? normalized : [normalized];
+	return records.some((entry) => {
+		const record = asRecord(entry);
+		return record !== null && (record.success === false || Boolean(record.error));
+	});
 }
 
-// Flavors that describe an inspection in progress, so they may show while the
-// call runs. Everything else waits for a confirmed exit 0.
-const INSPECTION: ReadonlySet<FlavorKey> = new Set([
-	"recon",
-	"history",
-	"diff",
-	"unused",
-	"todo",
-	"deps",
-	"branches",
-	"compare",
-]);
+// biome-ignore lint/suspicious/noControlCharactersInRegex: strips ANSI colour codes
+const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
 
 /**
- * The flavor this one tool call would earn, or null. `isFirstCall` is true
- * for the first tool call of the run (the only call that can map the repo).
+ * Positive proof that at least one test ran and passed: a pass count above
+ * zero (jest, vitest, pytest, cargo, bun, mocha) or a Go "ok pkg 0.1s" line
+ * that is not "[no tests to run]". Any non-zero failure count is not proof.
  */
-export function flavorKeyForToolCall(
+export function testsRanEvidence(output: string): boolean {
+	const text = output.replace(ANSI, "");
+	if (/\b[1-9]\d*\s+(?:tests?\s+)?fail(?:ed|ing|ures?)?\b/i.test(text)) {
+		return false;
+	}
+	for (const raw of text.split(/\r?\n/)) {
+		const line = raw.trim();
+		if (/\[no tests? to run\]|no test files|no tests? (?:found|ran)/i.test(line)) {
+			continue;
+		}
+		if (/\b[1-9]\d*\s+(?:tests?\s+)?(?:passed|passing|pass)\b/i.test(line)) {
+			return true;
+		}
+		if (/^ok\s+\S+\s+[\d.]+s\b/.test(line)) return true;
+	}
+	return false;
+}
+
+function commandOutput(result: unknown): string {
+	const normalized = normalizeDisplayValue(result);
+	const records = Array.isArray(normalized) ? normalized : [normalized];
+	const record = asRecord(records[0]);
+	return typeof record?.result === "string" ? record.result : "";
+}
+
+function line(key: FlavorKey, phase: EarnedLine["phase"]): EarnedLine {
+	const flavor = FLAVORS[key];
+	return { key, id: flavor.id, factual: flavor.factual, quip: flavor.quip, phase };
+}
+
+export type ToolCallContext = {
+	/** A test file was edited at any point in this session (S29 alibi). */
+	testFilesEdited?: boolean;
+	/** This is the first run seen in this workspace (S24). */
+	firstRunInWorkspace?: boolean;
+};
+
+/** The line this one tool call earns, or null. */
+export function earnedLineForToolCall(
 	call: {
 		toolName: string | undefined;
 		input: unknown;
 		result: unknown;
 		isError?: boolean;
 	},
-	isFirstCall = false,
-): FlavorKey | null {
+	context: ToolCallContext = {},
+): EarnedLine | null {
 	if (call.isError) return null;
 	const name = toolName(call);
 	if (name === "run_commands") {
@@ -246,52 +393,65 @@ export function flavorKeyForToolCall(
 		if (command === null) return null;
 		const key = classifyFlavorCommand(command);
 		if (key === null) return null;
-		if (key === "recon" && !isFirstCall) return null;
-		if (key === "build") {
-			return exitedZero(call.result) && resultMentionsWarning(call.result)
-				? key
-				: null;
+		switch (key) {
+			case "recon":
+			case "history":
+			case "diff":
+			case "compare":
+			case "unused":
+			case "todo":
+			case "deps":
+				// Inspections show only while the call runs.
+				if (key === "recon" && !context.firstRunInWorkspace) return null;
+				return call.result == null ? line(key, "inspection") : null;
+			case "branch":
+				return exitedZero(call.result) ? line(key, "result") : null;
+			case "tests": {
+				if (!exitedZero(call.result)) return null;
+				if (!testsRanEvidence(commandOutput(call.result))) {
+					return {
+						key,
+						id: FLAVORS.tests.id,
+						factual: TESTS_FINISHED_FACT,
+						quip: null,
+						phase: "result",
+					};
+				}
+				const earned = line(key, "result");
+				return context.testFilesEdited ? { ...earned, quip: null } : earned;
+			}
+			default:
+				return null;
 		}
-		if (INSPECTION.has(key)) {
-			return call.result == null || exitedZero(call.result) ? key : null;
-		}
-		return exitedZero(call.result) ? key : null;
 	}
 	if (name === "read_files" || name === "editor" || name === "apply_patch") {
-		if (!notFailed(call.result)) return null;
-		const paths = targetPaths(call.input);
+		const paths = targetPaths(name, call.input);
 		if (paths.length === 0) return null;
-		if (paths.some((path) => NOTES_FILE.test(path))) return "notes";
-		if (name !== "read_files") return null;
-		if (paths.some((path) => DEPS_FILE.test(path))) return "deps";
-		if (paths.some((path) => LOG_FILE.test(path))) return "logs";
+		if (paths.some((path) => SECRET_FILE.test(path))) return null;
+		if (name === "read_files") {
+			// Reading a log is an inspection: only while the read runs.
+			if (call.result != null) return null;
+			return paths.some((path) => LOG_FILE.test(path))
+				? line("logs", "inspection")
+				: null;
+		}
+		// S39: only a successful write to the release notes.
+		if (!succeeded(call.result)) return null;
+		return paths.some((path) => NOTES_FILE.test(path))
+			? line("notes", "result")
+			: null;
 	}
 	return null;
 }
 
-/**
- * Walk one run's tool calls in order and return the flavor the LAST call may
- * show. Each id shows at most once per run, and two flavor lines are always at
- * least FLAVOR_SPACING_MS apart (by the time each call started).
- */
-export function pickFlavor(
-	entries: readonly { key: FlavorKey | null; at: number }[],
-): Flavor | null {
-	const seen = new Set<FlavorKey>();
-	let lastShownAt: number | null = null;
-	let last: FlavorKey | null = null;
-	for (const { key, at } of entries) {
-		const shown =
-			key !== null &&
-			!seen.has(key) &&
-			(lastShownAt === null || at - lastShownAt >= FLAVOR_SPACING_MS);
-		if (shown && key) {
-			seen.add(key);
-			lastShownAt = at;
-		}
-		last = shown ? key : null;
-	}
-	return last ? FLAVORS[last] : null;
+/** True when this tool call edits (or tries to edit) a test file. */
+export function editsTestFile(call: {
+	toolName: string | undefined;
+	input: unknown;
+}): boolean {
+	const name = toolName(call);
+	if (name !== "editor" && name !== "apply_patch") return false;
+	return targetPaths(name, call.input).some((path) => TEST_FILE.test(path));
 }
 
 /** Guard for the one-line, 90-character rule on the quip half. */

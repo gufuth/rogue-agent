@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
 	describeReasoningRunaway,
 	type ReasoningRunawayLive,
@@ -11,7 +11,7 @@ import {
 	providerRetrySecondsLeft,
 } from "@/lib/provider-retry-notice";
 import type { RogueMascotState } from "@/lib/rogue-mascot-state";
-import { FLAVORS } from "@/lib/status-flavor";
+import { EXPOSURE_MS } from "@/lib/flavor-pacing";
 import { useCharacterLines, useUserAway } from "./environment";
 import { RogueStatusModule } from "./rogue-stage";
 
@@ -124,6 +124,7 @@ function AgentStatusImpl({
 	retryCountdown,
 	reasoningRunaway,
 	flavor,
+	onFlavorExposed,
 }: {
 	state: RogueMascotState;
 	workingDetail?: string | null;
@@ -134,10 +135,16 @@ function AgentStatusImpl({
 	/** A request thinking with no output yet; its seconds count up. */
 	reasoningRunaway?: ReasoningRunawayLive | null;
 	/**
-	 * The quip half of an event-earned character line. The factual half is
-	 * already in workingDetail (the live region); this is decoration only.
+	 * The quip half of an earned character line (working or done). The
+	 * factual half is already in the detail (the live region); this is
+	 * decoration only, and the caller has already paced it.
 	 */
 	flavor?: string | null;
+	/**
+	 * Called once the quip has been on screen for EXPOSURE_MS with the window
+	 * focused and not cut off; only then does it count as shown.
+	 */
+	onFlavorExposed?: (() => void) | null;
 }) {
 	const userAway = useUserAway();
 	const characterLines = useCharacterLines();
@@ -146,13 +153,8 @@ function AgentStatusImpl({
 		listeningDetail,
 		recoveryInBanner,
 	});
-	if (!copy) return null;
 	// Only a working agent can be "away": it keeps going while nobody watches.
 	const away = userAway && state === "working";
-	// A blurred or minimised window is not proof anyone left, so the away
-	// copy only says where the window is and that the run is still going.
-	const title = away ? "Window in the background" : copy.title;
-	const detail = away ? "The run is still active." : copy.detail;
 	const countdown =
 		retryCountdown && (state === "working" || state === "listening")
 			? retryCountdown
@@ -163,17 +165,68 @@ function AgentStatusImpl({
 		(state === "working" || state === "listening")
 			? reasoningRunaway
 			: null;
-	// One secondary line, never in approval, error or listening, never with a
-	// retry countdown or the reasoning count-up, never while the window is away.
-	// Done always carries its dry sign-off; Working carries an earned quip.
+	// One secondary line, only in working or done, never with a retry
+	// countdown or the reasoning count-up, never while the window is away.
+	// Approval and error get nothing even if a line is passed (hard cut: the
+	// line is unmounted, no fade).
 	const flavorText =
-		!characterLines || away || countdown || thinking
+		!copy || !characterLines || away || countdown || thinking
 			? null
-			: state === "done"
-				? FLAVORS.done.quip
-				: state === "working"
-					? (flavor ?? null)
-					: null;
+			: state === "working" || state === "done"
+				? (flavor ?? null)
+				: null;
+	const flavorRef = useRef<HTMLParagraphElement | null>(null);
+	// A line that would be cut off at this width is suppressed, never
+	// ellipsized. jsdom reports zero widths, so it never suppresses there.
+	const [cutOff, setCutOff] = useState(false);
+	useLayoutEffect(() => {
+		const element = flavorRef.current;
+		if (!flavorText || !element) {
+			setCutOff(false);
+			return;
+		}
+		const measure = () =>
+			setCutOff(element.scrollWidth > element.clientWidth + 1);
+		measure();
+		window.addEventListener("resize", measure);
+		return () => window.removeEventListener("resize", measure);
+	}, [flavorText]);
+	const exposedRef = useRef(onFlavorExposed);
+	exposedRef.current = onFlavorExposed;
+	// Count the quip as shown only after EXPOSURE_MS of focused, visible time.
+	useEffect(() => {
+		if (!flavorText || cutOff) return;
+		let timer: number | undefined;
+		const looking = () => !document.hidden && document.hasFocus();
+		const stop = () => {
+			if (timer !== undefined) window.clearTimeout(timer);
+			timer = undefined;
+		};
+		const start = () => {
+			stop();
+			if (!looking()) return;
+			timer = window.setTimeout(() => {
+				timer = undefined;
+				if (looking()) exposedRef.current?.();
+			}, EXPOSURE_MS);
+		};
+		start();
+		window.addEventListener("focus", start);
+		window.addEventListener("blur", stop);
+		document.addEventListener("visibilitychange", start);
+		return () => {
+			stop();
+			window.removeEventListener("focus", start);
+			window.removeEventListener("blur", stop);
+			document.removeEventListener("visibilitychange", start);
+		};
+	}, [flavorText, cutOff]);
+	if (!copy) return null;
+	// A blurred or minimised window is not proof anyone left, so the away
+	// title only says where the window is. The detail keeps the real runtime
+	// fact (Stopping, a retry, the running step).
+	const title = away ? "Window in the background" : copy.title;
+	const detail = copy.detail;
 	// The orange "Error" label lives on the Stage, beside the art's "!", where
 	// #F0782A reads 6.7:1 in both themes; on the native panel it would fail
 	// contrast in dark mode, so the title here stays in neutral body text.
@@ -219,8 +272,10 @@ function AgentStatusImpl({
 			{flavorText ? (
 				<p
 					aria-hidden="true"
-					className="mt-0.5 truncate text-xs text-muted-foreground"
+					className={`mt-1 min-w-0 select-none overflow-hidden whitespace-nowrap text-xs not-italic text-muted-foreground${cutOff ? " invisible" : ""}`}
+					data-suppressed={cutOff ? "true" : undefined}
 					data-testid="agent-status-flavor"
+					ref={flavorRef}
 				>
 					{flavorText}
 				</p>

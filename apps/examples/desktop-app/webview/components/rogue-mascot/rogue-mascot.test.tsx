@@ -510,7 +510,11 @@ describe("AgentStatus", () => {
 			module?.querySelector('[data-layer="current"][data-away] svg.ra-away.ra-enter'),
 		).not.toBeNull();
 		expect(module?.textContent).toContain("Window in the background");
-		expect(module?.textContent).toContain("The run is still active.");
+		// Away changes the title only; the real step stays in the detail.
+		expect(
+			module?.querySelector('[data-testid="agent-status-detail"]')?.textContent,
+		).toBe("Running a tool");
+		expect(module?.textContent).not.toContain("The run is still active.");
 		expect(module?.textContent).not.toContain("Working while you are away");
 
 		hasFocus = true;
@@ -582,9 +586,34 @@ describe("AgentStatus character line (copy integration v2)", () => {
 		window.localStorage.removeItem("rogue.characterLines");
 	});
 
-	it("done carries its dry sign-off, outside the live region and hidden", async () => {
+	it("keeps Stopping in the detail while the window is away", async () => {
+		vi.useFakeTimers();
+		hasFocus = false;
+		await act(async () =>
+			root.render(<AgentStatus state="working" workingDetail="Stopping" />),
+		);
+		await act(async () => {
+			vi.advanceTimersByTime(8000);
+		});
+		vi.useRealTimers();
+		expect(
+			container.querySelector('[data-testid="agent-status-title"]')?.textContent,
+		).toBe("Window in the background");
+		expect(
+			container.querySelector('[data-testid="agent-status-detail"]')?.textContent,
+		).toBe("Stopping");
+	});
+
+	it("done is plain unless the caller earned its line", async () => {
 		await act(async () => root.render(<AgentStatus state="done" />));
-		expect(flavorText()).toBe("No victory lap.");
+		expect(flavorText()).toBeUndefined();
+	});
+
+	it("done shows an earned line, outside the live region and hidden", async () => {
+		await act(async () =>
+			root.render(<AgentStatus flavor="You have the last word." state="done" />),
+		);
+		expect(flavorText()).toBe("You have the last word.");
 		const flavor = container.querySelector('[data-testid="agent-status-flavor"]');
 		expect(flavor?.getAttribute("aria-hidden")).toBe("true");
 		expect(flavor?.closest("[aria-live]")).toBeNull();
@@ -614,7 +643,104 @@ describe("AgentStatus character line (copy integration v2)", () => {
 
 	it("is hidden when Character lines is switched off", async () => {
 		window.localStorage.setItem("rogue.characterLines", "off");
-		await act(async () => root.render(<AgentStatus state="done" />));
+		await act(async () =>
+			root.render(<AgentStatus flavor="You have the last word." state="done" />),
+		);
+		expect(flavorText()).toBeUndefined();
+	});
+
+	it("cannot be selected or copied with the transcript", async () => {
+		await act(async () =>
+			root.render(
+				<AgentStatus flavor="The past has paperwork." state="working" workingDetail="Checking commit history." />,
+			),
+		);
+		const flavor = container.querySelector('[data-testid="agent-status-flavor"]');
+		expect(flavor?.className).toContain("select-none");
+		expect(flavor?.className).not.toContain("truncate");
+	});
+
+	it("is suppressed, never ellipsized, when it would be cut off", async () => {
+		const scroll = vi
+			.spyOn(HTMLElement.prototype, "scrollWidth", "get")
+			.mockReturnValue(400);
+		const client = vi
+			.spyOn(HTMLElement.prototype, "clientWidth", "get")
+			.mockReturnValue(120);
+		const exposed = vi.fn();
+		vi.useFakeTimers();
+		try {
+			await act(async () =>
+				root.render(
+					<AgentStatus flavor="The past has paperwork." onFlavorExposed={exposed} state="working" workingDetail="Checking commit history." />,
+				),
+			);
+			const flavor = container.querySelector('[data-testid="agent-status-flavor"]');
+			expect(flavor?.getAttribute("data-suppressed")).toBe("true");
+			expect(flavor?.className).toContain("invisible");
+			await act(async () => {
+				vi.advanceTimersByTime(5000);
+			});
+			// A suppressed line is never counted as shown.
+			expect(exposed).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+			scroll.mockRestore();
+			client.mockRestore();
+		}
+	});
+
+	it("counts as shown only after 1.5 s with the window focused", async () => {
+		const exposed = vi.fn();
+		vi.useFakeTimers();
+		try {
+			await act(async () =>
+				root.render(
+					<AgentStatus flavor="The past has paperwork." onFlavorExposed={exposed} state="working" workingDetail="Checking commit history." />,
+				),
+			);
+			await act(async () => {
+				vi.advanceTimersByTime(1400);
+			});
+			expect(exposed).not.toHaveBeenCalled();
+			await act(async () => {
+				vi.advanceTimersByTime(200);
+			});
+			expect(exposed).toHaveBeenCalledTimes(1);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("does not count while the window is not focused", async () => {
+		const exposed = vi.fn();
+		hasFocus = false;
+		vi.useFakeTimers();
+		try {
+			await act(async () =>
+				root.render(
+					<AgentStatus flavor="The past has paperwork." onFlavorExposed={exposed} state="working" workingDetail="Checking commit history." />,
+				),
+			);
+			await act(async () => {
+				vi.advanceTimersByTime(3000);
+			});
+			expect(exposed).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("is cut at once when approval arrives", async () => {
+		await act(async () =>
+			root.render(
+				<AgentStatus flavor="The past has paperwork." state="working" workingDetail="Checking commit history." />,
+			),
+		);
+		expect(flavorText()).toBe("The past has paperwork.");
+		await act(async () =>
+			root.render(<AgentStatus flavor="The past has paperwork." state="approval" />),
+		);
 		expect(flavorText()).toBeUndefined();
 	});
 
