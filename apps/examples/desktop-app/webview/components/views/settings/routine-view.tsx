@@ -1210,8 +1210,8 @@ export function RoutineSchedulesContent({
 				<PageEmptyState>Loading schedules...</PageEmptyState>
 			) : sortedSchedules.length === 0 ? (
 				<PageEmptyState>
-					No schedules yet. Start from a suggestion below, or create your own
-					with New Schedule.
+					No schedules yet. The calendar&apos;s keeping a low profile. Start
+					from a suggestion below, or create your own with New Schedule.
 				</PageEmptyState>
 			) : (
 				<div className="flex flex-col gap-3">
@@ -1989,6 +1989,26 @@ export function RoutineSchedulesContent({
 								placeholder="automation,review"
 							/>
 						</div>
+					</div>
+
+					{/* Plain disclosure of existing behavior (cron-runner sets
+					    autoApprove for scheduled runs). The command floor still
+					    blocks the safety list and asks for protected paths and
+					    risky commands, so the sentence says "may stop". */}
+					<div
+						className="rounded-md border bg-muted/40 px-3 py-2 text-sm"
+						data-testid="schedule-auto-approve-notice"
+						role="note"
+					>
+						<p className="font-medium text-foreground">
+							Scheduled runs approve tool calls on their own.
+						</p>
+						<p className="text-muted-foreground">
+							Nothing asks you first when a schedule runs, including commands
+							and file edits. Blocked commands never run, and protected paths
+							or risky commands may stop the run. Rogue Agent must be open for
+							it to run.
+						</p>
 					</div>
 
 					{createFormError && (

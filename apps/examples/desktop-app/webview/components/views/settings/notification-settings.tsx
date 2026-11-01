@@ -3,8 +3,10 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
 	useAnimateMascot,
+	useCharacterLines,
 	useReducedMotion,
 	writeAnimateMascot,
+	writeCharacterLines,
 } from "@/components/rogue-mascot/environment";
 import {
 	DESKTOP_NOTIFICATION_EVENT_TYPES,
@@ -194,6 +196,29 @@ export function AnimateMascotSetting() {
 				checked={animate && !systemReduced}
 				disabled={systemReduced}
 				onCheckedChange={writeAnimateMascot}
+			/>
+		</div>
+	);
+}
+
+/** The secondary line under the run status: on by default, off is fully plain. */
+export function CharacterLinesSetting() {
+	const on = useCharacterLines();
+	return (
+		<div className="flex items-center justify-between gap-5 border-b py-4 max-[720px]:flex-col max-[720px]:items-stretch">
+			<div className="flex flex-col gap-1">
+				<p className="text-base font-semibold text-foreground">
+					Character lines in status
+				</p>
+				<p className="text-sm text-muted-foreground">
+					A short dry line under the run status for a few specific steps.
+					Turn off for plain status only.
+				</p>
+			</div>
+			<Switch
+				aria-label="Character lines in status"
+				checked={on}
+				onCheckedChange={writeCharacterLines}
 			/>
 		</div>
 	);

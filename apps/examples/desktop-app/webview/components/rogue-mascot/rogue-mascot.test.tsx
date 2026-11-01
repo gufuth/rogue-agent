@@ -573,3 +573,62 @@ describe("agentStatusCopy (copy integration v1.2)", () => {
 	});
 });
 
+
+describe("AgentStatus character line (copy integration v2)", () => {
+	const flavorText = () =>
+		container.querySelector('[data-testid="agent-status-flavor"]')?.textContent;
+
+	afterEach(() => {
+		window.localStorage.removeItem("rogue.characterLines");
+	});
+
+	it("done carries its dry sign-off, outside the live region and hidden", async () => {
+		await act(async () => root.render(<AgentStatus state="done" />));
+		expect(flavorText()).toBe("No victory lap.");
+		const flavor = container.querySelector('[data-testid="agent-status-flavor"]');
+		expect(flavor?.getAttribute("aria-hidden")).toBe("true");
+		expect(flavor?.closest("[aria-live]")).toBeNull();
+		expect(
+			container.querySelector('[data-testid="agent-status-detail"]')?.textContent,
+		).toBe("The result is above.");
+	});
+
+	it("shows an earned quip only while working", async () => {
+		await act(async () =>
+			root.render(
+				<AgentStatus flavor="The past has paperwork." state="working" workingDetail="Checking commit history." />,
+			),
+		);
+		expect(flavorText()).toBe("The past has paperwork.");
+	});
+
+	it.each(["approval", "error", "listening", "idle"] as const)(
+		"never shows a line in %s",
+		async (state) => {
+			await act(async () =>
+				root.render(<AgentStatus flavor="The past has paperwork." state={state} />),
+			);
+			expect(flavorText()).toBeUndefined();
+		},
+	);
+
+	it("is hidden when Character lines is switched off", async () => {
+		window.localStorage.setItem("rogue.characterLines", "off");
+		await act(async () => root.render(<AgentStatus state="done" />));
+		expect(flavorText()).toBeUndefined();
+	});
+
+	it("is hidden under a provider retry countdown", async () => {
+		await act(async () =>
+			root.render(
+				<AgentStatus
+					flavor="The past has paperwork."
+					retryCountdown={{ label: "x", wait: { attempt: 1, maxAttempts: 3, delayMs: 5000 }, receivedAt: Date.now() } as never}
+					state="working"
+					workingDetail="Provider busy."
+				/>,
+			),
+		);
+		expect(flavorText()).toBeUndefined();
+	});
+});

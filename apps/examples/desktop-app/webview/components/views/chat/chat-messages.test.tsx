@@ -2497,6 +2497,8 @@ describe("ChatMessages thinking indicator", () => {
 		container.querySelector<HTMLElement>('[data-testid="agent-status"]');
 	const stripDetail = () =>
 		container.querySelector('[data-testid="agent-status-detail"]')?.textContent;
+	const stripFlavor = () =>
+		container.querySelector('[data-testid="agent-status-flavor"]')?.textContent;
 
 	it("shows the strip, not a duplicate Thinking row, while starting", async () => {
 		await renderMessages([userMessage], { status: "starting" });
@@ -2680,7 +2682,41 @@ describe("ChatMessages thinking indicator", () => {
 				[userMessage, toolMessage("run_commands", { commands: ["git log -3"] }, null)],
 				{ status: "running" },
 			);
-			expect(stripDetail()).toBe("Checking commit history. The past has paperwork.");
+			expect(stripDetail()).toBe("Checking commit history.");
+			expect(stripFlavor()).toBe("The past has paperwork.");
+		});
+
+		it("keeps the quip out of the live region and hidden from screen readers", async () => {
+			await renderMessages(
+				[userMessage, toolMessage("run_commands", { commands: ["git log -3"] }, null)],
+				{ status: "running" },
+			);
+			const flavor = container.querySelector('[data-testid="agent-status-flavor"]');
+			expect(flavor?.getAttribute("aria-hidden")).toBe("true");
+			expect(flavor?.closest('[aria-live]')).toBeNull();
+			expect(
+				container.querySelector('[aria-live="polite"]')?.textContent,
+			).not.toContain("paperwork");
+		});
+
+		it("is fully plain when Character lines is switched off", async () => {
+			window.localStorage.setItem("rogue.characterLines", "off");
+			try {
+				await renderMessages(
+					[userMessage, toolMessage("run_commands", { commands: ["git log -3"] }, null)],
+					{ status: "running" },
+				);
+				expect(stripDetail()).toBe("Running a command");
+				expect(stripFlavor()).toBeUndefined();
+			} finally {
+				window.localStorage.removeItem("rogue.characterLines");
+			}
+		});
+
+		it("never shows a quip when the run has finished or errored", async () => {
+			const tests = toolMessage("run_commands", { commands: ["npm test"] }, ok);
+			await renderMessages([userMessage, tests], { status: "error" });
+			expect(stripFlavor()).toBeUndefined();
 		});
 
 		it("shows the test line only after a confirmed exit 0", async () => {
@@ -2696,17 +2732,20 @@ describe("ChatMessages thinking indicator", () => {
 			await renderMessages([userMessage, toolMessage("run_commands", call, ok)], {
 				status: "running",
 			});
-			expect(stripDetail()).toBe("Tests passed. The alibi holds.");
+			expect(stripDetail()).toBe("Tests passed.");
+			expect(stripFlavor()).toBe("The alibi holds.");
 			expect(strip()?.getAttribute("data-mascot-state")).toBe("working");
 		});
 
 		it("shows the branch line after exit 0, once per run", async () => {
 			const branch = toolMessage("run_commands", { commands: ["git switch -c topic"] }, ok);
 			await renderMessages([userMessage, branch], { status: "running" });
-			expect(stripDetail()).toBe("Branch created. Best to keep things compartmentalized.");
+			expect(stripDetail()).toBe("Branch created.");
+			expect(stripFlavor()).toBe("Best to keep things compartmentalized.");
 			const again = toolMessage("run_commands", { commands: ["git checkout -b other"] }, ok, 3);
 			await renderMessages([userMessage, branch, again], { status: "running" });
 			expect(stripDetail()).toBe("Thinking");
+			expect(stripFlavor()).toBeUndefined();
 		});
 
 		it("lets Stopping and the runtime's activity label beat any line", async () => {
@@ -2718,6 +2757,7 @@ describe("ChatMessages thinking indicator", () => {
 				activityLabel: "Provider busy. Retrying (attempt 3 of 6).",
 			});
 			expect(stripDetail()).toBe("Provider busy. Retrying (attempt 3 of 6).");
+			expect(stripFlavor()).toBeUndefined();
 		});
 
 		it("never shows a line in the approval strip", async () => {

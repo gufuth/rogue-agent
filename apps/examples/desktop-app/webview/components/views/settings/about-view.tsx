@@ -46,7 +46,7 @@ function UpdateRow() {
 		>
 			<p className="text-base font-semibold text-foreground">Updates</p>
 			<p className="text-sm text-muted-foreground">
-				Rogue Agent does not update itself and never checks for updates. To
+				Updates are manual. Rogue Agent doesn&apos;t check for new releases. To
 				upgrade, run a newer installer over this one. Your settings, sessions
 				and key stay where they are.
 			</p>
@@ -76,6 +76,9 @@ function IdentityRow() {
 						</p>
 						<p className="ra-about-stage__caption">
 							Give it the task, then go do something else.
+						</p>
+						<p className="ra-about-stage__caption" data-testid="about-secondary">
+							Built to work. Not to make a scene.
 						</p>
 					</div>
 				}

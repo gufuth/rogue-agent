@@ -116,6 +116,46 @@ export function useAnimateMascot(): boolean {
 	return useSyncExternalStore(subscribeAnimate, readAnimateMascot, () => true);
 }
 
+const CHARACTER_KEY = "rogue.characterLines";
+const CHARACTER_EVENT = "rogue-character-lines-change";
+
+/** The saved "Character lines in status" choice; on unless turned off. */
+export function readCharacterLines(): boolean {
+	try {
+		return window.localStorage.getItem(CHARACTER_KEY) !== "off";
+	} catch {
+		return true;
+	}
+}
+
+export function writeCharacterLines(on: boolean): void {
+	try {
+		window.localStorage.setItem(CHARACTER_KEY, on ? "on" : "off");
+	} catch {
+		// Storage can be blocked; the choice then lasts until reload.
+	}
+	window.dispatchEvent(new Event(CHARACTER_EVENT));
+}
+
+function subscribeCharacter(listener: () => void): () => void {
+	if (typeof window === "undefined") return () => undefined;
+	window.addEventListener(CHARACTER_EVENT, listener);
+	window.addEventListener("storage", listener);
+	return () => {
+		window.removeEventListener(CHARACTER_EVENT, listener);
+		window.removeEventListener("storage", listener);
+	};
+}
+
+/** Whether the status strip may show its secondary character line. */
+export function useCharacterLines(): boolean {
+	return useSyncExternalStore(
+		subscribeCharacter,
+		readCharacterLines,
+		() => true,
+	);
+}
+
 /**
  * True when motion should not play: the system asks for reduced motion, or the
  * user turned "Animate mascot" off. Without matchMedia (tests, old hosts)

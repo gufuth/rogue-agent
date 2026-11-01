@@ -484,9 +484,16 @@ export function SessionsView({ activeSessionId, history }: SessionsViewProps) {
 										variant="panel"
 									/>
 								) : null}
-								{history.threads.length === 0
-									? "No sessions yet."
-									: "No sessions match the current filters."}
+								{history.threads.length === 0 ? (
+									<span>
+										No sessions yet.{" "}
+										<span data-testid="sessions-empty-detail">
+											A remarkably clean record.
+										</span>
+									</span>
+								) : (
+									"No sessions match the current filters."
+								)}
 							</div>
 						) : null}
 						{visibleThreads.map((thread) => {

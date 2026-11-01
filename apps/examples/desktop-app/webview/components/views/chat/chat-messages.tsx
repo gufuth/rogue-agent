@@ -10,8 +10,9 @@ import {
 	MessageScrollerViewport,
 } from "@cline/ui/components/message-scroller";
 import { Loader2 } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentStatus } from "@/components/rogue-mascot/agent-status";
+import { useCharacterLines } from "@/components/rogue-mascot/environment";
 import { summarizeLatestTurn } from "@/components/rogue-mascot/latest-turn";
 import {
 	AlertDialog,
@@ -45,10 +46,12 @@ import {
 import { formatRunError } from "@/lib/run-error";
 import type { SessionImportTool } from "@/lib/session-import";
 import {
-	pickSpyLine,
-	spyLineKeyForToolCall,
-	stepLabelForTool,
-} from "@/lib/step-status";
+	FLAVORS,
+	type Flavor,
+	flavorKeyForToolCall,
+	pickFlavor,
+} from "@/lib/status-flavor";
+import { stepLabelForTool } from "@/lib/step-status";
 import { formatTurnUsage, turnUsageTitle } from "@/lib/turn-usage";
 import { cn } from "@/lib/utils";
 import { CheckpointRestoreDialog } from "./checkpoint-restore-dialog";
@@ -221,31 +224,37 @@ function ChatMessagesImpl({
 		[lastConversationMessage],
 	);
 	// Plain step label for the tool that is running now, and the rare
-	// event-gated line for a single git/test command (lib/step-status.ts). Both
-	// only describe the last tool call of the current run.
+	// event-earned character line (lib/status-flavor.ts). Both only describe
+	// the last tool call of the current run.
 	const lastToolStep = useMemo(() => {
 		if (lastConversationMessage?.role !== "tool") return null;
 		const lastUser = messages.findLastIndex(
 			(message) => message.role === "user" && !isMachineryUserMessage(message),
 		);
-		const keys = messages.slice(lastUser + 1).flatMap((message) => {
-			if (message.role !== "tool") return [];
-			const payload = parseToolPayload(message.content);
-			return [
-				spyLineKeyForToolCall({
-					toolName: message.meta?.toolName || payload?.toolName,
-					input: payload?.input,
-					result: payload?.result,
-					isError: payload?.isError,
-				}),
-			];
-		});
+		const entries = messages
+			.slice(lastUser + 1)
+			.filter((message) => message.role === "tool")
+			.map((message, index) => {
+				const payload = parseToolPayload(message.content);
+				return {
+					key: flavorKeyForToolCall(
+						{
+							toolName: message.meta?.toolName || payload?.toolName,
+							input: payload?.input,
+							result: payload?.result,
+							isError: payload?.isError,
+						},
+						index === 0,
+					),
+					at: message.createdAt,
+				};
+			});
 		const payload = parseToolPayload(lastConversationMessage.content);
 		return {
 			label: stepLabelForTool(
 				lastConversationMessage.meta?.toolName || payload?.toolName,
 			),
-			spyLine: pickSpyLine(keys),
+			flavor: pickFlavor(entries),
 		};
 	}, [messages, lastConversationMessage]);
 	const isAwaitingFirstOutput =
@@ -359,13 +368,59 @@ function ChatMessagesImpl({
 	// puts that wait in activityLabel ("Provider busy. Retrying
 	// (attempt 3 of 6)."), cleared when the resend goes through. The app's own
 	// retry resend is named from the transcript below.
+	const characterLines = useCharacterLines();
+	// "Connection restored" (S33-01): the provider retry notice cleared while
+	// the run is still going, so the resend went through. Once per run, shown
+	// for a few seconds, never over any other runtime detail.
+	const runIndex = useMemo(
+		() =>
+			messages.findLastIndex(
+				(message) =>
+					message.role === "user" && !isMachineryUserMessage(message),
+			),
+		[messages],
+	);
+	const previousActivityLabel = useRef(activityLabel);
+	const restoredRun = useRef<number | null>(null);
+	const [restoredVisible, setRestoredVisible] = useState(false);
+	useEffect(() => {
+		const previous = previousActivityLabel.current;
+		previousActivityLabel.current = activityLabel;
+		if (
+			previous &&
+			/retry/i.test(previous) &&
+			!activityLabel &&
+			status === "running" &&
+			restoredRun.current !== runIndex
+		) {
+			restoredRun.current = runIndex;
+			setRestoredVisible(true);
+		}
+	}, [activityLabel, status, runIndex]);
+	useEffect(() => {
+		if (!restoredVisible) return;
+		const timer = window.setTimeout(() => setRestoredVisible(false), 6000);
+		return () => window.clearTimeout(timer);
+	}, [restoredVisible]);
+	// An earned character line only when nothing truer is on the strip.
+	const earnedFlavor: Flavor | null =
+		characterLines &&
+		status === "running" &&
+		!startingLabel &&
+		!activityLabel &&
+		!streamingMessageId &&
+		!latestTurn.isAwaitingRetryResend
+			? restoredVisible
+				? FLAVORS.restored
+				: (lastToolStep?.flavor ?? null)
+			: null;
 	const mascotWorkingDetail =
 		status === "stopping"
 			? "Stopping"
 			: (startingLabel ??
 				activityLabel ??
-				(lastToolStep?.spyLine && !streamingMessageId
-					? lastToolStep.spyLine
+				(earnedFlavor
+					? earnedFlavor.factual
 					: lastToolInProgress
 						? (lastToolStep?.label ?? "Running a tool")
 						: streamingMessageId
@@ -1012,6 +1067,7 @@ function ChatMessagesImpl({
 								<AgentStatus
 									listeningDetail={startingLabel ?? activityLabel}
 									recoveryInBanner={isFailureBannerKind(routingBannerKind)}
+									flavor={earnedFlavor?.quip ?? null}
 									reasoningRunaway={liveReasoningRunaway}
 									retryCountdown={liveRetryCountdown}
 									state={mascotState}

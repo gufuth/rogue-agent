@@ -8,6 +8,21 @@ import { RogueFigure } from "./rogue-figure";
 /** Sent by the native close handler when a plain quit starts. */
 export const SIGNOFF_EVENT = "rogue-signoff";
 
+/** S17-02, S17-04, S17-06: one is picked at random for each quit. */
+export const SIGNOFF_LINES = [
+	{ title: "I'll see myself out.", detail: "Closing the app." },
+	{ title: "End of shift.", detail: "Closing up." },
+	{ title: "I'm out.", detail: "Until there's more work." },
+] as const;
+
+export function pickSignoffLine(random: () => number = Math.random) {
+	const index = Math.min(
+		SIGNOFF_LINES.length - 1,
+		Math.floor(random() * SIGNOFF_LINES.length),
+	);
+	return SIGNOFF_LINES[index];
+}
+
 function finishQuit(): void {
 	void desktopClient.invoke("quit_app").catch(() => {
 		// The native side quits on its own timer if this call fails.
@@ -23,6 +38,9 @@ function finishQuit(): void {
 export function SignoffOverlay() {
 	const reducedMotion = useReducedMotion();
 	const [leaving, setLeaving] = useState(false);
+	const [line, setLine] = useState<(typeof SIGNOFF_LINES)[number]>(
+		SIGNOFF_LINES[0],
+	);
 
 	useEffect(() => {
 		if (!isTauriAvailable()) return;
@@ -33,7 +51,10 @@ export function SignoffOverlay() {
 				const stop = await listen<void>(SIGNOFF_EVENT, () => {
 					// A hidden window never plays the walk-off (animations pause).
 					if (reducedMotion || document.hidden) finishQuit();
-					else setLeaving(true);
+					else {
+						setLine(pickSignoffLine());
+						setLeaving(true);
+					}
 				});
 				if (disposed) stop();
 				else unlisten = stop;
@@ -72,13 +93,13 @@ export function SignoffOverlay() {
 				className="text-sm"
 				style={{ color: "var(--ra-stage-copy)", opacity: 0.8 }}
 			>
-				{"I'll see myself out."}
+				{line.title}
 			</p>
 			<p
 				className="text-xs"
 				style={{ color: "var(--ra-stage-copy)", opacity: 0.6 }}
 			>
-				Closing the app.
+				{line.detail}
 			</p>
 		</div>
 	);

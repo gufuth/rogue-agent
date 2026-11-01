@@ -11,7 +11,8 @@ import {
 	providerRetrySecondsLeft,
 } from "@/lib/provider-retry-notice";
 import type { RogueMascotState } from "@/lib/rogue-mascot-state";
-import { useUserAway } from "./environment";
+import { FLAVORS } from "@/lib/status-flavor";
+import { useCharacterLines, useUserAway } from "./environment";
 import { RogueStatusModule } from "./rogue-stage";
 
 export type AgentStatusCopy = {
@@ -122,6 +123,7 @@ function AgentStatusImpl({
 	recoveryInBanner,
 	retryCountdown,
 	reasoningRunaway,
+	flavor,
 }: {
 	state: RogueMascotState;
 	workingDetail?: string | null;
@@ -131,8 +133,14 @@ function AgentStatusImpl({
 	retryCountdown?: ProviderRetryCountdown | null;
 	/** A request thinking with no output yet; its seconds count up. */
 	reasoningRunaway?: ReasoningRunawayLive | null;
+	/**
+	 * The quip half of an event-earned character line. The factual half is
+	 * already in workingDetail (the live region); this is decoration only.
+	 */
+	flavor?: string | null;
 }) {
 	const userAway = useUserAway();
+	const characterLines = useCharacterLines();
 	const copy = agentStatusCopy(state, {
 		workingDetail,
 		listeningDetail,
@@ -155,6 +163,17 @@ function AgentStatusImpl({
 		(state === "working" || state === "listening")
 			? reasoningRunaway
 			: null;
+	// One secondary line, never in approval, error or listening, never with a
+	// retry countdown or the reasoning count-up, never while the window is away.
+	// Done always carries its dry sign-off; Working carries an earned quip.
+	const flavorText =
+		!characterLines || away || countdown || thinking
+			? null
+			: state === "done"
+				? FLAVORS.done.quip
+				: state === "working"
+					? (flavor ?? null)
+					: null;
 	// The orange "Error" label lives on the Stage, beside the art's "!", where
 	// #F0782A reads 6.7:1 in both themes; on the native panel it would fail
 	// contrast in dark mode, so the title here stays in neutral body text.
@@ -197,6 +216,15 @@ function AgentStatusImpl({
 					)}
 				</p>
 			</div>
+			{flavorText ? (
+				<p
+					aria-hidden="true"
+					className="mt-0.5 truncate text-xs text-muted-foreground"
+					data-testid="agent-status-flavor"
+				>
+					{flavorText}
+				</p>
+			) : null}
 		</RogueStatusModule>
 	);
 }

@@ -57,5 +57,14 @@ describe("AboutContent", () => {
 		expect(identity?.textContent).toContain(
 			"Give it the task, then go do something else.",
 		);
+		expect(identity?.textContent).toContain(
+			"Built to work. Not to make a scene.",
+		);
+	});
+	it("says plainly that updates are manual", async () => {
+		await act(async () => root.render(<AboutContent />));
+		expect(
+			container.querySelector('[data-testid="about-updates"]')?.textContent,
+		).toContain("Updates are manual. Rogue Agent doesn't check for new releases.");
 	});
 });
