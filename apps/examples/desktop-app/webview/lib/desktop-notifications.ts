@@ -330,8 +330,8 @@ export function watchDesktopNotifications(): () => void {
 			void notify({
 				eventType: "taskCompletion",
 				sessionId,
-				title: "Task completed",
-				body: "Rogue Agent finished working and the result is ready.",
+				title: "Run finished",
+				body: "Rogue Agent finished this run. Check the result.",
 			});
 			return;
 		}

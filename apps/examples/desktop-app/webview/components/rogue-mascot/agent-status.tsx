@@ -52,7 +52,7 @@ export function agentStatusCopy(
 				detail: "Nothing runs until you choose Approve or Reject.",
 			};
 		case "done":
-			return { title: "Done", detail: "The result is above." };
+			return { title: "Run finished", detail: "The result is above." };
 		case "error":
 			return {
 				title: "Error",
@@ -141,6 +141,10 @@ function AgentStatusImpl({
 	if (!copy) return null;
 	// Only a working agent can be "away": it keeps going while nobody watches.
 	const away = userAway && state === "working";
+	// A blurred or minimised window is not proof anyone left, so the away
+	// copy only says where the window is and that the run is still going.
+	const title = away ? "Window in the background" : copy.title;
+	const detail = away ? "The run is still active." : copy.detail;
 	const countdown =
 		retryCountdown && (state === "working" || state === "listening")
 			? retryCountdown
@@ -167,7 +171,7 @@ function AgentStatusImpl({
 					className="font-semibold text-foreground"
 					data-testid="agent-status-title"
 				>
-					{away ? "Working while you are away" : copy.title}
+					{title}
 				</p>
 				<p className="text-foreground" data-testid="agent-status-detail">
 					{countdown ? (
@@ -177,7 +181,7 @@ function AgentStatusImpl({
 							<span aria-hidden="true" data-testid="agent-status-countdown">
 								<ProviderRetryCountdownText countdown={countdown} />
 							</span>
-							<span className="sr-only">{copy.detail}</span>
+							<span className="sr-only">{detail}</span>
 						</>
 					) : thinking ? (
 						<>
@@ -186,10 +190,10 @@ function AgentStatusImpl({
 							<span aria-hidden="true" data-testid="agent-status-thinking">
 								<ReasoningRunawayText live={thinking} />
 							</span>
-							<span className="sr-only">{copy.detail}</span>
+							<span className="sr-only">{detail}</span>
 						</>
 					) : (
-						copy.detail
+						detail
 					)}
 				</p>
 			</div>

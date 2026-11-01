@@ -2643,6 +2643,104 @@ describe("ChatMessages thinking indicator", () => {
 		expect(container.textContent).not.toContain("Thinking...");
 	});
 
+	describe("plain step labels and event-gated lines", () => {
+		const toolMessage = (
+			toolName: string,
+			input: unknown,
+			result: unknown,
+			createdAt = 2,
+		): ChatMessage => ({
+			id: `tool-${createdAt}`,
+			sessionId: "session-1",
+			role: "tool",
+			content: JSON.stringify({ toolName, input, result }),
+			createdAt,
+			...(result == null ? { meta: { hookEventName: "tool_call_start" } } : {}),
+		});
+		const ok = [{ query: "x", result: "out", success: true }];
+		const failed = [
+			{ query: "x", result: "", error: "Command exited with code 1", success: false },
+		];
+
+		it("names the running tool in plain words, falling back for unknown names", async () => {
+			await renderMessages(
+				[userMessage, toolMessage("read_files", { paths: ["a.ts"] }, null)],
+				{ status: "running" },
+			);
+			expect(stripDetail()).toBe("Reading files");
+			await renderMessages(
+				[userMessage, toolMessage("mystery_tool", {}, null)],
+				{ status: "running" },
+			);
+			expect(stripDetail()).toBe("Running a tool");
+		});
+
+		it("shows the commit-history line while git log runs", async () => {
+			await renderMessages(
+				[userMessage, toolMessage("run_commands", { commands: ["git log -3"] }, null)],
+				{ status: "running" },
+			);
+			expect(stripDetail()).toBe("Checking commit history. The past has paperwork.");
+		});
+
+		it("shows the test line only after a confirmed exit 0", async () => {
+			const call = { commands: ["npm test"] };
+			await renderMessages([userMessage, toolMessage("run_commands", call, null)], {
+				status: "running",
+			});
+			expect(stripDetail()).toBe("Running a command");
+			await renderMessages([userMessage, toolMessage("run_commands", call, failed)], {
+				status: "running",
+			});
+			expect(stripDetail()).toBe("Thinking");
+			await renderMessages([userMessage, toolMessage("run_commands", call, ok)], {
+				status: "running",
+			});
+			expect(stripDetail()).toBe("Tests passed. The alibi holds.");
+			expect(strip()?.getAttribute("data-mascot-state")).toBe("working");
+		});
+
+		it("shows the branch line after exit 0, once per run", async () => {
+			const branch = toolMessage("run_commands", { commands: ["git switch -c topic"] }, ok);
+			await renderMessages([userMessage, branch], { status: "running" });
+			expect(stripDetail()).toBe("Branch created. Best to keep things compartmentalized.");
+			const again = toolMessage("run_commands", { commands: ["git checkout -b other"] }, ok, 3);
+			await renderMessages([userMessage, branch, again], { status: "running" });
+			expect(stripDetail()).toBe("Thinking");
+		});
+
+		it("lets Stopping and the runtime's activity label beat any line", async () => {
+			const tests = toolMessage("run_commands", { commands: ["npm test"] }, ok);
+			await renderMessages([userMessage, tests], { status: "stopping" });
+			expect(stripDetail()).toBe("Stopping");
+			await renderMessages([userMessage, tests], {
+				status: "running",
+				activityLabel: "Provider busy. Retrying (attempt 3 of 6).",
+			});
+			expect(stripDetail()).toBe("Provider busy. Retrying (attempt 3 of 6).");
+		});
+
+		it("never shows a line in the approval strip", async () => {
+			await renderMessages(
+				[userMessage, toolMessage("run_commands", { commands: ["npm test"] }, ok)],
+				{
+					status: "running",
+					pendingToolApprovals: [
+						{
+							requestId: "req-1",
+							sessionId: "session-1",
+							createdAt: new Date(1).toISOString(),
+							toolCallId: "call-1",
+							toolName: "run_commands",
+						},
+					],
+				},
+			);
+			expect(strip()?.getAttribute("data-mascot-state")).toBe("approval");
+			expect(strip()?.textContent).not.toContain("alibi");
+		});
+	});
+
 	it("names a pending provider resend in the Working strip", async () => {
 		await renderMessages([userMessage], {
 			status: "running",

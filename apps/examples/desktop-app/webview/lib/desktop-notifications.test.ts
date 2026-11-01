@@ -125,7 +125,7 @@ describe("desktop notifications", () => {
 		expect(mocks.invoke).toHaveBeenCalledWith(
 			"show_session_notification",
 			expect.objectContaining({
-				title: "Task completed",
+				title: "Run finished",
 				sessionId: "session-2",
 			}),
 		);

@@ -22,8 +22,8 @@ const EVENT_COPY: Record<
 	{ label: string; description: string }
 > = {
 	taskCompletion: {
-		label: "Task completed",
-		description: "When Rogue Agent finishes a task or turn.",
+		label: "Run finished",
+		description: "When Rogue Agent finishes a run.",
 	},
 	approvalNeeded: {
 		label: "Approval needed",

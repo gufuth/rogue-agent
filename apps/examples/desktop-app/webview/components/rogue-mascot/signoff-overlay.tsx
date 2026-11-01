@@ -72,7 +72,13 @@ export function SignoffOverlay() {
 				className="text-sm"
 				style={{ color: "var(--ra-stage-copy)", opacity: 0.8 }}
 			>
-				Signing off.
+				{"I'll see myself out."}
+			</p>
+			<p
+				className="text-xs"
+				style={{ color: "var(--ra-stage-copy)", opacity: 0.6 }}
+			>
+				Closing the app.
 			</p>
 		</div>
 	);

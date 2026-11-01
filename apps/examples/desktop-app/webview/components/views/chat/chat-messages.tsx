@@ -44,6 +44,11 @@ import {
 } from "@/lib/rogue-mascot-state";
 import { formatRunError } from "@/lib/run-error";
 import type { SessionImportTool } from "@/lib/session-import";
+import {
+	pickSpyLine,
+	spyLineKeyForToolCall,
+	stepLabelForTool,
+} from "@/lib/step-status";
 import { formatTurnUsage, turnUsageTitle } from "@/lib/turn-usage";
 import { cn } from "@/lib/utils";
 import { CheckpointRestoreDialog } from "./checkpoint-restore-dialog";
@@ -65,7 +70,10 @@ import {
 	type ToolApprovalRequestItem,
 } from "./messages/tool-approval-panel";
 import { ToolMessageBlock } from "./messages/tool-message-block";
-import { buildToolPresentation } from "./messages/tool-summaries";
+import {
+	buildToolPresentation,
+	parseToolPayload,
+} from "./messages/tool-summaries";
 import { WorkBlock } from "./messages/work-block";
 import { RunErrorText } from "./run-error-text";
 import { TranscriptOutline } from "./transcript-outline";
@@ -212,6 +220,34 @@ function ChatMessagesImpl({
 			buildToolPresentation(lastConversationMessage).inProgress,
 		[lastConversationMessage],
 	);
+	// Plain step label for the tool that is running now, and the rare
+	// event-gated line for a single git/test command (lib/step-status.ts). Both
+	// only describe the last tool call of the current run.
+	const lastToolStep = useMemo(() => {
+		if (lastConversationMessage?.role !== "tool") return null;
+		const lastUser = messages.findLastIndex(
+			(message) => message.role === "user" && !isMachineryUserMessage(message),
+		);
+		const keys = messages.slice(lastUser + 1).flatMap((message) => {
+			if (message.role !== "tool") return [];
+			const payload = parseToolPayload(message.content);
+			return [
+				spyLineKeyForToolCall({
+					toolName: message.meta?.toolName || payload?.toolName,
+					input: payload?.input,
+					result: payload?.result,
+					isError: payload?.isError,
+				}),
+			];
+		});
+		const payload = parseToolPayload(lastConversationMessage.content);
+		return {
+			label: stepLabelForTool(
+				lastConversationMessage.meta?.toolName || payload?.toolName,
+			),
+			spyLine: pickSpyLine(keys),
+		};
+	}, [messages, lastConversationMessage]);
 	const isAwaitingFirstOutput =
 		status === "running" &&
 		!streamingMessageId &&
@@ -328,13 +364,15 @@ function ChatMessagesImpl({
 			? "Stopping"
 			: (startingLabel ??
 				activityLabel ??
-				(lastToolInProgress
-					? "Running a tool"
-					: streamingMessageId
-						? "Writing the answer"
-						: latestTurn.isAwaitingRetryResend
-							? "Retrying after a temporary provider error"
-							: "Thinking"));
+				(lastToolStep?.spyLine && !streamingMessageId
+					? lastToolStep.spyLine
+					: lastToolInProgress
+						? (lastToolStep?.label ?? "Running a tool")
+						: streamingMessageId
+							? "Writing the answer"
+							: latestTurn.isAwaitingRetryResend
+								? "Retrying after a temporary provider error"
+								: "Thinking"));
 	// The strip counts the resend wait down only while that wait is what it
 	// says; any later label, Stopping, or a clear hides the countdown.
 	const liveRetryCountdown =

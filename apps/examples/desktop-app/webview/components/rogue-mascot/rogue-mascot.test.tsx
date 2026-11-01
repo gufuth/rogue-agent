@@ -509,7 +509,9 @@ describe("AgentStatus", () => {
 		expect(
 			module?.querySelector('[data-layer="current"][data-away] svg.ra-away.ra-enter'),
 		).not.toBeNull();
-		expect(module?.textContent).toContain("Working while you are away");
+		expect(module?.textContent).toContain("Window in the background");
+		expect(module?.textContent).toContain("The run is still active.");
+		expect(module?.textContent).not.toContain("Working while you are away");
 
 		hasFocus = true;
 		await act(async () => {
@@ -534,3 +536,40 @@ describe("AgentStatus", () => {
 		expect(container.textContent).toContain("Approve or Reject");
 	});
 });
+
+describe("agentStatusCopy (copy integration v1.2)", () => {
+	it("says Run finished, not Done, with the unchanged detail", () => {
+		expect(agentStatusCopy("done")).toEqual({
+			title: "Run finished",
+			detail: "The result is above.",
+		});
+	});
+
+	it("keeps approval, error and request-received copy exactly", () => {
+		expect(agentStatusCopy("approval")).toEqual({
+			title: "Waiting for your approval",
+			detail: "Nothing runs until you choose Approve or Reject.",
+		});
+		expect(agentStatusCopy("error")?.title).toBe("Error");
+		expect(agentStatusCopy("listening")).toEqual({
+			title: "Request received",
+			detail: "Taking it in.",
+		});
+	});
+
+	it("never puts a spy line in approval, error or done, even if one is passed", () => {
+		const line = "Tests passed. The alibi holds.";
+		for (const state of ["approval", "error", "done"] as const) {
+			const copy = agentStatusCopy(state, { workingDetail: line });
+			expect(`${copy?.title} ${copy?.detail}`).not.toContain("alibi");
+		}
+	});
+
+	it("shows the working detail for working, Stopping included", () => {
+		expect(agentStatusCopy("working", { workingDetail: "Stopping" })).toEqual({
+			title: "Working",
+			detail: "Stopping",
+		});
+	});
+});
+
