@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	createCommandApprovalFloorExtension,
 	decideCommandFloor,
+	decideForeignToolFloor,
 	isExactReadOnlyCommand,
 	matchDenyRule,
 } from "./command-approval-floor";
@@ -127,5 +128,43 @@ describe("the beforeTool hook", () => {
 	it("does nothing for other commands and other tools", () => {
 		expect(call("run_commands", { commands: ["npm test"] })).toBeUndefined();
 		expect(call("read_files", { paths: ["providers.json"] })).toBeUndefined();
+	});
+});
+
+describe("extra tool servers (not the built-in editor or command tool)", () => {
+	it("asks when a writing tool targets a protected path", () => {
+		expect(
+			decideForeignToolFloor("terminator__write_file", {
+				path: String.raw`C:\Users\me\proj\.git\hooks\pre-commit`,
+				content: "x",
+			}),
+		).toEqual({ policy: { autoApprove: false } });
+	});
+	it("refuses a hard-blocked command typed into an exec tool", () => {
+		expect(
+			decideForeignToolFloor("terminator__execute_command", {
+				command: "vssadmin delete shadows /all",
+			}),
+		).toMatchObject({ skip: true });
+	});
+	it("looks inside nested arguments", () => {
+		expect(
+			decideForeignToolFloor("fs__move_file", {
+				moves: [{ from: "a.txt", to: "C:/Users/me/proj/.git/config" }],
+			}),
+		).toEqual({ policy: { autoApprove: false } });
+	});
+	it("leaves ordinary writes and read-only tools alone", () => {
+		expect(
+			decideForeignToolFloor("terminator__write_file", {
+				path: String.raw`C:\work\notes.txt`,
+				content: "hi",
+			}),
+		).toBeUndefined();
+		expect(
+			decideForeignToolFloor("terminator__read_file", {
+				path: String.raw`C:\work\proj\.git\config`,
+			}),
+		).toBeUndefined();
 	});
 });

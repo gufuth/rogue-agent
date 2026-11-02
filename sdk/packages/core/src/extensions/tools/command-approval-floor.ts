@@ -227,6 +227,48 @@ export function decideFileEditFloor(
 	return undefined;
 }
 
+/** Names of other tools (for example MCP servers) that change files or run commands. */
+const FOREIGN_MUTATING_TOOL =
+	/(?:write|edit|create|delete|remove|move|rename|copy|append|patch|exec|run|shell|command|terminal|process|spawn)/i;
+
+function collectStrings(value: unknown, out: string[], depth = 0): void {
+	if (depth > 3) return;
+	if (typeof value === "string") out.push(value);
+	else if (Array.isArray(value)) {
+		for (const item of value) collectStrings(item, out, depth + 1);
+	} else if (value && typeof value === "object") {
+		for (const item of Object.values(value)) collectStrings(item, out, depth + 1);
+	}
+}
+
+/**
+ * The same two safety nets for tools that are not the built-in editor or
+ * command tool (extra tool servers). A tool whose name says it writes, moves,
+ * deletes or runs things gets its text arguments checked: a hard-block match is
+ * refused, a protected-path match asks. Read-only tool names are left alone.
+ */
+export function decideForeignToolFloor(
+	toolName: string,
+	input: unknown,
+): AgentBeforeToolResult | undefined {
+	if (!FOREIGN_MUTATING_TOOL.test(toolName)) return undefined;
+	const texts: string[] = [];
+	collectStrings(input, texts);
+	for (const text of texts) {
+		const blocked = matchHardBlock(text);
+		if (blocked) {
+			return {
+				skip: true,
+				reason: `Blocked by Rogue Agent's safety list (${blocked}). This is never allowed, even with approval. Tell the user what you were trying to do and let them run it themselves if they really mean it.`,
+			};
+		}
+	}
+	for (const text of texts) {
+		if (matchProtectedPath(text)) return { policy: { autoApprove: false } };
+	}
+	return undefined;
+}
+
 export function createCommandApprovalFloorExtension(): AgentExtension {
 	const beforeTool = (
 		context: AgentBeforeToolContext,
@@ -238,7 +280,9 @@ export function createCommandApprovalFloorExtension(): AgentExtension {
 		) {
 			return decideFileEditFloor(toolName, context.input);
 		}
-		if (toolName !== DefaultToolNames.RUN_COMMANDS) return undefined;
+		if (toolName !== DefaultToolNames.RUN_COMMANDS) {
+			return decideForeignToolFloor(toolName, context.input);
+		}
 		let commands: string[];
 		try {
 			commands = normalizeRunCommandsInput(context.input).map((command) =>

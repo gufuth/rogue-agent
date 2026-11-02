@@ -1998,7 +1998,8 @@ export function RoutineSchedulesContent({
 					{/* Plain disclosure of existing behavior (cron-runner sets
 					    autoApprove for scheduled runs). The command floor still
 					    blocks the safety list and asks for protected paths and
-					    risky commands, so the sentence says "may stop". */}
+					    risky commands (policy autoApprove false), so an unattended
+					    run waits for an answer. The sentence says so. */}
 					<div
 						className="rounded-md border border-l-2 border-l-[#3a9df5] bg-muted/40 px-3 py-2 text-sm"
 						data-testid="schedule-auto-approve-notice"
@@ -2008,9 +2009,10 @@ export function RoutineSchedulesContent({
 							Scheduled runs approve tool calls on their own.
 						</p>
 						<p className="text-muted-foreground">
-							Nothing asks you first, including for commands and file edits.
-							Blocked commands and protected paths can stop the run, and Rogue
-							Agent must be open for it to run.
+							Ordinary commands and file edits run without asking. Blocked
+							commands are refused. Protected paths and risky commands still
+							ask, so the run waits for you. Rogue Agent must be open for it to
+							run.
 						</p>
 					</div>
 
