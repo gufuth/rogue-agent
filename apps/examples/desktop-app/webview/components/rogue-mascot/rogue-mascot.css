@@ -130,6 +130,11 @@
 .dark .ra-status-module[data-mascot-state="error"] [data-testid="agent-status-title"] {
 	color: var(--ra-error-on-stage, #f0782a);
 }
+/* On the dark card the orange ERROR title already carries the word, so the
+ * caption under the figure only repeats it. Light keeps the Stage label. */
+.dark .ra-status-module .ra-stage__error-label {
+	display: none;
+}
 /* The fact: natural wrapping, balanced, never a lone orphan word. */
 .ra-status-module [data-testid="agent-status-detail"] {
 	margin-top: 3px;
