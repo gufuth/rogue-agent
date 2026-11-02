@@ -1,0 +1,454 @@
+{
+ "version": 1,
+ "updated": "2026-11-02",
+ "note": "Found-but-not-installed tools. state=cataloged means nothing is installed. Installing any entry goes through security_intake_gate.py (PASS receipt) and, for AGPL/unknown licenses, Ian's yes. Source tables: drafts/research/digest/GITHUB_DIVE_2026-11-01.md and _part2.md. Used by the tool-finder skill; shared with Rogue Agent.",
+ "tools": [
+  {
+   "id": "ace-step",
+   "name": "ACE-Step-1.5",
+   "url": "https://github.com/ace-step/ACE-Step-1.5",
+   "license": "MIT",
+   "needs": [
+    "make a song",
+    "music from a prompt",
+    "background music",
+    "score",
+    "lyrics to song",
+    "stems"
+   ],
+   "does": "Local full-song generation with lyrics and stem splitting, about 10 s per song on an RTX 3090.",
+   "improves": "new capability (music)",
+   "verdict": "ADOPT",
+   "state": "cataloged"
+  },
+  {
+   "id": "rtk",
+   "name": "rtk",
+   "url": "https://github.com/rtk-ai/rtk",
+   "license": "Apache-2.0",
+   "needs": [
+    "shell output too long",
+    "save tokens",
+    "trim command output",
+    "git test grep noise"
+   ],
+   "does": "Shrinks shell-command output before an agent reads it.",
+   "improves": "Bash output discipline; steal the filters, do not install its hook",
+   "verdict": "STEAL",
+   "state": "cataloged"
+  },
+  {
+   "id": "claude-real-video",
+   "name": "claude-real-video",
+   "url": "https://github.com/HUANGCHIHHUNGLeo/claude-real-video",
+   "license": "MIT",
+   "needs": [
+    "read a video",
+    "what is in this video",
+    "scene changes",
+    "dedupe frames"
+   ],
+   "does": "Scene-change frames plus transcript, near-duplicate frames dropped; CPU only.",
+   "improves": "video-read skill",
+   "verdict": "STEAL",
+   "state": "cataloged"
+  },
+  {
+   "id": "theanimescripter",
+   "name": "TheAnimeScripter",
+   "url": "https://github.com/NevermindNilas/TheAnimeScripter",
+   "license": "AGPL",
+   "needs": [
+    "smoother video",
+    "interpolate frames",
+    "upscale",
+    "denoise",
+    "deblur",
+    "remove duplicate frames"
+   ],
+   "does": "One CLI for upscale, RIFE interpolation, denoise/deblur, TensorRT on RTX.",
+   "improves": "restoration_routing_canon / media-use",
+   "verdict": "WATCH",
+   "state": "cataloged",
+   "gate": "AGPL: ask Ian before client use"
+  },
+  {
+   "id": "bits-ui",
+   "name": "bits-ui",
+   "url": "https://github.com/huntabyte/bits-ui",
+   "license": "MIT",
+   "needs": [
+    "accessible dialog menu tabs popover",
+    "svelte component",
+    "command center ui parts"
+   ],
+   "does": "Unstyled accessible Svelte 5 components.",
+   "improves": "Command Center (no component library today)",
+   "verdict": "ADOPT",
+   "state": "cataloged",
+   "gate": "cc-engineer, after 1.0"
+  },
+  {
+   "id": "shadcn-svelte",
+   "name": "shadcn-svelte",
+   "url": "https://github.com/huntabyte/shadcn-svelte",
+   "license": "MIT",
+   "needs": [
+    "table form card svelte",
+    "styled components"
+   ],
+   "does": "Copy-in styled components on bits-ui.",
+   "improves": "Command Center",
+   "verdict": "ADOPT",
+   "state": "cataloged",
+   "gate": "cc-engineer, after 1.0"
+  },
+  {
+   "id": "sherpa-onnx",
+   "name": "sherpa-onnx",
+   "url": "https://github.com/k2-fsa/sherpa-onnx",
+   "license": "Apache-2.0",
+   "needs": [
+    "clean up voice",
+    "speech enhancement",
+    "who is speaking",
+    "diarization",
+    "voice activity",
+    "offline transcription",
+    "offline tts"
+   ],
+   "does": "Offline speech enhancement, diarization, VAD, TTS and transcription in one package.",
+   "improves": "audio cleanup lane (new)",
+   "verdict": "ADOPT",
+   "state": "cataloged"
+  },
+  {
+   "id": "auto-editor",
+   "name": "auto-editor",
+   "url": "https://github.com/WyattBlue/auto-editor",
+   "license": "Unlicense",
+   "needs": [
+    "cut silence",
+    "remove dead air",
+    "rough cut",
+    "export cut list to premiere resolve"
+   ],
+   "does": "Cuts silent or still stretches; exports cut lists to editors.",
+   "improves": "ffmpeg-skill silence removal",
+   "verdict": "ADOPT",
+   "state": "cataloged"
+  },
+  {
+   "id": "open-edit",
+   "name": "open-edit",
+   "url": "https://github.com/veedstudio/open-edit",
+   "license": "Apache-2.0",
+   "needs": [
+    "agent edits video",
+    "html to video",
+    "render only changed frames"
+   ],
+   "does": "Agent edits video by writing HTML, rendering frames, checking, re-rendering only changes.",
+   "improves": "remotion/hyperframes lane",
+   "verdict": "STEAL",
+   "state": "cataloged"
+  },
+  {
+   "id": "funclip",
+   "name": "FunClip",
+   "url": "https://github.com/modelscope/FunClip",
+   "license": "MIT",
+   "needs": [
+    "clip by transcript",
+    "pick highlights",
+    "cut by speaker"
+   ],
+   "does": "Pick clips by clicking transcript text or speaker; LLM highlight suggestions.",
+   "improves": "cinematic-storyboarding rough cuts",
+   "verdict": "WATCH",
+   "state": "cataloged"
+  },
+  {
+   "id": "msst",
+   "name": "Music-Source-Separation-Training",
+   "url": "https://github.com/ZFTurbo/Music-Source-Separation-Training",
+   "license": "MIT",
+   "needs": [
+    "isolate vocals",
+    "stems",
+    "remove music from speech",
+    "separate instruments"
+   ],
+   "does": "Modern roformer stem-separation training and inference, newer than Demucs.",
+   "improves": "media-helpers vocal isolation",
+   "verdict": "ADOPT",
+   "state": "cataloged"
+  },
+  {
+   "id": "auk",
+   "name": "AuK",
+   "url": "https://github.com/Tencent-Hunyuan/AuK",
+   "license": "MIT per README; GitHub API says NOASSERTION",
+   "needs": [
+    "edit a voice by instruction",
+    "speech enhance and separate by prompt"
+   ],
+   "does": "1.5B speech model: TTS, voice editing, enhancement, separation from plain instructions.",
+   "improves": "audio lane",
+   "verdict": "WATCH",
+   "state": "cataloged",
+   "gate": "read LICENSE first"
+  },
+  {
+   "id": "chatterbox",
+   "name": "chatterbox",
+   "url": "https://github.com/resemble-ai/chatterbox",
+   "license": "MIT",
+   "needs": [
+    "clone a voice",
+    "voiceover from a short sample",
+    "tts"
+   ],
+   "does": "Open TTS with voice cloning; adds inaudible watermark.",
+   "improves": "voice lane",
+   "verdict": "WATCH",
+   "state": "cataloged",
+   "gate": "watermark stays; never strip provenance"
+  },
+  {
+   "id": "comfyui-vrgamedevgirl",
+   "name": "comfyui-vrgamedevgirl",
+   "url": "https://github.com/vrgamegirl19/comfyui-vrgamedevgirl",
+   "license": "source-available custom",
+   "needs": [
+    "film grain",
+    "colour match",
+    "sharpen",
+    "lut",
+    "enhance video in comfyui"
+   ],
+   "does": "ComfyUI nodes for grain, colour match, sharpening, LUTs, LTX enhance.",
+   "improves": "pz_film_finish",
+   "verdict": "WATCH",
+   "state": "cataloged",
+   "gate": "custom license: read before client use"
+  },
+  {
+   "id": "comfyui-dlss5",
+   "name": "ComfyUI-DLSS5-Enhancer",
+   "url": "https://github.com/Blueforcer/ComfyUI-DLSS5-Enhancer",
+   "license": "NOASSERTION; proprietary NVIDIA libraries",
+   "needs": [
+    "nvidia neural render on video frames"
+   ],
+   "does": "Runs NVIDIA's neural renderer over frames inside ComfyUI.",
+   "improves": "video finishing",
+   "verdict": "SKIP",
+   "state": "cataloged",
+   "gate": "unclear license, 315 stars"
+  },
+  {
+   "id": "flashvsr",
+   "name": "FlashVSR",
+   "url": "https://github.com/OpenImagingLab/FlashVSR",
+   "license": "Apache-2.0",
+   "needs": [
+    "fast video upscale",
+    "upscale quickly"
+   ],
+   "does": "One-step diffusion video upscaler built for speed.",
+   "improves": "restoration lane beside SeedVR2",
+   "verdict": "WATCH",
+   "state": "cataloged",
+   "gate": "Windows/RTX unstated; test via a community ComfyUI node first"
+  },
+  {
+   "id": "sparkvsr",
+   "name": "SparkVSR",
+   "url": "https://github.com/taco-group/SparkVSR",
+   "license": "see repo",
+   "needs": [
+    "fix one hero frame and spread the look across the clip",
+    "keyframe-driven restore"
+   ],
+   "does": "Upscale a few keyframes and carry that look over the clip.",
+   "improves": "new capability (photo-to-scene restore)",
+   "verdict": "WATCH",
+   "state": "cataloged",
+   "gate": "heavy (CogVideoX 5B); read license"
+  },
+  {
+   "id": "turtle",
+   "name": "Turtle",
+   "url": "https://github.com/Ascend-Research/Turtle",
+   "license": "permissive per scout",
+   "needs": [
+    "denoise video",
+    "deblur video",
+    "remove rain or snow from footage"
+   ],
+   "does": "Video denoise, deblur, derain, desnow and 4x super-resolution in one model.",
+   "improves": "only permissive-weights video denoise found",
+   "verdict": "WATCH",
+   "state": "cataloged",
+   "gate": "old toolchain, small community"
+  },
+  {
+   "id": "python-audio-separator",
+   "name": "python-audio-separator",
+   "url": "https://github.com/nomadkaraoke/python-audio-separator",
+   "license": "MIT",
+   "needs": [
+    "isolate vocals",
+    "stems",
+    "split vocals and instrumental"
+   ],
+   "does": "CLI for UVR roformer/MDX/Demucs stem models with ensemble presets.",
+   "improves": "dispatch_demucs.py (newer models); trial against Demucs",
+   "verdict": "ADOPT",
+   "state": "cataloged"
+  },
+  {
+   "id": "deepfilternet",
+   "name": "DeepFilterNet",
+   "url": "https://github.com/Rikorose/DeepFilterNet",
+   "license": "MIT/Apache per repo",
+   "needs": [
+    "remove background noise from voice",
+    "denoise a recording",
+    "clean audio before captions"
+   ],
+   "does": "Full-band 48 kHz speech noise suppression; prebuilt Windows binary, no Python.",
+   "improves": "new capability (audio denoise)",
+   "verdict": "ADOPT",
+   "state": "cataloged",
+   "gate": "last push Oct 2024"
+  },
+  {
+   "id": "clearervoice",
+   "name": "ClearerVoice-Studio",
+   "url": "https://github.com/modelscope/ClearerVoice-Studio",
+   "license": "Apache-2.0",
+   "needs": [
+    "enhance speech then widen bandwidth",
+    "separate speakers"
+   ],
+   "does": "Pretrained speech enhancement, separation and bandwidth extension.",
+   "improves": "audio lane (broadest single toolkit)",
+   "verdict": "ADOPT",
+   "state": "cataloged"
+  },
+  {
+   "id": "resemble-enhance",
+   "name": "resemble-enhance",
+   "url": "https://github.com/resemble-ai/resemble-enhance",
+   "license": "see repo",
+   "needs": [
+    "denoise and repair distorted speech"
+   ],
+   "does": "Two-stage speech denoiser plus enhancer; CLI.",
+   "improves": "audio lane",
+   "verdict": "WATCH",
+   "state": "cataloged",
+   "gate": "check license"
+  },
+  {
+   "id": "gtcrn",
+   "name": "gtcrn",
+   "url": "https://github.com/Xiaobin-Rong/gtcrn",
+   "license": "see repo",
+   "needs": [
+    "tiny real-time speech enhancement"
+   ],
+   "does": "48k-parameter speech enhancer; sherpa-onnx already bundles it.",
+   "improves": "use only to skip sherpa",
+   "verdict": "SKIP",
+   "state": "cataloged"
+  },
+  {
+   "id": "voicefixer",
+   "name": "voicefixer",
+   "url": "https://github.com/haoheliu/voicefixer",
+   "license": "see repo",
+   "needs": [
+    "restore old voice recordings"
+   ],
+   "does": "Denoise, dereverb, declip, bandwidth extension.",
+   "improves": "superseded by resemble-enhance and ClearerVoice",
+   "verdict": "SKIP",
+   "state": "cataloged"
+  },
+  {
+   "id": "agent-media",
+   "name": "agent-media",
+   "url": "https://github.com/HadiAlMarzooq/agent-media",
+   "license": "see repo",
+   "needs": [
+    "verify an ffmpeg output",
+    "check for black or frozen or silent frames",
+    "retry with a relaxed constraint"
+   ],
+   "does": "MCP ffmpeg with plan, run, verify and stable error codes; receipts per run.",
+   "improves": "STEAL the verify step into ffmpeg-skill",
+   "verdict": "STEAL",
+   "state": "cataloged",
+   "gate": "3 stars, brand new: steal the idea, do not install"
+  },
+  {
+   "id": "encodex",
+   "name": "EncodeX",
+   "url": "https://github.com/Sandeepv68/EncodeX",
+   "license": "see repo",
+   "needs": [
+    "ffmpeg desktop app and mcp with windows installer"
+   ],
+   "does": "Desktop ffmpeg app, CLI and 36-tool MCP.",
+   "improves": "none beyond ffmpeg-skill",
+   "verdict": "SKIP",
+   "state": "cataloged",
+   "gate": "22 stars, 96 days old"
+  },
+  {
+   "id": "timeline-studio",
+   "name": "ai-video-editor (Timeline Studio)",
+   "url": "https://github.com/MartinDelophy/ai-video-editor",
+   "license": "see repo",
+   "needs": [
+    "agent and person edit one timeline",
+    "dry run an edit plan"
+   ],
+   "does": "Local browser editor with headless command runner and validated JSON plans.",
+   "improves": "borrow dry-run plan idea",
+   "verdict": "STEAL",
+   "state": "cataloged"
+  },
+  {
+   "id": "mcp-ffmpeg",
+   "name": "MCP-FFMPEG",
+   "url": "https://github.com/priyanshum143/MCP-FFMPEG",
+   "license": "none",
+   "needs": [
+    "ffmpeg mcp"
+   ],
+   "does": "Job-queue ffmpeg MCP.",
+   "improves": "nothing ffmpeg-skill lacks",
+   "verdict": "SKIP",
+   "state": "cataloged",
+   "gate": "no license, no stars"
+  },
+  {
+   "id": "ffmpeg-mcp-comp",
+   "name": "ffmpeg-mcp-comp",
+   "url": "https://github.com/video-dev/ffmpeg-mcp-comp",
+   "license": "see repo",
+   "needs": [
+    "ffmpeg mcp"
+   ],
+   "does": "18-tool ffmpeg MCP.",
+   "improves": "none",
+   "verdict": "SKIP",
+   "state": "cataloged",
+   "gate": "README says exploration only"
+  }
+ ]
+}
