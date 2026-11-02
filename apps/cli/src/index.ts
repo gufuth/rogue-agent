@@ -1,5 +1,7 @@
 #!/usr/bin/env bun
 
+// Must stay first: it patches child_process before any other module loads.
+import "./utils/hide-windows-console";
 import { isMainThread } from "node:worker_threads";
 import {
 	buildTelemetrySelfcheckReport,

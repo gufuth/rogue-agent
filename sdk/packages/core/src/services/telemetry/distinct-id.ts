@@ -41,17 +41,27 @@ function resolveMachineIdSync(): ((original?: boolean) => string) | undefined {
 	return module.machineIdSync ?? module.default?.machineIdSync;
 }
 
+// Probing shells out to the OS (REG.exe on Windows, which flashes a console
+// window), and the hub asks for the id many times. Look it up once per process.
+let machineDistinctIdProbed = false;
+let machineDistinctId: string | undefined;
+
 function getMachineDistinctId(): string | undefined {
+	if (machineDistinctIdProbed) {
+		return machineDistinctId;
+	}
+	machineDistinctIdProbed = true;
 	try {
 		const machineIdSync = resolveMachineIdSync();
 		if (!machineIdSync) {
 			return undefined;
 		}
 		const distinctId = machineIdSync();
-		return distinctId.trim() || undefined;
+		machineDistinctId = distinctId.trim() || undefined;
 	} catch {
-		return undefined;
+		machineDistinctId = undefined;
 	}
+	return machineDistinctId;
 }
 
 function resolveGeneratedFallbackDistinctId(): string {
