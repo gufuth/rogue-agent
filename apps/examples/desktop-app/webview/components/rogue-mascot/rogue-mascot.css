@@ -587,6 +587,14 @@
 .rogue-mascot[data-paused] .ra-away.ra-enter .ra-fig {
 	animation: none !important;
 }
+/* Same for the crossfade: a paused fade-in would hold at opacity 0, and a
+ * paused fade-out would hold the old pose on screen. */
+.rogue-mascot[data-paused] .rogue-mascot__layer[data-layer="current"] {
+	animation: none !important;
+}
+.rogue-mascot[data-paused] .rogue-mascot__layer[data-layer="leaving"] {
+	display: none;
+}
 
 /* No loop, no compositor layer: drop will-change when nothing animates. */
 [data-reduced-motion] .ra,
