@@ -95,7 +95,6 @@
 	gap: 6px;
 	box-sizing: border-box;
 	max-width: 100%;
-	min-width: 300px;
 	padding: 10px 24px 10px 14px;
 	overflow: hidden;
 	border-radius: 12px;
@@ -582,6 +581,11 @@
 .rogue-mascot[data-paused],
 .rogue-mascot[data-paused] * {
 	animation-play-state: paused !important;
+}
+/* A paused slide-in would freeze on its first frame (opacity 0), leaving the
+ * away slot empty; a hidden window shows the figure already in place. */
+.rogue-mascot[data-paused] .ra-away.ra-enter .ra-fig {
+	animation: none !important;
 }
 
 /* No loop, no compositor layer: drop will-change when nothing animates. */

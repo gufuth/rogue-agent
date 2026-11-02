@@ -63,7 +63,9 @@ export function TranscriptOutline({ messages }: { messages: ChatMessage[] }) {
 		}
 	}, [currentAnchorId, userMessages.length]);
 
-	if (userMessages.length === 0) return null;
+	// One tick has nowhere to jump to; it only reads as a stray dash beside the
+	// status card, so the outline starts at the second message.
+	if (userMessages.length < 2) return null;
 	return (
 		<nav
 			ref={outlineRef}

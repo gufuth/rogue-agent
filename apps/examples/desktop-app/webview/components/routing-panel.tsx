@@ -117,6 +117,7 @@ export function RoutingBanner({
 				) : null}
 				{banner.candidates.map((profile, index) => (
 					<Button
+						className="h-auto min-w-0 max-w-full whitespace-normal py-1.5 text-left"
 						key={profile.profileId}
 						onClick={() => onTakeOver(profile.profileId)}
 						size="sm"
