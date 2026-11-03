@@ -130,7 +130,7 @@ export function AboutContent() {
 					</p>
 					<p className="text-sm text-muted-foreground">
 						Rogue Agent is a Windows desktop coding agent. It runs on your own
-						OpenRouter key and keeps its settings and history in its own folder.
+						provider key and keeps its settings and history in its own folder.
 					</p>
 				</div>
 				<div className="flex flex-col gap-1 py-4" data-testid="about-licenses">
