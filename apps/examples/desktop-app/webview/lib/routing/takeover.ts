@@ -22,6 +22,10 @@ const PREFERENCE: Record<ModelProfileId, ModelProfileId[]> = {
 	"kimi-main": ["qwen-coder", "deepseek-reasoning"],
 	"qwen-coder": ["deepseek-reasoning", "kimi-main"],
 	"deepseek-reasoning": ["qwen-coder", "kimi-main"],
+	// Presets never hand over to another model on their own.
+	"preset-best": [],
+	"preset-balanced": [],
+	"preset-budget": [],
 };
 
 export function candidatesFor(input: {
@@ -39,7 +43,7 @@ export function candidatesFor(input: {
 	const current = profileForOpenRouterModelId(input.currentModelId);
 	const order: ModelProfileId[] = current
 		? PREFERENCE[current.profileId]
-		: (MODEL_PROFILES.map((p) => p.profileId) as ModelProfileId[]);
+		: (MODEL_PROFILES.filter((p) => !p.preset).map((p) => p.profileId) as ModelProfileId[]);
 	return order
 		.map((id) => MODEL_PROFILES.find((profile) => profile.profileId === id))
 		.filter(

@@ -3,7 +3,11 @@
 import { Switch } from "@cline/ui";
 import { useSyncExternalStore } from "react";
 import { Input } from "@/components/ui/input";
-import { MODEL_PROFILES } from "@/lib/model-profiles";
+import {
+	CORE_PROFILES,
+	formatPresetPrice,
+	QUALITY_PRESET_PROFILES,
+} from "@/lib/model-profiles";
 import { routingSettingsStore } from "@/lib/routing/settings-store";
 import type { RoutingSettings } from "@/lib/routing/types";
 import { PageFrame, PageHeader } from "../page-layout";
@@ -64,9 +68,44 @@ export function RoutingSettingsContent() {
 			/>
 
 			<section className="mb-8">
+				<h2 className="mb-1 text-sm font-semibold">Quality</h2>
+				<p className="mb-3 text-xs text-muted-foreground">
+					One choice for new sessions. Prices are what OpenRouter charges per
+					million tokens.
+				</p>
+				<div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Quality">
+					{QUALITY_PRESET_PROFILES.map((profile) => {
+						const selected = settings.appDefaultProfileId === profile.profileId;
+						const label = profile.preset
+							? profile.preset.charAt(0).toUpperCase() + profile.preset.slice(1)
+							: profile.displayName;
+						return (
+							<button
+								aria-checked={selected}
+								className={`rounded-md border p-3 text-left text-sm ${selected ? "border-primary bg-primary/10" : "border-border hover:bg-muted/40"}`}
+								key={profile.profileId}
+								onClick={() => patch({ appDefaultProfileId: profile.profileId })}
+								role="radio"
+								type="button"
+							>
+								<span className="block font-medium">{label}</span>
+								<span className="block text-xs text-muted-foreground">
+									{profile.displayName}
+								</span>
+								<span className="mt-1 block text-xs">{formatPresetPrice(profile)}</span>
+								<span className="mt-1 block text-xs text-muted-foreground">
+									{profile.role}
+								</span>
+							</button>
+						);
+					})}
+				</div>
+			</section>
+
+			<section className="mb-8">
 				<h2 className="mb-2 text-sm font-semibold">The three models</h2>
 				<ul className="space-y-2 text-sm">
-					{MODEL_PROFILES.map((profile) => (
+					{CORE_PROFILES.map((profile) => (
 						<li key={profile.profileId}>
 							<span className="font-medium">{profile.displayName}.</span>{" "}
 							<span className="text-muted-foreground">{profile.role}</span>
@@ -88,7 +127,7 @@ export function RoutingSettingsContent() {
 						}
 						value={settings.appDefaultProfileId}
 					>
-						{MODEL_PROFILES.map((profile) => (
+						{[...CORE_PROFILES, ...QUALITY_PRESET_PROFILES].map((profile) => (
 							<option key={profile.profileId} value={profile.profileId}>
 								{profile.displayName}
 							</option>

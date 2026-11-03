@@ -7,6 +7,7 @@ import {
 	CAPABILITY_KEYS,
 	defaultSessionRouting,
 	getDefaultProfile,
+	CORE_PROFILES,
 	MODEL_PROFILES,
 	parseSessionRouting,
 	profileForOpenRouterModelId,
@@ -33,7 +34,7 @@ afterEach(() => {
 describe("profile registry", () => {
 	it("holds the three profiles with exact OpenRouter ids and stable ids", () => {
 		expect(
-			MODEL_PROFILES.map((p) => [p.profileId, p.openRouterModelId]),
+			CORE_PROFILES.map((p) => [p.profileId, p.openRouterModelId]),
 		).toEqual([
 			["kimi-main", "moonshotai/kimi-k2.5"],
 			["qwen-coder", "qwen/qwen3-coder"],
@@ -44,7 +45,7 @@ describe("profile registry", () => {
 	it("marks only live-evidenced capabilities, with the check date", () => {
 		const status = (id: string, key: (typeof CAPABILITY_KEYS)[number]) =>
 			MODEL_PROFILES.find((p) => p.profileId === id)?.verifiedCapabilities[key];
-		for (const profile of MODEL_PROFILES) {
+		for (const profile of CORE_PROFILES) {
 			// Whole-profile verification stays off: streaming, failover and
 			// refusal behavior are not live-proven.
 			expect(profile.verification).toBe("unverified");
