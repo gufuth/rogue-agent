@@ -1,5 +1,6 @@
 "use client";
 
+import { useMountVariant } from "@/components/rogue-mascot/use-copy-variant";
 import {
 	CLINE_DEFAULT_MODEL_ID,
 	ONE_TIME_SCHEDULE_CRON_PATTERN,
@@ -502,6 +503,7 @@ export function RoutineSchedulesContent({
 }: {
 	onOpenSession?: (sessionId: string) => void | Promise<void>;
 }) {
+	const emptyCopy = useMountVariant("schedulesEmpty");
 	const [schedules, setSchedules] = useState<RoutineSchedule[]>(
 		() => routineOverviewCache?.schedules ?? [],
 	);
@@ -1210,8 +1212,8 @@ export function RoutineSchedulesContent({
 				<PageEmptyState>Loading schedules...</PageEmptyState>
 			) : sortedSchedules.length === 0 ? (
 				<PageEmptyState>
-					No schedules yet. The calendar&apos;s keeping a low profile. Start
-					from a suggestion below, or create your own with New Schedule.
+					{emptyCopy.title} {emptyCopy.detail} Start from a suggestion below,
+					or create your own with New Schedule.
 				</PageEmptyState>
 			) : (
 				<div className="flex flex-col gap-3">

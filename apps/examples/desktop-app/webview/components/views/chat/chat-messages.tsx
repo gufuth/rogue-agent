@@ -59,6 +59,7 @@ import {
 	earnedLineForToolCall,
 	editsTestFile,
 	FLAVORS,
+	pickFlavorVariant,
 	reportsFailure,
 } from "@/lib/status-flavor";
 import { stepLabelForTool } from "@/lib/step-status";
@@ -455,6 +456,18 @@ function ChatMessagesImpl({
 	// was really seen (lib/flavor-pacing.ts).
 	const quipDecisions = useRef(new Map<string, boolean>());
 	const committedQuips = useRef(new Set<string>());
+	// A line with several wordings takes turns (FLAVOR_VARIANTS): the
+	// least-seen wording is picked once per earned line and kept, so a
+	// re-render, or the count that moves when the line is seen, never swaps
+	// the wording on screen.
+	const flavorVariants = useRef(new Map<string, { id: string; quip: string }>());
+	const resolveVariant = (tag: string, key: EarnedLine["key"]) => {
+		const cached = flavorVariants.current.get(tag);
+		if (cached) return cached;
+		const picked = pickFlavorVariant(key, readPacing().views);
+		flavorVariants.current.set(tag, picked);
+		return picked;
+	};
 	const decideQuip = (
 		tag: string,
 		id: string,
@@ -553,15 +566,17 @@ function ChatMessagesImpl({
 		toolLine && lastToolStep
 			? `${pacingSession}:${lastToolStep.messageId}:${toolLine.key}:${toolLine.phase}`
 			: null;
+	const toolVariant =
+		toolLine?.quip && toolTag ? resolveVariant(toolTag, toolLine.key) : null;
 	const toolQuip =
-		toolLine?.quip &&
+		toolVariant &&
 		toolTag &&
 		quipsOpen &&
-		decideQuip(toolTag, toolLine.id, {
+		decideQuip(toolTag, toolVariant.id, {
 			runStartedAt,
 			completedCalls: lastToolStep?.completedCalls ?? 0,
 		})
-			? toolLine.quip
+			? toolVariant.quip
 			: null;
 	// Done (S09-04): only after a clean run (finished, no tool error, not
 	// stopped, not ended by spend or the provider) of at least two minutes.
@@ -593,8 +608,8 @@ function ChatMessagesImpl({
 	const shownQuip: { tag: string; id: string; text: string } | null =
 		restoredLine
 			? { tag: restoredTag, id: restoredLine.id, text: FLAVORS.restored.quip }
-			: toolQuip && toolTag && toolLine
-				? { tag: toolTag, id: toolLine.id, text: toolQuip }
+			: toolQuip && toolTag && toolVariant
+				? { tag: toolTag, id: toolVariant.id, text: toolQuip }
 				: doneQuip
 					? { tag: doneTag, id: FLAVORS.done.id, text: doneQuip }
 					: null;

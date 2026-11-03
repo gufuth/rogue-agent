@@ -23,6 +23,7 @@ import {
 import { type CSSProperties, useEffect, useMemo, useState } from "react";
 import { ImportSessionsDialog } from "@/components/import-sessions-dialog";
 import { RogueStage } from "@/components/rogue-mascot/rogue-stage";
+import { useMountVariant } from "@/components/rogue-mascot/use-copy-variant";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -155,6 +156,7 @@ function sortTimestamp(session?: SessionHistoryItem) {
 }
 
 export function SessionsView({ activeSessionId, history }: SessionsViewProps) {
+	const emptyCopy = useMountVariant("sessionsEmpty");
 	const [query, setQuery] = useState("");
 	const [sessionFilters, setSessionFilters] = useState<string[]>([]);
 	const [sortDirection, setSortDirection] = useState<"newest" | "oldest">(
@@ -486,9 +488,9 @@ export function SessionsView({ activeSessionId, history }: SessionsViewProps) {
 								) : null}
 								{history.threads.length === 0 ? (
 									<span>
-										No sessions yet.{" "}
+										{emptyCopy.title}{" "}
 										<span data-testid="sessions-empty-detail">
-											A remarkably clean record.
+											{emptyCopy.detail}
 										</span>
 									</span>
 								) : (

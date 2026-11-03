@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { RogueMarkTile } from "@/components/rogue-mark-tile";
 import { RogueStage } from "@/components/rogue-mascot/rogue-stage";
+import { useMountVariant } from "@/components/rogue-mascot/use-copy-variant";
 import { Badge } from "@/components/ui/badge";
 import { isBetaVersion, productNameForVersion } from "@/lib/app-channel";
 import { formatBuildLabel } from "@/lib/build-info";
@@ -66,6 +67,7 @@ function AboutMark() {
 }
 
 function IdentityRow() {
+	const supportCopy = useMountVariant("aboutSupport");
 	return (
 		<div className="border-b py-4" data-testid="about-identity">
 			<RogueStage
@@ -79,6 +81,9 @@ function IdentityRow() {
 						</p>
 						<p className="ra-about-stage__caption" data-testid="about-secondary">
 							Built to work. Not to make a scene.
+						</p>
+						<p className="ra-about-stage__caption" data-testid="about-runs-local">
+							{supportCopy.title} {supportCopy.detail}
 						</p>
 					</div>
 				}
@@ -125,7 +130,7 @@ export function AboutContent() {
 					</p>
 					<p className="text-sm text-muted-foreground">
 						Rogue Agent is a Windows desktop coding agent. It runs on your own
-						OpenRouter key and keeps its settings and history in its own folder.
+						provider key and keeps its settings and history in its own folder.
 					</p>
 				</div>
 				<div className="flex flex-col gap-1 py-4" data-testid="about-licenses">

@@ -353,8 +353,9 @@ describe("AgentStatus still-thinking count-up (build 19)", () => {
 	it("counts the seconds up from the receive time and drops its timer when cleared", async () => {
 		vi.useFakeTimers();
 		vi.setSystemTime(10_000);
+		// A named step, so the baseline counts only timers the count-up owns.
 		await act(async () =>
-			root.render(<AgentStatus state="working" workingDetail="Thinking" />),
+			root.render(<AgentStatus state="working" workingDetail="Reading files" />),
 		);
 		const withoutWatch = vi.getTimerCount();
 		await act(async () =>
@@ -553,10 +554,30 @@ describe("AgentStatus", () => {
 		expect(module?.querySelector('[data-testid="rogue-figure"]')).toBeNull();
 	});
 
-	it("tells the owner nothing runs until they decide", async () => {
+	it("asks the owner to decide the pending call, without claiming everything is paused", async () => {
 		await act(async () => root.render(<AgentStatus state="approval" />));
 		expect(container.textContent).toContain("Waiting for your approval");
-		expect(container.textContent).toContain("Approve or Reject");
+		expect(container.textContent).toContain(
+			"Review the pending tool call below.",
+		);
+		expect(container.textContent).not.toMatch(/nothing runs/i);
+	});
+
+	it("takes turns between the approval wordings, one per entry into the state", async () => {
+		const titles: string[] = [];
+		for (let entry = 0; entry < 3; entry++) {
+			await act(async () => root.render(<AgentStatus state="approval" />));
+			titles.push(
+				container.querySelector('[data-testid="agent-status-title"]')
+					?.textContent ?? "",
+			);
+			await act(async () => root.render(<AgentStatus state="done" />));
+		}
+		expect(titles).toEqual([
+			"Waiting for your approval",
+			"Your call.",
+			"Approval needed.",
+		]);
 	});
 });
 
@@ -571,7 +592,7 @@ describe("agentStatusCopy (copy integration v1.2)", () => {
 	it("keeps approval, error and request-received copy exactly", () => {
 		expect(agentStatusCopy("approval")).toEqual({
 			title: "Waiting for your approval",
-			detail: "Nothing runs until you choose Approve or Reject.",
+			detail: "Review the pending tool call below.",
 		});
 		expect(agentStatusCopy("error")?.title).toBe("Error");
 		expect(agentStatusCopy("listening")).toEqual({
