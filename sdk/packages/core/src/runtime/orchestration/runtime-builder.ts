@@ -590,7 +590,7 @@ export class DefaultRuntimeBuilder implements RuntimeBuilder {
 		// read-only commands never ask, a short deny list always asks. Added
 		// last so its policy wins over earlier hooks.
 		const commandApprovalFloor = normalized.enableTools
-			? createCommandApprovalFloorExtension()
+			? createCommandApprovalFloorExtension({ cwd: config.cwd })
 			: undefined;
 		const injectedExtensions = [
 			userInstructionPlugin,

@@ -1,6 +1,7 @@
 "use client";
 
 import { AgentWelcomeHero, Button, IconButton } from "@cline/ui";
+import { KeySafetyTip } from "@/components/key-safety-tip";
 import {
 	ArrowLeft,
 	Check,
@@ -808,6 +809,7 @@ function ConnectStep({
 								type="password"
 								value={apiKey}
 							/>
+							<KeySafetyTip providerId={selectedProvider?.id} />
 							<div className="flex flex-wrap items-center justify-end gap-2">
 								{selectedProvider && selectedProviderKeyUrl ? (
 									<Button

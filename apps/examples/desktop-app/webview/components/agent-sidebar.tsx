@@ -1430,7 +1430,11 @@ function ScheduleGroupRow({
 	children: ReactNode;
 }) {
 	const running = group.threads.some((thread) => thread.status === "running");
-	const statusDotClass = running ? "bg-green-500" : unread ? "bg-blue-500" : "";
+	const statusDotClass = running
+		? "bg-primary animate-pulse"
+		: unread
+			? "bg-blue-500"
+			: "";
 	const runCount = group.threads.length;
 	return (
 		<div className="min-w-0">

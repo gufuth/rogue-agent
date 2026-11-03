@@ -1602,6 +1602,17 @@ fn open_mcp_settings_file() -> Result<String, String> {
     Ok(settings_path.to_string_lossy().to_string())
 }
 
+/// The main window starts hidden on the dark background (tauri.conf.json) so
+/// there is no white flash. The page calls this after its first painted frame.
+#[tauri::command]
+fn window_ready(app: tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        if !window.is_visible().unwrap_or(false) {
+            show_main_window(&app);
+        }
+    }
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
         return;
@@ -2120,6 +2131,15 @@ fn main() {
             if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
                 clamp_main_window_to_work_area(&window);
             }
+            // Safety net: if the page never reports a first paint, show the
+            // window anyway so the app can never stay invisible.
+            {
+                let app_handle = app.handle().clone();
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_secs(6));
+                    window_ready(app_handle);
+                });
+            }
             #[cfg(target_os = "macos")]
             if let Err(error) = macos_notification::configure(app.handle()) {
                 eprintln!("[notification] setup failed: {error}");
@@ -2193,7 +2213,8 @@ fn main() {
             set_tray_status,
             relaunch_app,
             quit_app,
-            set_background_servers
+            set_background_servers,
+            window_ready
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri app")

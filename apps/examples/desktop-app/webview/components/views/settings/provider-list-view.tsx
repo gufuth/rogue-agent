@@ -26,6 +26,7 @@ import {
 	X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { KeySafetyTip } from "@/components/key-safety-tip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useOAuthUserCode } from "@/hooks/use-oauth-user-code";
@@ -495,6 +496,11 @@ function ConfigFieldRow({
 						{provider.docLabel || `Get a ${provider.name} API key`}
 						<ExternalLink className="size-3.5" />
 					</button>
+				) : null}
+				{field.path === "apiKey" ? (
+					<div className="mt-2">
+						<KeySafetyTip providerId={provider.id} />
+					</div>
 				) : null}
 			</header>
 			{field.type === "boolean" ? (
