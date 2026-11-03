@@ -1,0 +1,17 @@
+{
+	"manifest_version": 3,
+	"name": "Example tool",
+	"version": "0.1.0",
+	"description": "One line: what this adds to which site.",
+	"action": { "default_title": "Run Example tool" },
+	"background": { "service_worker": "service-worker.js" },
+	"permissions": ["activeTab", "scripting", "storage"],
+	"optional_host_permissions": ["https://example.com/*"],
+	"content_scripts": [
+		{
+			"matches": ["https://example.com/*"],
+			"js": ["content.js"],
+			"run_at": "document_idle"
+		}
+	]
+}

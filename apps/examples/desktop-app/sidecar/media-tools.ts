@@ -23,7 +23,7 @@ export const HABITS_PLUGIN_NAME = "rogue-habits";
 const DOCTOR_SCRIPT = join("skills", "media-tools", "scripts", "doctor.ps1");
 const DOCTOR_TIMEOUT_MS = 60_000;
 
-function resolveBundledPluginRoot(
+export function resolveBundledPluginRoot(
 	pluginName: string,
 	options: { execPath?: string; cwd?: string } = {},
 ): string | undefined {

@@ -217,6 +217,11 @@ const main = async () => {
 		recursive: true,
 		force: true,
 	});
+	// Userscripts, MV3 extensions and site analysis (skill + PowerShell checks).
+	cpSync("bundled-plugins/rogue-web", `${BIN_DIR}/bundled-plugins/rogue-web`, {
+		recursive: true,
+		force: true,
+	});
 	// Every build cross-compiles the Linux SSH copies (and macOS builds both
 	// architectures), which needs the target platforms' OpenTUI native
 	// packages in addition to the host's.
