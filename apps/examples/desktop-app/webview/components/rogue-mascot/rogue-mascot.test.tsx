@@ -564,18 +564,19 @@ describe("AgentStatus", () => {
 	});
 
 	it("takes turns between the approval wordings, one per entry into the state", async () => {
-		const details: string[] = [];
-		for (let entry = 0; entry < 2; entry++) {
+		const titles: string[] = [];
+		for (let entry = 0; entry < 3; entry++) {
 			await act(async () => root.render(<AgentStatus state="approval" />));
-			details.push(
-				container.querySelector('[data-testid="agent-status-detail"]')
+			titles.push(
+				container.querySelector('[data-testid="agent-status-title"]')
 					?.textContent ?? "",
 			);
 			await act(async () => root.render(<AgentStatus state="done" />));
 		}
-		expect(details).toEqual([
-			"Review the pending tool call below.",
-			"Decide whether this tool call runs.",
+		expect(titles).toEqual([
+			"Waiting for your approval",
+			"Your call.",
+			"Approval needed.",
 		]);
 	});
 });

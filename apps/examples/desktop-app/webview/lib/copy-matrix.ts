@@ -1,14 +1,16 @@
+import { type CopyPair, MATRIX_LINES } from "./copy-matrix-lines";
+
 /**
  * The copy matrix: slots that hold more than one approved wording take turns,
- * least-used first, so every wording gets used before any repeats. Only the
- * plain fallbacks live here (a state's generic detail when nothing truer is
- * available). Specific runtime facts (a named step, a retry countdown, the
- * spend notice, an error's details) never rotate, and neither do the Error
- * and spend wordings: under stress the text should be the same every time.
+ * least-used first, so every wording gets used before any repeats. Only slots
+ * where nothing truer is available live here (a state's generic wording, an
+ * empty state, the About supporting line). Specific runtime facts (a named
+ * step, a retry countdown, the spend notice, an error's details) never rotate:
+ * see the "held" entries in mascot-lines-manifest.json for why.
  *
- * A wording is chosen once when a state is entered and stays put while that
- * state is on screen, so nothing rotates inside the polite live region. Counts
- * are one small localStorage record; nothing leaves the machine.
+ * A wording is chosen once when a state is entered (or a screen mounts) and
+ * stays put while it is on screen, so nothing rotates inside the polite live
+ * region. Counts are one small localStorage record; nothing leaves the machine.
  */
 
 export const MATRIX_KEY = "rogue.copyMatrix";
@@ -16,31 +18,13 @@ export const MATRIX_KEY = "rogue.copyMatrix";
 /** The generic working detail the chat strip falls back to. */
 export const GENERIC_WORKING_DETAIL = "Thinking";
 
-/**
- * Index 0 of every slot is the canonical wording, shown whenever character
- * lines are off or a character line is already carrying the state.
- */
-export const PLAIN_VARIANTS = {
-	listening: ["Taking it in.", "I'm taking it in.", "I'll get oriented."],
-	working: [
-		GENERIC_WORKING_DETAIL,
-		"No audience required.",
-		"I'll report what happens.",
-		"Nothing to announce yet.",
-		"I'll spare you the commentary.",
-	],
-	approval: [
-		"Review the pending tool call below.",
-		"Decide whether this tool call runs.",
-	],
-	done: [
-		"The result is above.",
-		"Read it when you're ready.",
-		"No speech prepared.",
-	],
-} as const;
+export type MatrixSlot = keyof typeof MATRIX_LINES;
+export type { CopyPair };
 
-export type MatrixSlot = keyof typeof PLAIN_VARIANTS;
+/** Every wording of a slot. Index 0 is the canonical wording. */
+export function variantsOf(slot: MatrixSlot): readonly CopyPair[] {
+	return MATRIX_LINES[slot];
+}
 
 type Counts = Partial<Record<MatrixSlot, number[]>>;
 
@@ -83,7 +67,7 @@ function write(counts: Counts): void {
 }
 
 function countsFor(counts: Counts, slot: MatrixSlot): number[] {
-	const size = PLAIN_VARIANTS[slot].length;
+	const size = MATRIX_LINES[slot].length;
 	const stored = counts[slot];
 	return Array.from({ length: size }, (_, index) => {
 		const value = stored?.[index];
@@ -102,8 +86,8 @@ export function chooseVariant(slot: MatrixSlot): number {
 }
 
 /** The wording at `index` for a slot, wrapped into range. */
-export function variantText(slot: MatrixSlot, index: number): string {
-	const list = PLAIN_VARIANTS[slot];
+export function variantPair(slot: MatrixSlot, index: number): CopyPair {
+	const list = MATRIX_LINES[slot];
 	return list[((index % list.length) + list.length) % list.length];
 }
 

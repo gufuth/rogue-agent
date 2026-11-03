@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
 	chooseVariant,
 	leastUsedIndex,
-	PLAIN_VARIANTS,
+	type MatrixSlot,
 	resetCopyMatrixForTests,
-	variantText,
+	variantPair,
+	variantsOf,
 } from "./copy-matrix";
+import { MATRIX_LINES } from "./copy-matrix-lines";
 import {
 	classifyFlavorCommand,
 	earnedLineForToolCall,
@@ -155,31 +157,59 @@ describe("comment lines v2: every wording is used", () => {
 	});
 });
 
-describe("the copy matrix for plain fallbacks", () => {
-	it("keeps the canonical wording first in every slot", () => {
-		expect(PLAIN_VARIANTS.listening[0]).toBe("Taking it in.");
-		expect(PLAIN_VARIANTS.working[0]).toBe("Thinking");
-		expect(PLAIN_VARIANTS.approval[0]).toBe("Review the pending tool call below.");
-		expect(PLAIN_VARIANTS.done[0]).toBe("The result is above.");
+describe("the copy matrix", () => {
+	const slots = Object.keys(MATRIX_LINES) as MatrixSlot[];
+	it("keeps the app's own wording first in the state slots", () => {
+		expect(variantPair("listening", 0)).toMatchObject({
+			title: "Request received",
+			detail: "Taking it in.",
+		});
+		expect(variantPair("working", 0)).toMatchObject({
+			title: "Working",
+			detail: "Thinking",
+		});
+		expect(variantPair("approval", 0).detail).toBe(
+			"Review the pending tool call below.",
+		);
+		expect(variantPair("done", 0)).toMatchObject({
+			title: "Run finished",
+			detail: "The result is above.",
+		});
 	});
 	it("breaks ties toward the lowest index", () => {
 		expect(leastUsedIndex([0, 0, 0])).toBe(0);
 		expect(leastUsedIndex([2, 1, 1])).toBe(1);
 		expect(leastUsedIndex([1, 1, 0])).toBe(2);
 	});
-	it("uses every wording before repeating any", () => {
+	it.each(slots)("%s uses every wording before repeating any", (slot) => {
 		resetCopyMatrixForTests();
-		const size = PLAIN_VARIANTS.working.length;
-		const first = Array.from({ length: size }, () => chooseVariant("working"));
-		expect([...first].sort()).toEqual([...Array(size).keys()]);
-		expect(chooseVariant("working")).toBe(0);
+		const size = variantsOf(slot).length;
+		const first = Array.from({ length: size }, () => chooseVariant(slot));
+		expect([...first].sort((a, b) => a - b)).toEqual([...Array(size).keys()]);
+		expect(chooseVariant(slot)).toBe(0);
 	});
-	it("never says the approval blocks everything", () => {
-		for (const detail of PLAIN_VARIANTS.approval) {
-			expect(detail).not.toMatch(/nothing runs/i);
+	it("never says an approval pauses everything", () => {
+		for (const pair of variantsOf("approval")) {
+			expect(`${pair.title} ${pair.detail}`).not.toMatch(
+				/nothing runs|everything|all work/i,
+			);
+		}
+	});
+	it("never claims more than a normal finish in the done wordings", () => {
+		for (const pair of variantsOf("done")) {
+			expect(`${pair.title} ${pair.detail}`).not.toMatch(
+				/success|complete|solved|fixed/i,
+			);
+		}
+	});
+	it("shows the About support line without naming one provider", () => {
+		for (const pair of variantsOf("aboutSupport")) {
+			expect(`${pair.title} ${pair.detail}`).not.toMatch(/openrouter/i);
 		}
 	});
 	it("wraps an out-of-range index", () => {
-		expect(variantText("done", 3)).toBe(PLAIN_VARIANTS.done[0]);
+		expect(variantPair("done", variantsOf("done").length)).toEqual(
+			variantPair("done", 0),
+		);
 	});
 });

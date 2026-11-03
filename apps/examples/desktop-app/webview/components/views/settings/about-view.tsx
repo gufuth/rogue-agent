@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { RogueMarkTile } from "@/components/rogue-mark-tile";
 import { RogueStage } from "@/components/rogue-mascot/rogue-stage";
+import { useMountVariant } from "@/components/rogue-mascot/use-copy-variant";
 import { Badge } from "@/components/ui/badge";
 import { isBetaVersion, productNameForVersion } from "@/lib/app-channel";
 import { formatBuildLabel } from "@/lib/build-info";
@@ -66,6 +67,7 @@ function AboutMark() {
 }
 
 function IdentityRow() {
+	const supportCopy = useMountVariant("aboutSupport");
 	return (
 		<div className="border-b py-4" data-testid="about-identity">
 			<RogueStage
@@ -81,7 +83,7 @@ function IdentityRow() {
 							Built to work. Not to make a scene.
 						</p>
 						<p className="ra-about-stage__caption" data-testid="about-runs-local">
-							Runs on your computer. Uses your OpenRouter key.
+							{supportCopy.title} {supportCopy.detail}
 						</p>
 					</div>
 				}

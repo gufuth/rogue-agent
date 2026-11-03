@@ -15,7 +15,7 @@ import {
 	chooseVariant,
 	GENERIC_WORKING_DETAIL,
 	type MatrixSlot,
-	variantText,
+	variantPair,
 } from "@/lib/copy-matrix";
 import { EXPOSURE_MS } from "@/lib/flavor-pacing";
 import { useCharacterLines, useUserAway } from "./environment";
@@ -52,29 +52,28 @@ export function agentStatusCopy(
 	} = {},
 ): AgentStatusCopy | null {
 	switch (state) {
-		case "listening":
-			return {
-				title: "Request received",
-				detail: listeningDetail || variantText("listening", variant),
-			};
-		case "working":
-			return {
-				title: "Working",
-				detail:
-					workingDetail && workingDetail !== GENERIC_WORKING_DETAIL
-						? workingDetail
-						: variantText("working", variant),
-			};
-		case "approval":
-			return {
-				title: "Waiting for your approval",
-				detail: variantText("approval", variant),
-			};
-		case "done":
-			return {
-				title: "Run finished",
-				detail: variantText("done", variant),
-			};
+		case "listening": {
+			if (listeningDetail) {
+				return { title: "Request received", detail: listeningDetail };
+			}
+			const { title, detail } = variantPair("listening", variant);
+			return { title, detail };
+		}
+		case "working": {
+			if (workingDetail && workingDetail !== GENERIC_WORKING_DETAIL) {
+				return { title: "Working", detail: workingDetail };
+			}
+			const { title, detail } = variantPair("working", variant);
+			return { title, detail };
+		}
+		case "approval": {
+			const { title, detail } = variantPair("approval", variant);
+			return { title, detail };
+		}
+		case "done": {
+			const { title, detail } = variantPair("done", variant);
+			return { title, detail };
+		}
 		case "error":
 			return {
 				title: "Error",
@@ -87,7 +86,7 @@ export function agentStatusCopy(
 	}
 }
 
-const MATRIX_STATES: ReadonlySet<string> = new Set<MatrixSlot>([
+const MATRIX_STATES: ReadonlySet<string> = new Set<string>([
 	"listening",
 	"working",
 	"approval",

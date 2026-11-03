@@ -1,0 +1,2013 @@
+[
+ {
+  "id": "S01-01",
+  "slot": "welcome.heading_support",
+  "title": "What should I take care of?",
+  "detail": "Give it the task, then go do something else.",
+  "status": "wired",
+  "where": "welcome heading and line (locked, verbatim)",
+  "reason": ""
+ },
+ {
+  "id": "S01-02",
+  "slot": "welcome.alternative_support_future",
+  "title": "Start with the job.",
+  "detail": "We can skip the introductions.",
+  "status": "held",
+  "where": "",
+  "reason": "the welcome text is locked verbatim; these are placement ideas",
+  "needs": "an approved second welcome placement"
+ },
+ {
+  "id": "S01-03",
+  "slot": "welcome.alternative_support_future",
+  "title": "A clear instruction will do.",
+  "detail": "No opening statement required.",
+  "status": "held",
+  "where": "",
+  "reason": "the welcome text is locked verbatim; these are placement ideas",
+  "needs": "an approved second welcome placement"
+ },
+ {
+  "id": "S01-04",
+  "slot": "welcome.alternative_support_future",
+  "title": "Give me the work.",
+  "detail": "Save the speech for someone else.",
+  "status": "held",
+  "where": "",
+  "reason": "the welcome text is locked verbatim; these are placement ideas",
+  "needs": "an approved second welcome placement"
+ },
+ {
+  "id": "S01-05",
+  "slot": "welcome.alternative_support_future",
+  "title": "Something need handling?",
+  "detail": "Put it here.",
+  "status": "held",
+  "where": "",
+  "reason": "the welcome text is locked verbatim; these are placement ideas",
+  "needs": "an approved second welcome placement"
+ },
+ {
+  "id": "S01-06",
+  "slot": "welcome.alternative_support_future",
+  "title": "Tell me what's on the list.",
+  "detail": "I'll take it from there.",
+  "status": "held",
+  "where": "",
+  "reason": "the welcome text is locked verbatim; these are placement ideas",
+  "needs": "an approved second welcome placement"
+ },
+ {
+  "id": "S01-07",
+  "slot": "welcome.alternative_support_future",
+  "title": "The desk is open.",
+  "detail": "What's the problem?",
+  "status": "held",
+  "where": "",
+  "reason": "the welcome text is locked verbatim; these are placement ideas",
+  "needs": "an approved second welcome placement"
+ },
+ {
+  "id": "S01-08",
+  "slot": "welcome.alternative_support_future",
+  "title": "Let's get to it.",
+  "detail": "Tell me what needs doing.",
+  "status": "held",
+  "where": "",
+  "reason": "the welcome text is locked verbatim; these are placement ideas",
+  "needs": "an approved second welcome placement"
+ },
+ {
+  "id": "S02-01",
+  "slot": "status.idle_future",
+  "title": "Nothing running here.",
+  "detail": "No complaints.",
+  "status": "needs_surface",
+  "where": "",
+  "reason": "no card is shown while idle (v3: idle stays silent)",
+  "needs": "an idle surface that the owner approves"
+ },
+ {
+  "id": "S02-02",
+  "slot": "status.idle_future",
+  "title": "All quiet here.",
+  "detail": "Give me something to do.",
+  "status": "needs_surface",
+  "where": "",
+  "reason": "no card is shown while idle (v3: idle stays silent)",
+  "needs": "an idle surface that the owner approves"
+ },
+ {
+  "id": "S02-03",
+  "slot": "status.idle_future",
+  "title": "No active run here.",
+  "detail": "A rare moment of peace.",
+  "status": "needs_surface",
+  "where": "",
+  "reason": "no card is shown while idle (v3: idle stays silent)",
+  "needs": "an idle surface that the owner approves"
+ },
+ {
+  "id": "S02-04",
+  "slot": "status.idle_future",
+  "title": "Nothing on the desk.",
+  "detail": "For once.",
+  "status": "needs_surface",
+  "where": "",
+  "reason": "no card is shown while idle (v3: idle stays silent)",
+  "needs": "an idle surface that the owner approves"
+ },
+ {
+  "id": "S02-05",
+  "slot": "status.idle_future",
+  "title": "I'm available.",
+  "detail": "That's the whole report.",
+  "status": "needs_surface",
+  "where": "",
+  "reason": "no card is shown while idle (v3: idle stays silent)",
+  "needs": "an idle surface that the owner approves"
+ },
+ {
+  "id": "S02-06",
+  "slot": "status.idle_future",
+  "title": "No work here yet.",
+  "detail": "The chair is still warm.",
+  "status": "needs_surface",
+  "where": "",
+  "reason": "no card is shown while idle (v3: idle stays silent)",
+  "needs": "an idle surface that the owner approves"
+ },
+ {
+  "id": "S02-07",
+  "slot": "status.idle_future",
+  "title": "Standing by.",
+  "detail": "No dramatic entrance planned.",
+  "status": "needs_surface",
+  "where": "",
+  "reason": "no card is shown while idle (v3: idle stays silent)",
+  "needs": "an idle surface that the owner approves"
+ },
+ {
+  "id": "S02-08",
+  "slot": "status.idle_future",
+  "title": "Nothing to report here.",
+  "detail": "We can leave it that way.",
+  "status": "needs_surface",
+  "where": "",
+  "reason": "no card is shown while idle (v3: idle stays silent)",
+  "needs": "an idle surface that the owner approves"
+ },
+ {
+  "id": "S03-01",
+  "slot": "status.listening",
+  "title": "Request received.",
+  "detail": "I'm taking it in.",
+  "status": "wired",
+  "where": "copy-matrix: listening",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S03-02",
+  "slot": "status.listening",
+  "title": "Got your request.",
+  "detail": "Working out the next move.",
+  "status": "wired",
+  "where": "copy-matrix: listening",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S03-03",
+  "slot": "status.listening",
+  "title": "I have the request.",
+  "detail": "Checking where to start.",
+  "status": "wired",
+  "where": "copy-matrix: listening",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S03-04",
+  "slot": "status.listening",
+  "title": "Message received.",
+  "detail": "I'll get oriented.",
+  "status": "wired",
+  "where": "copy-matrix: listening",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S03-05",
+  "slot": "status.listening",
+  "title": "Request is in.",
+  "detail": "No need to repeat yourself.",
+  "status": "wired",
+  "where": "copy-matrix: listening",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S03-06",
+  "slot": "status.listening",
+  "title": "Got it.",
+  "detail": "Looking at what you've asked.",
+  "status": "wired",
+  "where": "copy-matrix: listening",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S03-07",
+  "slot": "status.listening",
+  "title": "Your request is here.",
+  "detail": "Getting started.",
+  "status": "wired",
+  "where": "copy-matrix: listening",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S03-08",
+  "slot": "status.listening",
+  "title": "Received.",
+  "detail": "Let's see what the work involves.",
+  "status": "wired",
+  "where": "copy-matrix: listening",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S04-01",
+  "slot": "status.working_fallback",
+  "title": "Working on it.",
+  "detail": "No audience required.",
+  "status": "wired",
+  "where": "copy-matrix: working",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S04-02",
+  "slot": "status.working_fallback",
+  "title": "Work's underway.",
+  "detail": "I'll report what happens.",
+  "status": "wired",
+  "where": "copy-matrix: working",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S04-03",
+  "slot": "status.working_fallback",
+  "title": "Still working.",
+  "detail": "The useful part isn't glamorous.",
+  "status": "wired",
+  "where": "copy-matrix: working",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S04-04",
+  "slot": "status.working_fallback",
+  "title": "On the job.",
+  "detail": "Nothing to announce yet.",
+  "status": "wired",
+  "where": "copy-matrix: working",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S04-05",
+  "slot": "status.working_fallback",
+  "title": "Working through it.",
+  "detail": "One thing at a time.",
+  "status": "wired",
+  "where": "copy-matrix: working",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S04-06",
+  "slot": "status.working_fallback",
+  "title": "The run is active.",
+  "detail": "I'll put the result here.",
+  "status": "wired",
+  "where": "copy-matrix: working",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S04-07",
+  "slot": "status.working_fallback",
+  "title": "At work.",
+  "detail": "I'll spare you the commentary.",
+  "status": "wired",
+  "where": "copy-matrix: working",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S04-08",
+  "slot": "status.working_fallback",
+  "title": "In progress.",
+  "detail": "This part rarely makes the trailer.",
+  "status": "wired",
+  "where": "copy-matrix: working",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S04-09",
+  "slot": "status.working_fallback",
+  "title": "Work is underway.",
+  "detail": "The details are the job.",
+  "status": "wired",
+  "where": "copy-matrix: working",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S04-10",
+  "slot": "status.working_fallback",
+  "title": "On it.",
+  "detail": "The work can speak later.",
+  "status": "wired",
+  "where": "copy-matrix: working",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S04-11",
+  "slot": "status.working_fallback",
+  "title": "Still at it.",
+  "detail": "No announcement necessary.",
+  "status": "wired",
+  "where": "copy-matrix: working",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S04-12",
+  "slot": "status.working_fallback",
+  "title": "Handling your request.",
+  "detail": "Watch for any questions below.",
+  "status": "wired",
+  "where": "copy-matrix: working",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S05-01",
+  "slot": "status.long_run_future",
+  "title": "Still running.",
+  "detail": "This one has some distance in it.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "run elapsed over ~10 minutes with the window in the background, plus a rule that never claims progress it cannot know"
+ },
+ {
+  "id": "S05-02",
+  "slot": "status.long_run_future",
+  "title": "The run is still active.",
+  "detail": "No need to hover.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "run elapsed over ~10 minutes with the window in the background, plus a rule that never claims progress it cannot know"
+ },
+ {
+  "id": "S05-03",
+  "slot": "status.long_run_future",
+  "title": "Still at work.",
+  "detail": "Not every job fits in a minute.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "run elapsed over ~10 minutes with the window in the background, plus a rule that never claims progress it cannot know"
+ },
+ {
+  "id": "S05-04",
+  "slot": "status.long_run_future",
+  "title": "Longer job.",
+  "detail": "Same assignment.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "run elapsed over ~10 minutes with the window in the background, plus a rule that never claims progress it cannot know"
+ },
+ {
+  "id": "S05-05",
+  "slot": "status.long_run_future",
+  "title": "Still going.",
+  "detail": "This one came with chapters.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "run elapsed over ~10 minutes with the window in the background, plus a rule that never claims progress it cannot know"
+ },
+ {
+  "id": "S05-06",
+  "slot": "status.long_run_future",
+  "title": "Work continues here.",
+  "detail": "No ceremony required.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "run elapsed over ~10 minutes with the window in the background, plus a rule that never claims progress it cannot know"
+ },
+ {
+  "id": "S05-07",
+  "slot": "status.long_run_future",
+  "title": "Still working.",
+  "detail": "There's more ground to cover.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "run elapsed over ~10 minutes with the window in the background, plus a rule that never claims progress it cannot know"
+ },
+ {
+  "id": "S05-08",
+  "slot": "status.long_run_future",
+  "title": "Run's still active.",
+  "detail": "No need for a countdown.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "run elapsed over ~10 minutes with the window in the background, plus a rule that never claims progress it cannot know"
+ },
+ {
+  "id": "S05-09",
+  "slot": "status.long_run_future",
+  "title": "Still underway.",
+  "detail": "Some work takes the scenic route.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "run elapsed over ~10 minutes with the window in the background, plus a rule that never claims progress it cannot know"
+ },
+ {
+  "id": "S05-10",
+  "slot": "status.long_run_future",
+  "title": "Not finished yet.",
+  "detail": "The run is still active.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "run elapsed over ~10 minutes with the window in the background, plus a rule that never claims progress it cannot know"
+ },
+ {
+  "id": "S05-11",
+  "slot": "status.long_run_future",
+  "title": "The work carries on.",
+  "detail": "I'll report the outcome.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "run elapsed over ~10 minutes with the window in the background, plus a rule that never claims progress it cannot know"
+ },
+ {
+  "id": "S05-12",
+  "slot": "status.long_run_future",
+  "title": "Still on the job.",
+  "detail": "No dramatic music.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "run elapsed over ~10 minutes with the window in the background, plus a rule that never claims progress it cannot know"
+ },
+ {
+  "id": "S05-13",
+  "slot": "status.long_run_future",
+  "title": "Run still active.",
+  "detail": "I'll keep the report factual.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "run elapsed over ~10 minutes with the window in the background, plus a rule that never claims progress it cannot know"
+ },
+ {
+  "id": "S05-14",
+  "slot": "status.long_run_future",
+  "title": "No final result yet.",
+  "detail": "This is the part without applause.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "run elapsed over ~10 minutes with the window in the background, plus a rule that never claims progress it cannot know"
+ },
+ {
+  "id": "S06-01",
+  "slot": "status.tool_activity_future",
+  "title": "Reading files.",
+  "detail": "Facts before opinions.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "one classified tool call per line (named step, exit code); the earned lines in status-flavor.ts cover the safe ones"
+ },
+ {
+  "id": "S06-02",
+  "slot": "status.tool_activity_future",
+  "title": "Checking the files.",
+  "detail": "First, see what's there.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "one classified tool call per line (named step, exit code); the earned lines in status-flavor.ts cover the safe ones"
+ },
+ {
+  "id": "S06-03",
+  "slot": "status.tool_activity_future",
+  "title": "Going through the files.",
+  "detail": "No guessing required.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "one classified tool call per line (named step, exit code); the earned lines in status-flavor.ts cover the safe ones"
+ },
+ {
+  "id": "S06-04",
+  "slot": "status.tool_activity_future",
+  "title": "Editing files.",
+  "detail": "Keeping the changes specific.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "one classified tool call per line (named step, exit code); the earned lines in status-flavor.ts cover the safe ones"
+ },
+ {
+  "id": "S06-05",
+  "slot": "status.tool_activity_future",
+  "title": "Making the edits.",
+  "detail": "The details are the job.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "one classified tool call per line (named step, exit code); the earned lines in status-flavor.ts cover the safe ones"
+ },
+ {
+  "id": "S06-06",
+  "slot": "status.tool_activity_future",
+  "title": "Changing the files.",
+  "detail": "No decorative flourishes.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "one classified tool call per line (named step, exit code); the earned lines in status-flavor.ts cover the safe ones"
+ },
+ {
+  "id": "S06-07",
+  "slot": "status.tool_activity_future",
+  "title": "Running a command.",
+  "detail": "Let's see what it says.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "one classified tool call per line (named step, exit code); the earned lines in status-flavor.ts cover the safe ones"
+ },
+ {
+  "id": "S06-08",
+  "slot": "status.tool_activity_future",
+  "title": "Command in progress.",
+  "detail": "Waiting for the result.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "one classified tool call per line (named step, exit code); the earned lines in status-flavor.ts cover the safe ones"
+ },
+ {
+  "id": "S06-09",
+  "slot": "status.tool_activity_future",
+  "title": "Executing the command.",
+  "detail": "No dramatic soundtrack.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "one classified tool call per line (named step, exit code); the earned lines in status-flavor.ts cover the safe ones"
+ },
+ {
+  "id": "S06-10",
+  "slot": "status.tool_activity_future",
+  "title": "Running tests.",
+  "detail": "Opinions are cheap.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "one classified tool call per line (named step, exit code); the earned lines in status-flavor.ts cover the safe ones"
+ },
+ {
+  "id": "S06-11",
+  "slot": "status.tool_activity_future",
+  "title": "Reviewing the work.",
+  "detail": "The tests get a vote.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "one classified tool call per line (named step, exit code); the earned lines in status-flavor.ts cover the safe ones"
+ },
+ {
+  "id": "S06-12",
+  "slot": "status.tool_activity_future",
+  "title": "Tests underway.",
+  "detail": "Better to know now.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "one classified tool call per line (named step, exit code); the earned lines in status-flavor.ts cover the safe ones"
+ },
+ {
+  "id": "S06-13",
+  "slot": "status.tool_activity_future",
+  "title": "Searching the web.",
+  "detail": "Looking for something solid.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "one classified tool call per line (named step, exit code); the earned lines in status-flavor.ts cover the safe ones"
+ },
+ {
+  "id": "S06-14",
+  "slot": "status.tool_activity_future",
+  "title": "Checking sources.",
+  "detail": "An answer needs a basis.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "one classified tool call per line (named step, exit code); the earned lines in status-flavor.ts cover the safe ones"
+ },
+ {
+  "id": "S06-15",
+  "slot": "status.tool_activity_future",
+  "title": "Searching for evidence.",
+  "detail": "A hunch doesn't count.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "one classified tool call per line (named step, exit code); the earned lines in status-flavor.ts cover the safe ones"
+ },
+ {
+  "id": "S06-16",
+  "slot": "status.tool_activity_future",
+  "title": "Committing changes.",
+  "detail": "Keeping receipts.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "one classified tool call per line (named step, exit code); the earned lines in status-flavor.ts cover the safe ones"
+ },
+ {
+  "id": "S06-17",
+  "slot": "status.tool_activity_future",
+  "title": "Recording the commit.",
+  "detail": "The record matters.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "one classified tool call per line (named step, exit code); the earned lines in status-flavor.ts cover the safe ones"
+ },
+ {
+  "id": "S06-18",
+  "slot": "status.tool_activity_future",
+  "title": "Writing the commit.",
+  "detail": "Paper trail included.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "one classified tool call per line (named step, exit code); the earned lines in status-flavor.ts cover the safe ones"
+ },
+ {
+  "id": "S07-01",
+  "slot": "status.approval",
+  "title": "Your call.",
+  "detail": "Review the pending tool call below.",
+  "status": "wired",
+  "where": "copy-matrix: approval",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S07-02",
+  "slot": "status.approval",
+  "title": "Approval needed.",
+  "detail": "Decide whether this tool call runs.",
+  "status": "wired",
+  "where": "copy-matrix: approval",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S07-03",
+  "slot": "status.approval",
+  "title": "Waiting for approval.",
+  "detail": "The pending call has not run.",
+  "status": "wired",
+  "where": "copy-matrix: approval",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S07-04",
+  "slot": "status.approval",
+  "title": "Decision required.",
+  "detail": "Approve or reject the call below.",
+  "status": "wired",
+  "where": "copy-matrix: approval",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S07-05",
+  "slot": "status.approval",
+  "title": "Review required.",
+  "detail": "The tool call is waiting for you.",
+  "status": "wired",
+  "where": "copy-matrix: approval",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S07-06",
+  "slot": "status.approval",
+  "title": "Your decision.",
+  "detail": "The next tool call needs approval.",
+  "status": "wired",
+  "where": "copy-matrix: approval",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S07-07",
+  "slot": "status.approval",
+  "title": "Permission required.",
+  "detail": "Review the action before it runs.",
+  "status": "wired",
+  "where": "copy-matrix: approval",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S07-08",
+  "slot": "status.approval",
+  "title": "Action on hold.",
+  "detail": "Nothing in this call has executed.",
+  "status": "wired",
+  "where": "copy-matrix: approval",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S07-09",
+  "slot": "status.approval",
+  "title": "Decision still needed.",
+  "detail": "Approve or reject the pending call.",
+  "status": "wired",
+  "where": "copy-matrix: approval",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S07-10",
+  "slot": "status.approval",
+  "title": "Approval is pending.",
+  "detail": "This tool call will wait.",
+  "status": "wired",
+  "where": "copy-matrix: approval",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S07-11",
+  "slot": "status.approval",
+  "title": "Ready for review.",
+  "detail": "The tool call needs your decision.",
+  "status": "wired",
+  "where": "copy-matrix: approval",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S07-12",
+  "slot": "status.approval",
+  "title": "Approve or reject.",
+  "detail": "The pending call is paused.",
+  "status": "wired",
+  "where": "copy-matrix: approval",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S08-01",
+  "slot": "status.approval_wait_future",
+  "title": "Still awaiting approval.",
+  "detail": "The pending call is on hold.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "a timer on a pending tool approval and a rule for how long is long"
+ },
+ {
+  "id": "S08-02",
+  "slot": "status.approval_wait_future",
+  "title": "Decision still open.",
+  "detail": "Approve or reject when ready.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "a timer on a pending tool approval and a rule for how long is long"
+ },
+ {
+  "id": "S08-03",
+  "slot": "status.approval_wait_future",
+  "title": "No decision yet.",
+  "detail": "The pending call hasn't run.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "a timer on a pending tool approval and a rule for how long is long"
+ },
+ {
+  "id": "S08-04",
+  "slot": "status.approval_wait_future",
+  "title": "Approval is still pending.",
+  "detail": "The call will wait.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "a timer on a pending tool approval and a rule for how long is long"
+ },
+ {
+  "id": "S08-05",
+  "slot": "status.approval_wait_future",
+  "title": "Still waiting for a decision.",
+  "detail": "Review the call below.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "a timer on a pending tool approval and a rule for how long is long"
+ },
+ {
+  "id": "S08-06",
+  "slot": "status.approval_wait_future",
+  "title": "Your decision remains open.",
+  "detail": "The call is still paused.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "a timer on a pending tool approval and a rule for how long is long"
+ },
+ {
+  "id": "S09-01",
+  "slot": "status.done",
+  "title": "Run finished.",
+  "detail": "The report's above. No victory lap.",
+  "status": "wired",
+  "where": "copy-matrix: done",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S09-02",
+  "slot": "status.done",
+  "title": "The run has ended.",
+  "detail": "Here's what I came back with.",
+  "status": "wired",
+  "where": "copy-matrix: done",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S09-03",
+  "slot": "status.done",
+  "title": "Result's in.",
+  "detail": "Read it when you're ready.",
+  "status": "wired",
+  "where": "copy-matrix: done",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S09-04",
+  "slot": "status.done",
+  "title": "Finished the run.",
+  "detail": "You have the last word.",
+  "status": "wired",
+  "where": "Done earned line, gated to runs of two minutes or more (status-flavor.ts)",
+  "reason": ""
+ },
+ {
+  "id": "S09-05",
+  "slot": "status.done",
+  "title": "Run has ended.",
+  "detail": "The result is above.",
+  "status": "wired",
+  "where": "copy-matrix: done",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S09-06",
+  "slot": "status.done",
+  "title": "Here's the result.",
+  "detail": "No speech prepared.",
+  "status": "wired",
+  "where": "copy-matrix: done",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S09-07",
+  "slot": "status.done",
+  "title": "I have a result.",
+  "detail": "You can review it above.",
+  "status": "wired",
+  "where": "copy-matrix: done",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S09-08",
+  "slot": "status.done",
+  "title": "Report delivered.",
+  "detail": "The next decision is yours.",
+  "status": "wired",
+  "where": "copy-matrix: done",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S09-09",
+  "slot": "status.done",
+  "title": "Report ready.",
+  "detail": "The work's on the record.",
+  "status": "wired",
+  "where": "copy-matrix: done",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S09-10",
+  "slot": "status.done",
+  "title": "Normal finish.",
+  "detail": "Here's what the run produced.",
+  "status": "wired",
+  "where": "copy-matrix: done",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S09-11",
+  "slot": "status.done",
+  "title": "Back with a result.",
+  "detail": "The details are above.",
+  "status": "wired",
+  "where": "copy-matrix: done",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S09-12",
+  "slot": "status.done",
+  "title": "That's the run.",
+  "detail": "The result can speak for itself.",
+  "status": "wired",
+  "where": "copy-matrix: done",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S10-01",
+  "slot": "status.verified_no_changes_future",
+  "title": "No edits needed.",
+  "detail": "The review found nothing to change.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "proof that a run changed nothing (empty diff and no file writes)"
+ },
+ {
+  "id": "S10-02",
+  "slot": "status.verified_no_changes_future",
+  "title": "Nothing changed.",
+  "detail": "The complete activity record confirms it.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "proof that a run changed nothing (empty diff and no file writes)"
+ },
+ {
+  "id": "S10-03",
+  "slot": "status.verified_no_changes_future",
+  "title": "No changes made.",
+  "detail": "The verified run left the files as found.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "proof that a run changed nothing (empty diff and no file writes)"
+ },
+ {
+  "id": "S10-04",
+  "slot": "status.verified_no_changes_future",
+  "title": "Review finished.",
+  "detail": "No edits were necessary.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "proof that a run changed nothing (empty diff and no file writes)"
+ },
+ {
+  "id": "S11-01",
+  "slot": "status.error_or_banner",
+  "title": "This run didn't finish.",
+  "detail": "The error details are above.",
+  "status": "held",
+  "where": "",
+  "reason": "runtime-owned: the Error card names the real recovery controls; one stable wording under stress (owner can overrule)"
+ },
+ {
+  "id": "S11-02",
+  "slot": "status.error_or_banner",
+  "title": "Run interrupted.",
+  "detail": "Review the error before trying again.",
+  "status": "held",
+  "where": "",
+  "reason": "runtime-owned: the Error card names the real recovery controls; one stable wording under stress (owner can overrule)"
+ },
+ {
+  "id": "S11-03",
+  "slot": "status.error_or_banner",
+  "title": "Something failed.",
+  "detail": "Check the notice for what happened.",
+  "status": "held",
+  "where": "",
+  "reason": "runtime-owned: the Error card names the real recovery controls; one stable wording under stress (owner can overrule)"
+ },
+ {
+  "id": "S11-04",
+  "slot": "status.error_or_banner",
+  "title": "The run hit an error.",
+  "detail": "Read the details before resending.",
+  "status": "held",
+  "where": "",
+  "reason": "runtime-owned: the Error card names the real recovery controls; one stable wording under stress (owner can overrule)"
+ },
+ {
+  "id": "S11-05",
+  "slot": "status.error_or_banner",
+  "title": "Couldn't finish the run.",
+  "detail": "The reason is shown above.",
+  "status": "held",
+  "where": "",
+  "reason": "runtime-owned: the Error card names the real recovery controls; one stable wording under stress (owner can overrule)"
+ },
+ {
+  "id": "S11-06",
+  "slot": "status.error_or_banner",
+  "title": "An error stopped the run.",
+  "detail": "See the notice above.",
+  "status": "held",
+  "where": "",
+  "reason": "runtime-owned: the Error card names the real recovery controls; one stable wording under stress (owner can overrule)"
+ },
+ {
+  "id": "S11-07",
+  "slot": "status.error_or_banner",
+  "title": "The command failed.",
+  "detail": "Read its output before retrying.",
+  "status": "held",
+  "where": "",
+  "reason": "runtime-owned: the Error card names the real recovery controls; one stable wording under stress (owner can overrule)"
+ },
+ {
+  "id": "S11-08",
+  "slot": "status.error_or_banner",
+  "title": "The tool call failed.",
+  "detail": "Review the error shown with it.",
+  "status": "held",
+  "where": "",
+  "reason": "runtime-owned: the Error card names the real recovery controls; one stable wording under stress (owner can overrule)"
+ },
+ {
+  "id": "S11-09",
+  "slot": "status.error_or_banner",
+  "title": "Execution failed.",
+  "detail": "Check which step stopped the run.",
+  "status": "held",
+  "where": "",
+  "reason": "runtime-owned: the Error card names the real recovery controls; one stable wording under stress (owner can overrule)"
+ },
+ {
+  "id": "S11-10",
+  "slot": "status.error_or_banner",
+  "title": "Ended with an error.",
+  "detail": "Inspect the notice for next steps.",
+  "status": "held",
+  "where": "",
+  "reason": "runtime-owned: the Error card names the real recovery controls; one stable wording under stress (owner can overrule)"
+ },
+ {
+  "id": "S12-01",
+  "slot": "routing.provider_error_banner",
+  "title": "Provider request failed.",
+  "detail": "Check the error and try again.",
+  "status": "held",
+  "where": "",
+  "reason": "the routing banner carries the classified provider error and real actions"
+ },
+ {
+  "id": "S12-02",
+  "slot": "routing.provider_error_banner",
+  "title": "The provider isn't responding.",
+  "detail": "Review the connection error above.",
+  "status": "held",
+  "where": "",
+  "reason": "the routing banner carries the classified provider error and real actions"
+ },
+ {
+  "id": "S12-03",
+  "slot": "routing.provider_error_banner",
+  "title": "The request timed out.",
+  "detail": "You can send it again.",
+  "status": "held",
+  "where": "",
+  "reason": "the routing banner carries the classified provider error and real actions"
+ },
+ {
+  "id": "S12-04",
+  "slot": "routing.provider_error_banner",
+  "title": "Connection lost.",
+  "detail": "The current request did not finish.",
+  "status": "held",
+  "where": "",
+  "reason": "the routing banner carries the classified provider error and real actions"
+ },
+ {
+  "id": "S12-05",
+  "slot": "status.retry_notice",
+  "title": "Provider busy.",
+  "detail": "Another attempt is scheduled.",
+  "status": "wired_partial",
+  "where": "app source",
+  "reason": "provider retry notice wording differs; the live notice carries the real seconds"
+ },
+ {
+  "id": "S12-06",
+  "slot": "routing.credential_recovery_future",
+  "title": "Key rejected.",
+  "detail": "Check it in Settings.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "a credential-failure classifier in the routing engine"
+ },
+ {
+  "id": "S12-07",
+  "slot": "routing.rate_limit_future",
+  "title": "Provider limit reached.",
+  "detail": "Try again later or choose another model.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "a verified rate-limit classification"
+ },
+ {
+  "id": "S12-08",
+  "slot": "status.runtime_interrupt_future",
+  "title": "The runtime restarted.",
+  "detail": "Send your request again to continue.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "a runtime interrupt event"
+ },
+ {
+  "id": "S13-01",
+  "slot": "spend_banner_or_meter",
+  "title": "Daily limit reached.",
+  "detail": "The app stopped the run.",
+  "status": "held",
+  "where": "",
+  "reason": "the spend notice carries real figures and where to raise the limit; stays fixed (owner can overrule)"
+ },
+ {
+  "id": "S13-02",
+  "slot": "spend_banner_or_meter",
+  "title": "Near today's limit.",
+  "detail": "App-tracked spend is approaching your cap.",
+  "status": "held",
+  "where": "",
+  "reason": "the spend notice carries real figures and where to raise the limit; stays fixed (owner can overrule)"
+ },
+ {
+  "id": "S13-03",
+  "slot": "spend_banner_or_meter",
+  "title": "Today's cap is close.",
+  "detail": "Check the amount shown in the meter.",
+  "status": "held",
+  "where": "",
+  "reason": "the spend notice carries real figures and where to raise the limit; stays fixed (owner can overrule)"
+ },
+ {
+  "id": "S13-04",
+  "slot": "spend_banner_or_meter",
+  "title": "Spend limit reached.",
+  "detail": "Raise the cap in Settings to continue.",
+  "status": "held",
+  "where": "",
+  "reason": "the spend notice carries real figures and where to raise the limit; stays fixed (owner can overrule)"
+ },
+ {
+  "id": "S13-05",
+  "slot": "spend_banner_or_meter",
+  "title": "The daily cap was reached.",
+  "detail": "The recorded total may be higher.",
+  "status": "held",
+  "where": "",
+  "reason": "the spend notice carries real figures and where to raise the limit; stays fixed (owner can overrule)"
+ },
+ {
+  "id": "S13-06",
+  "slot": "spend_banner_or_meter",
+  "title": "The app stopped after reaching its limit.",
+  "detail": "Check today's recorded spend.",
+  "status": "held",
+  "where": "",
+  "reason": "the spend notice carries real figures and where to raise the limit; stays fixed (owner can overrule)"
+ },
+ {
+  "id": "S13-07",
+  "slot": "spend_banner_or_meter",
+  "title": "Spend is approaching your cap.",
+  "detail": "The amount includes any estimates.",
+  "status": "held",
+  "where": "",
+  "reason": "the spend notice carries real figures and where to raise the limit; stays fixed (owner can overrule)"
+ },
+ {
+  "id": "S13-08",
+  "slot": "spend_banner_or_meter",
+  "title": "Today's limit has been reached.",
+  "detail": "Review the estimate before restarting.",
+  "status": "held",
+  "where": "",
+  "reason": "the spend notice carries real figures and where to raise the limit; stays fixed (owner can overrule)"
+ },
+ {
+  "id": "S14-01",
+  "slot": "stopping_indicator",
+  "title": "Stop requested.",
+  "detail": "Waiting for the run to end.",
+  "status": "held",
+  "where": "",
+  "reason": "the Stopping detail is a runtime fact and always wins"
+ },
+ {
+  "id": "S14-02",
+  "slot": "stopping_indicator",
+  "title": "Stopping this run.",
+  "detail": "The stop request has been sent.",
+  "status": "held",
+  "where": "",
+  "reason": "the Stopping detail is a runtime fact and always wins"
+ },
+ {
+  "id": "S14-03",
+  "slot": "stopping_indicator",
+  "title": "Run stopped.",
+  "detail": "The runtime confirmed your request.",
+  "status": "held",
+  "where": "",
+  "reason": "the Stopping detail is a runtime fact and always wins"
+ },
+ {
+  "id": "S14-04",
+  "slot": "stopping_indicator",
+  "title": "Cancellation confirmed.",
+  "detail": "The run has ended.",
+  "status": "held",
+  "where": "",
+  "reason": "the Stopping detail is a runtime fact and always wins"
+ },
+ {
+  "id": "S15-01",
+  "slot": "status.away",
+  "title": "Still on the job.",
+  "detail": "This window doesn't need the spotlight.",
+  "status": "held",
+  "where": "",
+  "reason": "the Away card keeps the real runtime detail; the title already says the window is in the background"
+ },
+ {
+  "id": "S15-02",
+  "slot": "status.away",
+  "title": "Window in the background.",
+  "detail": "The run is still active.",
+  "status": "held",
+  "where": "",
+  "reason": "the Away card keeps the real runtime detail; the title already says the window is in the background"
+ },
+ {
+  "id": "S15-03",
+  "slot": "status.away",
+  "title": "Still running.",
+  "detail": "No need to keep this window in front.",
+  "status": "held",
+  "where": "",
+  "reason": "the Away card keeps the real runtime detail; the title already says the window is in the background"
+ },
+ {
+  "id": "S15-04",
+  "slot": "status.away",
+  "title": "Out of sight.",
+  "detail": "The run remains active.",
+  "status": "held",
+  "where": "",
+  "reason": "the Away card keeps the real runtime detail; the title already says the window is in the background"
+ },
+ {
+  "id": "S15-05",
+  "slot": "status.away",
+  "title": "Working in the background.",
+  "detail": "Bring this window forward to check.",
+  "status": "held",
+  "where": "",
+  "reason": "the Away card keeps the real runtime detail; the title already says the window is in the background"
+ },
+ {
+  "id": "S15-06",
+  "slot": "status.away",
+  "title": "The window's out of focus.",
+  "detail": "The run hasn't ended.",
+  "status": "held",
+  "where": "",
+  "reason": "the Away card keeps the real runtime detail; the title already says the window is in the background"
+ },
+ {
+  "id": "S15-07",
+  "slot": "status.away",
+  "title": "Still at work.",
+  "detail": "The screen can mind its business.",
+  "status": "held",
+  "where": "",
+  "reason": "the Away card keeps the real runtime detail; the title already says the window is in the background"
+ },
+ {
+  "id": "S15-08",
+  "slot": "status.away",
+  "title": "Running in the background.",
+  "detail": "You can switch windows.",
+  "status": "held",
+  "where": "",
+  "reason": "the Away card keeps the real runtime detail; the title already says the window is in the background"
+ },
+ {
+  "id": "S15-09",
+  "slot": "status.away",
+  "title": "Work is still underway.",
+  "detail": "No hovering required.",
+  "status": "held",
+  "where": "",
+  "reason": "the Away card keeps the real runtime detail; the title already says the window is in the background"
+ },
+ {
+  "id": "S15-10",
+  "slot": "status.away",
+  "title": "The run's still active.",
+  "detail": "I'll be here when you switch back.",
+  "status": "held",
+  "where": "",
+  "reason": "the Away card keeps the real runtime detail; the title already says the window is in the background"
+ },
+ {
+  "id": "S16-01",
+  "slot": "status.return_future",
+  "title": "Back in view.",
+  "detail": "The run is still active.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "window refocus after a run finished while unfocused (RETURN_AFTER_AWAY), result visible"
+ },
+ {
+  "id": "S16-02",
+  "slot": "status.return_future",
+  "title": "Window's back.",
+  "detail": "Here's where the run stands.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "window refocus after a run finished while unfocused (RETURN_AFTER_AWAY), result visible"
+ },
+ {
+  "id": "S16-03",
+  "slot": "status.return_future",
+  "title": "You're back.",
+  "detail": "There's a result to read.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "window refocus after a run finished while unfocused (RETURN_AFTER_AWAY), result visible"
+ },
+ {
+  "id": "S16-04",
+  "slot": "status.return_future",
+  "title": "Back to the work.",
+  "detail": "The run is still going.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "window refocus after a run finished while unfocused (RETURN_AFTER_AWAY), result visible"
+ },
+ {
+  "id": "S16-05",
+  "slot": "status.return_future",
+  "title": "Right where we left off.",
+  "detail": "Check the current status above.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "window refocus after a run finished while unfocused (RETURN_AFTER_AWAY), result visible"
+ },
+ {
+  "id": "S16-06",
+  "slot": "status.return_future",
+  "title": "Window restored.",
+  "detail": "The result is ready above.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "window refocus after a run finished while unfocused (RETURN_AFTER_AWAY), result visible"
+ },
+ {
+  "id": "S17-01",
+  "slot": "signoff.overlay",
+  "title": "Signing off.",
+  "detail": "Rogue Agent is closing.",
+  "status": "held",
+  "where": "",
+  "reason": "copy decisions v3: sign-off is factual first with one quip a day; no other sign-off rotates"
+ },
+ {
+  "id": "S17-02",
+  "slot": "signoff.overlay",
+  "title": "I'll see myself out.",
+  "detail": "Closing the app.",
+  "status": "wired",
+  "where": "sign-off quip, once a day (signoff-overlay.tsx SIGNOFF_QUIP)",
+  "reason": ""
+ },
+ {
+  "id": "S17-03",
+  "slot": "signoff.overlay",
+  "title": "That's my cue.",
+  "detail": "Rogue Agent is closing.",
+  "status": "held",
+  "where": "",
+  "reason": "copy decisions v3: sign-off is factual first with one quip a day; no other sign-off rotates"
+ },
+ {
+  "id": "S17-04",
+  "slot": "signoff.overlay",
+  "title": "End of shift.",
+  "detail": "Closing up.",
+  "status": "held",
+  "where": "",
+  "reason": "dropped in copy decisions v3 (sign-off keeps one quip)"
+ },
+ {
+  "id": "S17-05",
+  "slot": "signoff.overlay",
+  "title": "Leaving quietly.",
+  "detail": "The app is closing.",
+  "status": "held",
+  "where": "",
+  "reason": "copy decisions v3: sign-off is factual first with one quip a day; no other sign-off rotates"
+ },
+ {
+  "id": "S17-06",
+  "slot": "signoff.overlay",
+  "title": "I'm out.",
+  "detail": "Until there's more work.",
+  "status": "held",
+  "where": "",
+  "reason": "dropped in copy decisions v3 (sign-off keeps one quip)"
+ },
+ {
+  "id": "S17-07",
+  "slot": "signoff.overlay",
+  "title": "Wrapping up.",
+  "detail": "No farewell speech.",
+  "status": "held",
+  "where": "",
+  "reason": "copy decisions v3: sign-off is factual first with one quip a day; no other sign-off rotates"
+ },
+ {
+  "id": "S17-08",
+  "slot": "signoff.overlay",
+  "title": "Closing the door.",
+  "detail": "Rogue Agent is exiting.",
+  "status": "held",
+  "where": "",
+  "reason": "copy decisions v3: sign-off is factual first with one quip a day; no other sign-off rotates"
+ },
+ {
+  "id": "S17-09",
+  "slot": "signoff.overlay",
+  "title": "Off the clock.",
+  "detail": "The app is closing.",
+  "status": "held",
+  "where": "",
+  "reason": "copy decisions v3: sign-off is factual first with one quip a day; no other sign-off rotates"
+ },
+ {
+  "id": "S17-10",
+  "slot": "signoff.overlay",
+  "title": "That's all from me.",
+  "detail": "Rogue Agent is closing.",
+  "status": "held",
+  "where": "",
+  "reason": "copy decisions v3: sign-off is factual first with one quip a day; no other sign-off rotates"
+ },
+ {
+  "id": "S18-01",
+  "slot": "about.page",
+  "title": "Independent of everyone else.",
+  "detail": "Accountable to you.",
+  "status": "wired",
+  "where": "About tagline (locked)",
+  "reason": ""
+ },
+ {
+  "id": "S18-02",
+  "slot": "about.page",
+  "title": "Runs on your computer.",
+  "detail": "Uses your OpenRouter key.",
+  "status": "wired",
+  "where": "copy-matrix: aboutSupport",
+  "reason": "takes turns with the other wordings, least used first; detail shown as: Uses your own provider key."
+ },
+ {
+  "id": "S18-03",
+  "slot": "about.page",
+  "title": "Built to work.",
+  "detail": "Not to make a scene.",
+  "status": "wired",
+  "where": "About second caption",
+  "reason": ""
+ },
+ {
+  "id": "S18-04",
+  "slot": "about.page",
+  "title": "Your machine.",
+  "detail": "Your instructions.",
+  "status": "wired",
+  "where": "copy-matrix: aboutSupport",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S18-05",
+  "slot": "about.page",
+  "title": "No costume drama.",
+  "detail": "Just the work and a clear record.",
+  "status": "held",
+  "where": "",
+  "reason": "packet marks it requires_engineering; held"
+ },
+ {
+  "id": "S18-06",
+  "slot": "about.page",
+  "title": "An independent desktop agent.",
+  "detail": "Working on your behalf.",
+  "status": "wired",
+  "where": "copy-matrix: aboutSupport",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S19-01",
+  "slot": "sessions.empty",
+  "title": "No sessions yet.",
+  "detail": "A remarkably clean record.",
+  "status": "wired",
+  "where": "copy-matrix: sessionsEmpty",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S19-02",
+  "slot": "sessions.empty",
+  "title": "Nothing on record.",
+  "detail": "Start a session to change that.",
+  "status": "wired",
+  "where": "copy-matrix: sessionsEmpty",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S19-03",
+  "slot": "sessions.empty",
+  "title": "No previous sessions.",
+  "detail": "The first one's yours to start.",
+  "status": "wired",
+  "where": "copy-matrix: sessionsEmpty",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S19-04",
+  "slot": "sessions.empty",
+  "title": "An empty history.",
+  "detail": "Everyone starts somewhere.",
+  "status": "wired",
+  "where": "copy-matrix: sessionsEmpty",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S19-05",
+  "slot": "search.empty_future",
+  "title": "No search results.",
+  "detail": "Try a different phrase.",
+  "status": "needs_surface",
+  "where": "",
+  "reason": "",
+  "needs": "an empty-search state that the app does not render yet"
+ },
+ {
+  "id": "S19-06",
+  "slot": "search.empty_future",
+  "title": "Nothing matched.",
+  "detail": "Check the spelling or search again.",
+  "status": "needs_surface",
+  "where": "",
+  "reason": "",
+  "needs": "an empty-search state that the app does not render yet"
+ },
+ {
+  "id": "S19-07",
+  "slot": "search.empty_future",
+  "title": "No matches found.",
+  "detail": "This one's not in the results.",
+  "status": "needs_surface",
+  "where": "",
+  "reason": "",
+  "needs": "an empty-search state that the app does not render yet"
+ },
+ {
+  "id": "S19-08",
+  "slot": "schedules.empty",
+  "title": "Nothing scheduled.",
+  "detail": "Add a task if you need one.",
+  "status": "wired",
+  "where": "copy-matrix: schedulesEmpty",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S19-09",
+  "slot": "schedules.empty",
+  "title": "No schedules yet.",
+  "detail": "The calendar's keeping a low profile.",
+  "status": "wired",
+  "where": "copy-matrix: schedulesEmpty",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S19-10",
+  "slot": "schedules.empty",
+  "title": "No recurring work.",
+  "detail": "Set a schedule when you're ready.",
+  "status": "wired",
+  "where": "copy-matrix: schedulesEmpty",
+  "reason": "takes turns with the other wordings, least used first"
+ },
+ {
+  "id": "S20-01",
+  "slot": "onboarding.key_prompt",
+  "title": "Add an OpenRouter key.",
+  "detail": "The app saves it for future sessions.",
+  "status": "needs_surface",
+  "where": "",
+  "reason": "",
+  "needs": "the key entry step already has its own labels; needs a copy slot"
+ },
+ {
+  "id": "S20-02",
+  "slot": "onboarding.key_prompt",
+  "title": "Your own key.",
+  "detail": "Enter it to use your provider account.",
+  "status": "needs_surface",
+  "where": "",
+  "reason": "",
+  "needs": "the key entry step already has its own labels; needs a copy slot"
+ },
+ {
+  "id": "S20-03",
+  "slot": "onboarding.key_saved",
+  "title": "Key saved.",
+  "detail": "It hasn't been checked yet.",
+  "status": "wired",
+  "where": "app source",
+  "reason": ""
+ },
+ {
+  "id": "S20-04",
+  "slot": "onboarding.key_verification_help",
+  "title": "Ready to verify?",
+  "detail": "Check your key in Settings.",
+  "status": "needs_surface",
+  "where": "",
+  "reason": "",
+  "needs": "a Settings key check button to point at"
+ },
+ {
+  "id": "S20-05",
+  "slot": "onboarding.skip_key",
+  "title": "No key handy?",
+  "detail": "Skip setup and add one later.",
+  "status": "needs_surface",
+  "where": "",
+  "reason": "",
+  "needs": "a skip-for-now control on the key step"
+ },
+ {
+  "id": "S20-06",
+  "slot": "onboarding.completed",
+  "title": "Setup finished.",
+  "detail": "Start with a task.",
+  "status": "held",
+  "where": "",
+  "reason": "the done step says the key is saved, not checked (S20-03 wording rule)"
+ },
+ {
+  "id": "S21-01",
+  "slot": "schedules.created",
+  "title": "Schedule created.",
+  "detail": "Rogue Agent must be open for it to run.",
+  "status": "wired_partial",
+  "where": "app source",
+  "reason": "schedule notice says the app must be open; wording differs"
+ },
+ {
+  "id": "S21-02",
+  "slot": "notifications.schedule_started_future",
+  "title": "Scheduled run started.",
+  "detail": "The task is underway.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "a schedule-started notification"
+ },
+ {
+  "id": "S21-03",
+  "slot": "notifications.schedule_finished_future",
+  "title": "Scheduled work ended.",
+  "detail": "Open its session to review the result.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "a success-verified scheduled-run result (failed runs must not get this text)"
+ },
+ {
+  "id": "S21-04",
+  "slot": "schedules.paused",
+  "title": "Schedule paused.",
+  "detail": "It won't run again until resumed.",
+  "status": "needs_surface",
+  "where": "",
+  "reason": "",
+  "needs": "a visible paused state with a message slot"
+ },
+ {
+  "id": "S21-05",
+  "slot": "schedules.resumed",
+  "title": "Schedule resumed.",
+  "detail": "The next run remains on the calendar.",
+  "status": "needs_surface",
+  "where": "",
+  "reason": "",
+  "needs": "a resume confirmation message"
+ },
+ {
+  "id": "S21-06",
+  "slot": "schedules.approval_policy_warning_future",
+  "title": "Before you schedule.",
+  "detail": "Scheduled runs auto-approve tool calls.",
+  "status": "needs_surface",
+  "where": "",
+  "reason": "",
+  "needs": "a schedule approval-policy warning in the schedule editor"
+ },
+ {
+  "id": "S22-01",
+  "slot": "about.updates",
+  "title": "Updates are manual.",
+  "detail": "Rogue Agent doesn't check for new releases.",
+  "status": "wired_partial",
+  "where": "app source",
+  "reason": "About says updates are manual; wording differs"
+ },
+ {
+  "id": "S22-02",
+  "slot": "about.updates",
+  "title": "No automatic updates.",
+  "detail": "Install a newer build yourself.",
+  "status": "held",
+  "where": "",
+  "reason": "S22-01 is live; the manual-update text is factual"
+ },
+ {
+  "id": "S22-03",
+  "slot": "updates.available_future",
+  "title": "A new version is available.",
+  "detail": "Download and install it manually.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "an update check, which the app does not do"
+ },
+ {
+  "id": "S22-04",
+  "slot": "updates.none_future",
+  "title": "No newer release found.",
+  "detail": "A completed version check confirmed it.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "an update check, which the app does not do"
+ },
+ {
+  "id": "S23-01",
+  "slot": "status.retry_wait",
+  "title": "Provider busy.",
+  "detail": "Retrying in {n} seconds.",
+  "status": "wired_partial",
+  "where": "app source",
+  "reason": "the retry countdown text is live; wording differs"
+ },
+ {
+  "id": "S23-02",
+  "slot": "status.thinking_no_output",
+  "title": "Still thinking.",
+  "detail": "No output yet. You can stop the run.",
+  "status": "wired",
+  "where": "app source",
+  "reason": ""
+ },
+ {
+  "id": "S23-03",
+  "slot": "status.retry_started_future",
+  "title": "Trying the provider again.",
+  "detail": "The retry is underway.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "a retry-started event"
+ },
+ {
+  "id": "S23-04",
+  "slot": "status.retry_wait",
+  "title": "Waiting for the next attempt.",
+  "detail": "The app is waiting to retry.",
+  "status": "held",
+  "where": "",
+  "reason": "the live retry countdown carries the real seconds"
+ },
+ {
+  "id": "S23-05",
+  "slot": "status.connect_future",
+  "title": "Connecting to the runtime.",
+  "detail": "The app is establishing a session.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "a provider connect event"
+ },
+ {
+  "id": "S23-06",
+  "slot": "status.reconnect_future",
+  "title": "Reconnecting.",
+  "detail": "The connection dropped; recovery is underway.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "",
+  "needs": "a provider reconnect event"
+ },
+ {
+  "id": "S24-01",
+  "slot": "status.event.codebase_recon_started",
+  "title": "Mapping the codebase.",
+  "detail": "A little reconnaissance.",
+  "status": "wired",
+  "where": "status-flavor.ts FLAVORS",
+  "reason": "earned by one classified tool call"
+ },
+ {
+  "id": "S25-01",
+  "slot": "status.event.git_history_inspection_started",
+  "title": "Checking commit history.",
+  "detail": "The past has paperwork.",
+  "status": "wired",
+  "where": "status-flavor.ts FLAVORS",
+  "reason": "earned by one classified tool call"
+ },
+ {
+  "id": "S26-01",
+  "slot": "status.event.git_branch_creation_confirmed",
+  "title": "Branch created.",
+  "detail": "Best to keep things compartmentalized.",
+  "status": "wired",
+  "where": "status-flavor.ts FLAVORS",
+  "reason": "earned by one classified tool call"
+ },
+ {
+  "id": "S27-01",
+  "slot": "status.event.diff_comparison_started",
+  "title": "Reviewing the diff.",
+  "detail": "Two stories to reconcile.",
+  "status": "wired",
+  "where": "status-flavor.ts FLAVORS",
+  "reason": "earned by one classified tool call"
+ },
+ {
+  "id": "S28-01",
+  "slot": "status.event.failure_trace_started",
+  "title": "Tracing the failure.",
+  "detail": "Pulling at a loose thread.",
+  "status": "held",
+  "where": "",
+  "reason": "cut in copy decisions v3: jokes one state from a failure"
+ },
+ {
+  "id": "S29-01",
+  "slot": "status.event.test_suite_pass_confirmed",
+  "title": "Tests passed.",
+  "detail": "The alibi holds.",
+  "status": "wired",
+  "where": "status-flavor.ts FLAVORS",
+  "reason": "earned by one classified tool call"
+ },
+ {
+  "id": "S30-01",
+  "slot": "status.event.staged_secret_scan_started",
+  "title": "Checking for leaks.",
+  "detail": "Scanning staged changes for secrets.",
+  "status": "held",
+  "where": "",
+  "reason": "cut in copy decisions v3: secret-scan line is not safe to joke about, no ticket"
+ },
+ {
+  "id": "S31-01",
+  "slot": "status.event.persistent_checkpoint_saved",
+  "title": "Checkpoint saved.",
+  "detail": "One less thing to reconstruct.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "tracked as a ticket in copy decisions v3",
+  "needs": "a persisted-checkpoint event"
+ },
+ {
+  "id": "S32-01",
+  "slot": "status.event.session_context_summary_started",
+  "title": "Summarizing the session.",
+  "detail": "Keeping the dossier lean.",
+  "status": "needs_detection",
+  "where": "",
+  "reason": "tracked as a ticket in copy decisions v3",
+  "needs": "a context-compaction event"
+ },
+ {
+  "id": "S33-01",
+  "slot": "status.event.provider_connection_restored_confirmed",
+  "title": "Connection restored.",
+  "detail": "The line is clear again.",
+  "status": "wired",
+  "where": "status-flavor.ts FLAVORS",
+  "reason": "earned by one classified tool call"
+ },
+ {
+  "id": "S34-01",
+  "slot": "status.event.unused_code_review_started",
+  "title": "Reviewing unused code.",
+  "detail": "Some of it has tenure.",
+  "status": "wired",
+  "where": "status-flavor.ts FLAVORS",
+  "reason": "earned by one classified tool call"
+ },
+ {
+  "id": "S35-01",
+  "slot": "status.event.todo_inventory_started",
+  "title": "Reading the TODOs.",
+  "detail": "Optimism, in writing.",
+  "status": "wired",
+  "where": "status-flavor.ts FLAVORS",
+  "reason": "earned by one classified tool call"
+ },
+ {
+  "id": "S36-01",
+  "slot": "status.event.dependency_graph_inspection_started",
+  "title": "Mapping dependencies.",
+  "detail": "Everyone owes somebody.",
+  "status": "wired",
+  "where": "status-flavor.ts FLAVORS",
+  "reason": "earned by one classified tool call"
+ },
+ {
+  "id": "S37-01",
+  "slot": "status.event.runtime_log_review_started",
+  "title": "Reading the logs.",
+  "detail": "At least somebody kept notes.",
+  "status": "wired",
+  "where": "status-flavor.ts FLAVORS",
+  "reason": "earned by one classified tool call"
+ },
+ {
+  "id": "S38-01",
+  "slot": "status.event.build_warning_review_started",
+  "title": "Reviewing build warnings.",
+  "detail": "They've formed a committee.",
+  "status": "held",
+  "where": "",
+  "reason": "cut in copy decisions v3: needs output-prose inference; builds with warnings earn nothing"
+ },
+ {
+  "id": "S39-01",
+  "slot": "status.event.release_notes_drafting_started",
+  "title": "Drafting release notes.",
+  "detail": "The official version of events.",
+  "status": "wired",
+  "where": "status-flavor.ts FLAVORS",
+  "reason": "earned by one classified tool call"
+ },
+ {
+  "id": "S40-01",
+  "slot": "status.event.stale_git_branch_review_started",
+  "title": "Reviewing stale branches.",
+  "detail": "Nobody filed an exit form.",
+  "status": "held",
+  "where": "",
+  "reason": "cut in copy decisions v3: delete-adjacent and its factual half is false"
+ },
+ {
+  "id": "S41-01",
+  "slot": "status.event.version_comparison_started",
+  "title": "Comparing versions.",
+  "detail": "Memory is a poor witness.",
+  "status": "wired",
+  "where": "status-flavor.ts FLAVORS",
+  "reason": "earned by one classified tool call"
+ }
+]
