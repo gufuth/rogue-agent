@@ -2402,6 +2402,17 @@ function ChatThreadPane({
 		(prompt: string) => void handleSend(prompt),
 		[handleSend],
 	);
+	// "Summarize from here" cuts the chat back, then the digest goes out as the
+	// first message of the new session once that session is the open one.
+	const [pendingSummary, setPendingSummary] = useState<{
+		digest: string;
+		from: string | null;
+	} | null>(null);
+	useEffect(() => {
+		if (!pendingSummary || sessionId === pendingSummary.from) return;
+		handleSendPrompt(pendingSummary.digest);
+		setPendingSummary(null);
+	}, [pendingSummary, sessionId, handleSendPrompt]);
 
 	const firstUserMessage = messages.find(
 		(message) => message.role === "user",
@@ -2766,6 +2777,7 @@ function ChatThreadPane({
 							<ChangesPanel
 								cwd={config.cwd || config.workspaceRoot}
 								key={displayedSessionId}
+								onSendComments={handleSendPrompt}
 								onChanged={() => {
 									void journalDiff.refresh();
 									refreshDiffs();
@@ -2811,6 +2823,12 @@ function ChatThreadPane({
 									isCloudSession ? undefined : readRestoreJournal
 								}
 								onUndoRestore={isCloudSession ? undefined : undoRestore}
+								onSummarized={
+									isCloudSession
+										? undefined
+										: (digest) =>
+												setPendingSummary({ digest, from: sessionId ?? null })
+								}
 								onForkSession={isCloudSession ? undefined : handleForkSession}
 								onProceedWhileRunning={
 									isCloudSession ? undefined : proceedWhileRunning

@@ -15,14 +15,16 @@ import {
 } from "@/components/ui/alert-dialog";
 import {
 	type CheckpointCompare,
+	type CheckpointDialogMode,
 	type CheckpointRestoreMode,
 	compareStatusLabel,
 	RESTORE_MODE_LABELS,
+	SUMMARIZE_LABEL,
 	type RestoreJournalEntry,
 } from "@/lib/checkpoint-restore";
 import { cn } from "@/lib/utils";
 
-const MODES: CheckpointRestoreMode[] = ["both", "files", "chat"];
+const MODES: CheckpointDialogMode[] = ["both", "files", "chat", "summarize"];
 
 export type CheckpointRestoreDialogProps = {
 	/** Run number of the checkpoint; null closes the dialog. */
@@ -30,7 +32,7 @@ export type CheckpointRestoreDialogProps = {
 	/** Chat messages a chat restore removes (this prompt and later). */
 	laterMessageCount: number;
 	onCancel: () => void;
-	onConfirm: (mode: CheckpointRestoreMode) => void;
+	onConfirm: (mode: CheckpointDialogMode) => void;
 	onCompare?: (runCount: number) => Promise<CheckpointCompare>;
 	onReadJournal?: () => Promise<RestoreJournalEntry | null>;
 	onUndoRestore?: (restoreId: string) => Promise<void>;
@@ -52,7 +54,7 @@ export function CheckpointRestoreDialog({
 	onUndoRestore,
 }: CheckpointRestoreDialogProps) {
 	const open = runCount !== null;
-	const [mode, setMode] = useState<CheckpointRestoreMode>("both");
+	const [mode, setMode] = useState<CheckpointDialogMode>("both");
 	const [compare, setCompare] = useState<CheckpointCompare | null>(null);
 	const [compareError, setCompareError] = useState<string | null>(null);
 	const [expanded, setExpanded] = useState<string | null>(null);
@@ -95,7 +97,7 @@ export function CheckpointRestoreDialog({
 		};
 	}, [runCount, onCompare, onReadJournal]);
 
-	const touchesFiles = mode !== "chat";
+	const touchesFiles = mode === "both" || mode === "files";
 	const touchesChat = mode !== "files";
 	const unfinished = journal?.state === "started";
 
@@ -117,7 +119,7 @@ export function CheckpointRestoreDialog({
 
 				<div
 					aria-label="What to restore"
-					className="grid gap-2 sm:grid-cols-3"
+					className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"
 					role="radiogroup"
 				>
 					{MODES.map((item) => (
@@ -135,10 +137,10 @@ export function CheckpointRestoreDialog({
 							type="button"
 						>
 							<span className="block font-medium">
-								{RESTORE_MODE_LABELS[item].title}
+								{(item === "summarize" ? SUMMARIZE_LABEL : RESTORE_MODE_LABELS[item]).title}
 							</span>
 							<span className="block text-muted-foreground text-xs">
-								{RESTORE_MODE_LABELS[item].detail}
+								{(item === "summarize" ? SUMMARIZE_LABEL : RESTORE_MODE_LABELS[item]).detail}
 							</span>
 						</button>
 					))}
@@ -273,7 +275,7 @@ export function CheckpointRestoreDialog({
 						className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
 						onClick={() => onConfirm(mode)}
 					>
-						Revert
+						{mode === "summarize" ? "Summarize" : "Revert"}
 					</AlertDialogAction>
 				</AlertDialogFooter>
 			</AlertDialogContent>

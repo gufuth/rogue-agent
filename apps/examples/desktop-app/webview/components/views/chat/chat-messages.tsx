@@ -32,10 +32,12 @@ import type {
 	ChatMessageImage,
 	ChatSessionStatus,
 } from "@/lib/chat-schema";
-import type {
-	CheckpointCompare,
-	CheckpointRestoreMode,
-	RestoreJournalEntry,
+import {
+	type CheckpointCompare,
+	type CheckpointDialogMode,
+	type CheckpointRestoreMode,
+	type RestoreJournalEntry,
+	summarizeFromHere,
 } from "@/lib/checkpoint-restore";
 import type { ReasoningRunawayLive } from "@/lib/model-guard-notices";
 import type { ProviderRetryCountdown } from "@/lib/provider-retry-notice";
@@ -127,6 +129,8 @@ type ChatMessagesProps = {
 	onCompareCheckpoint?: (runCount: number) => Promise<CheckpointCompare>;
 	onReadRestoreJournal?: () => Promise<RestoreJournalEntry | null>;
 	onUndoRestore?: (restoreId: string) => Promise<void>;
+	/** Called with a digest after "Summarize from here" has cut the chat back. */
+	onSummarized?: (digest: string) => void;
 	onEditMessage?: (
 		messageId: string,
 		content: string,
@@ -204,6 +208,7 @@ function ChatMessagesImpl({
 	onCompareCheckpoint,
 	onReadRestoreJournal,
 	onUndoRestore,
+	onSummarized,
 	onEditMessage,
 	onForkSession,
 	startingLabel,
@@ -848,7 +853,7 @@ function ChatMessagesImpl({
 			mode: CheckpointRestoreMode = "both",
 		) => {
 			if (!onRestoreCheckpoint) {
-				return;
+				return false;
 			}
 			setCheckpointActions((prev) => ({ ...prev, [messageId]: "undoing" }));
 			setCheckpointErrors((prev) => {
@@ -861,10 +866,12 @@ function ChatMessagesImpl({
 			});
 			try {
 				await Promise.resolve(onRestoreCheckpoint(runCount, mode));
+				return true;
 			} catch (err) {
 				const message =
 					err instanceof Error ? err.message : "Could not restore checkpoint.";
 				setCheckpointErrors((prev) => ({ ...prev, [messageId]: message }));
+				return false;
 			} finally {
 				setCheckpointActions((prev) => {
 					if (!prev[messageId]) {
@@ -1309,16 +1316,32 @@ function ChatMessagesImpl({
 					laterMessageCount={checkpointLaterMessageCount}
 					onCancel={() => setCheckpointConfirmation(null)}
 					onCompare={onCompareCheckpoint}
-					onConfirm={(mode) => {
+					onConfirm={(mode: CheckpointDialogMode) => {
 						const confirmation = checkpointConfirmation;
 						setCheckpointConfirmation(null);
-						if (confirmation) {
+						if (!confirmation) return;
+						if (mode !== "summarize") {
 							void handleRestoreCheckpoint(
 								confirmation.messageId,
 								confirmation.runCount,
 								mode,
 							);
+							return;
 						}
+						// Summarize from here: build the digest while the later
+						// messages still exist, cut the chat back to this point, then
+						// hand the digest on so the thread carries on from it.
+						const start = messages.findIndex(
+							(message) => message.id === confirmation.messageId,
+						);
+						const digest = summarizeFromHere(messages, start);
+						void handleRestoreCheckpoint(
+							confirmation.messageId,
+							confirmation.runCount,
+							"chat",
+						).then((restored) => {
+							if (restored && digest) onSummarized?.(digest);
+						});
 					}}
 					onReadJournal={onReadRestoreJournal}
 					onUndoRestore={onUndoRestore}

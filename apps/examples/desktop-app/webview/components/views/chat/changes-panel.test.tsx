@@ -73,6 +73,12 @@ function buttonByText(text: string): HTMLButtonElement | undefined {
 	) as HTMLButtonElement | undefined;
 }
 
+function buttonByLabel(label: string): HTMLButtonElement | undefined {
+	return [...container.querySelectorAll("button[aria-label]")].find(
+		(b) => b.getAttribute("aria-label") === label,
+	) as HTMLButtonElement | undefined;
+}
+
 beforeEach(() => {
 	Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 	if (!("ResizeObserver" in globalThis)) {
@@ -202,13 +208,15 @@ describe("ChangesPanel", () => {
 		expect(rows[1]?.textContent).toContain("Undo that one first");
 	});
 
-	it("loads the diff only when a row is opened", async () => {
+	it("draws the diff only when a row is opened", async () => {
 		const client = makeClient([change({})]);
 		await act(async () => {
 			root.render(<ChangesPanel client={client} onClose={() => {}} sessionId="s1" />);
 		});
 		await flush();
-		expect(client.content).not.toHaveBeenCalled();
+		// The review card reads the text once to count lines; no diff is drawn.
+		expect(container.querySelector("[data-testid='commentable-diff']")).toBeNull();
+		expect(container.textContent).not.toContain("Loading diff");
 		const toggle = container.querySelector(
 			"button[aria-expanded]",
 		) as HTMLButtonElement;
@@ -265,5 +273,72 @@ describe("ChangesPanel", () => {
 		await act(async () => buttonByText("Undo all changes in this task")?.click());
 		await flush();
 		expect(onChanged).toHaveBeenCalled();
+	});
+
+	it("shows a review card with a headline and flags on risky files (R1)", async () => {
+		const client = makeClient([
+			change({ id: "a", path: "C:\\proj\\package.json" }),
+			change({ id: "b", seq: 1, path: "C:\\proj\\.env", op: "create" }),
+		]);
+		await act(async () => {
+			root.render(<ChangesPanel client={client} cwd="C:\\proj" onClose={() => {}} sessionId="s1" />);
+		});
+		await flush();
+		await flush();
+		const headline = container.querySelector("[data-testid='review-headline']");
+		expect(headline?.textContent).toContain("Changed 2 files (1 new, 1 edited)");
+		expect(headline?.textContent).toContain("2 things worth a look");
+		expect(container.querySelector("[data-flag='secret']")).not.toBeNull();
+		expect(container.querySelector("[data-flag='dependencies']")).not.toBeNull();
+	});
+
+	it("rejects a whole file newest edit first, and accepts a file (R3)", async () => {
+		const client = makeClient([
+			change({ id: "old", seq: 1 }),
+			change({ id: "new", seq: 2 }),
+			change({ id: "other", seq: 3, path: "C:\\proj\\b.txt" }),
+		]);
+		client.revert = vi.fn(async () => ({ result: "reverted" as const }));
+		await act(async () => {
+			root.render(<ChangesPanel client={client} cwd="C:\\proj" onClose={() => {}} sessionId="s1" />);
+		});
+		await flush();
+		await flush();
+		await act(async () => buttonByLabel("Reject C:\\proj\\a.txt")?.click());
+		await flush();
+		expect(client.revert.mock.calls.map((c) => c[1])).toEqual(["new", "old"]);
+		await act(async () => buttonByLabel("Accept C:\\proj\\b.txt")?.click());
+		const rows = [...container.querySelectorAll("[data-testid='review-file']")];
+		expect(rows.find((r) => r.textContent?.includes("b.txt"))?.getAttribute("data-accepted")).toBe("true");
+	});
+
+	it("collects line comments and sends them as one message (R2)", async () => {
+		const client = makeClient([change({})]);
+		const sent: string[] = [];
+		await act(async () => {
+			root.render(
+				<ChangesPanel client={client} cwd="C:\\proj" onClose={() => {}} onSendComments={(m) => sent.push(m)} sessionId="s1" />,
+			);
+		});
+		await flush();
+		await act(async () =>
+			(container.querySelector("button[aria-expanded]") as HTMLButtonElement).click(),
+		);
+		await flush();
+		await act(async () => buttonByText("Comment on lines")?.click());
+		await act(async () => buttonByLabel("Comment on line 1")?.click());
+		const box = container.querySelector("textarea") as HTMLTextAreaElement;
+		await act(async () => {
+			const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+			setter?.call(box, "Use a clearer name");
+			box.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await act(async () => buttonByText("Add comment")?.click());
+		expect(container.querySelector("[data-testid='comment-bar']")?.textContent).toContain("1 comment ready");
+		await act(async () => buttonByText("Send 1 to the agent")?.click());
+		expect(sent).toHaveLength(1);
+		expect(sent[0]).toContain("a.txt");
+		expect(sent[0]).toContain("Use a clearer name");
+		expect(container.querySelector("[data-testid='comment-bar']")).toBeNull();
 	});
 });

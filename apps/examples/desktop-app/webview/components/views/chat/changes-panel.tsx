@@ -2,7 +2,14 @@
 
 import { AgentChangesPanel } from "@cline/ui";
 import { ToolFileDiff } from "@cline/ui/components/agent-chat/tool-diff";
-import { AlertTriangle, ChevronDown, ChevronRight, Undo2 } from "lucide-react";
+import {
+	AlertTriangle,
+	Check,
+	ChevronDown,
+	ChevronRight,
+	Send,
+	Undo2,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -20,6 +27,9 @@ import {
 	opLabel,
 	statusLabel,
 } from "@/lib/file-changes";
+import { formatCommentBatch, type LineComment } from "@/lib/diff-comments";
+import { buildReviewCard, type ReviewFile } from "@/lib/review-card";
+import { CommentableDiff } from "./commentable-diff";
 
 type ChangesPanelProps = {
 	sessionId: string;
@@ -27,6 +37,8 @@ type ChangesPanelProps = {
 	onClose: () => void;
 	/** Called after every reload that follows an undo, so the header chip can follow. */
 	onChanged?: () => void;
+	/** Sends the batched line comments to the agent as one message. */
+	onSendComments?: (message: string) => void;
 	/** Injectable for tests; defaults to the sidecar. */
 	client?: ReturnType<typeof createFileChangesClient>;
 };
@@ -43,6 +55,7 @@ export function ChangesPanel({
 	cwd,
 	onClose,
 	onChanged,
+	onSendComments,
 	client: injected,
 }: ChangesPanelProps) {
 	const client = useMemo(
@@ -55,6 +68,11 @@ export function ChangesPanel({
 	const [busy, setBusy] = useState(false);
 	const [notice, setNotice] = useState<Notice>(null);
 	const [confirmAll, setConfirmAll] = useState(false);
+	const [contents, setContents] = useState<Map<string, FileChangeContent>>(
+		() => new Map(),
+	);
+	const [comments, setComments] = useState<LineComment[]>([]);
+	const [accepted, setAccepted] = useState<Set<string>>(() => new Set());
 
 	const refresh = useCallback(async () => {
 		try {
@@ -77,6 +95,89 @@ export function ChangesPanel({
 		const timer = window.setInterval(() => void refresh(), 4000);
 		return () => window.clearInterval(timer);
 	}, [refresh]);
+
+	// The review card needs each active change's text to count its lines.
+	useEffect(() => {
+		const missing = changes.filter(
+			(c) => isActiveChange(c) && !contents.has(c.id),
+		);
+		if (missing.length === 0) return;
+		let cancelled = false;
+		void (async () => {
+			const found: Array<[string, FileChangeContent]> = [];
+			for (const c of missing) {
+				try {
+					found.push([c.id, await client.content(sessionId, c.id)]);
+				} catch {
+					found.push([c.id, { result: "not_found" }]);
+				}
+			}
+			if (cancelled) return;
+			setContents((prev) => {
+				const next = new Map(prev);
+				for (const [id, value] of found) next.set(id, value);
+				return next;
+			});
+		})();
+		return () => {
+			cancelled = true;
+		};
+	}, [changes, contents, client, sessionId]);
+
+	const card = useMemo(
+		() => buildReviewCard(changes, contents, cwd),
+		[changes, contents, cwd],
+	);
+
+	const rejectFile = async (file: ReviewFile) => {
+		const norm = (path: string) => path.split("\\").join("/").toLowerCase();
+		const key = norm(file.path);
+		const targets = changes
+			.filter((c) => isActiveChange(c) && norm(c.path) === key)
+			.sort((a, b) => b.seq - a.seq);
+		setBusy(true);
+		let undone = 0;
+		let stopped: string | null = null;
+		try {
+			for (const c of targets) {
+				const res = await client.revert(sessionId, c.id, false);
+				const text = describeRevert(res);
+				if (!text.ok) {
+					stopped = text.message;
+					break;
+				}
+				undone += 1;
+			}
+		} catch (error) {
+			stopped = error instanceof Error ? error.message : String(error);
+		} finally {
+			setBusy(false);
+		}
+		setNotice(
+			stopped
+				? {
+						tone: "warn",
+						text: `${file.label}: undid ${undone} of ${targets.length} edits, then stopped: ${stopped} Use "Undo this change" on the row below to decide.`,
+					}
+				: {
+						tone: "ok",
+						text: `${file.label}: all ${undone} edits undone.`,
+					},
+		);
+		await refresh();
+		onChanged?.();
+	};
+
+	const sendComments = () => {
+		const message = formatCommentBatch(comments);
+		if (!message || !onSendComments) return;
+		onSendComments(message);
+		setComments([]);
+		setNotice({
+			tone: "ok",
+			text: "Comments sent to the agent as one message.",
+		});
+	};
 
 	const ordered = useMemo(
 		() => [...changes].sort((a, b) => b.seq - a.seq),
@@ -164,6 +265,33 @@ export function ChangesPanel({
 							{notice.text}
 						</p>
 					)}
+						{onSendComments && comments.length > 0 && (
+							<div
+								className="flex flex-wrap items-center gap-2"
+								data-testid="comment-bar"
+							>
+								<span>
+									{comments.length} comment{comments.length === 1 ? "" : "s"} ready
+								</span>
+								<Button
+									onClick={sendComments}
+									size="sm"
+									type="button"
+									variant="secondary"
+								>
+									<Send className="h-3.5 w-3.5" />
+									Send {comments.length} to the agent
+								</Button>
+								<Button
+									onClick={() => setComments([])}
+									size="sm"
+									type="button"
+									variant="ghost"
+								>
+									Clear
+								</Button>
+							</div>
+						)}
 					<p className="text-muted-foreground">
 						Covers files changed by the agent's edit tools. Changes made by
 						shell commands, installs or other programs are not tracked.
@@ -180,8 +308,23 @@ export function ChangesPanel({
 							: undefined
 			}
 		>
-			<ul className="flex flex-col">
-				{ordered.map((change) => (
+				{card.files.length > 0 && (
+					<ReviewCardView
+						accepted={accepted}
+						busy={busy}
+						card={card}
+						onAccept={(file) =>
+							setAccepted((prev) => {
+								const next = new Set(prev);
+								next.add(file.path);
+								return next;
+							})
+						}
+						onReject={(file) => void rejectFile(file)}
+					/>
+				)}
+				<ul className="flex flex-col">
+					{ordered.map((change) => (
 					<ChangeRow
 						busy={busy}
 						change={change}
@@ -193,9 +336,22 @@ export function ChangesPanel({
 							await refresh();
 							onChanged?.();
 						}}
-						sessionId={sessionId}
-						setBusy={setBusy}
-					/>
+							comments={comments}
+							onAddComment={
+								onSendComments
+									? (c) =>
+											setComments((prev) => [
+												...prev,
+												{ ...c, id: `${Date.now()}-${prev.length}` },
+											])
+									: undefined
+							}
+							onRemoveComment={(id) =>
+								setComments((prev) => prev.filter((c) => c.id !== id))
+							}
+							sessionId={sessionId}
+							setBusy={setBusy}
+						/>
 				))}
 			</ul>
 		</AgentChangesPanel>
@@ -210,6 +366,9 @@ function ChangeRow({
 	busy,
 	setBusy,
 	onChanged,
+	comments,
+	onAddComment,
+	onRemoveComment,
 }: {
 	change: FileChangeView;
 	cwd?: string;
@@ -218,6 +377,9 @@ function ChangeRow({
 	busy: boolean;
 	setBusy: (busy: boolean) => void;
 	onChanged: (notice: Notice) => Promise<void>;
+	comments: readonly LineComment[];
+	onAddComment?: (comment: Omit<LineComment, "id">) => void;
+	onRemoveComment: (id: string) => void;
 }) {
 	const [open, setOpen] = useState(false);
 	const [content, setContent] = useState<FileChangeContent | null>(null);
@@ -381,7 +543,16 @@ function ChangeRow({
 			{change.status === "failed" && change.error && (
 				<p className="mt-1 text-muted-foreground">Error: {change.error}</p>
 			)}
-			{open && <ChangeDiff change={change} content={content} label={label} />}
+{open && (
+				<ChangeDiff
+					change={change}
+					comments={comments.filter((c) => c.path === label)}
+					content={content}
+					label={label}
+					onAddComment={onAddComment}
+					onRemoveComment={onRemoveComment}
+				/>
+			)}
 		</li>
 	);
 }
@@ -390,11 +561,18 @@ function ChangeDiff({
 	change,
 	content,
 	label,
+	comments,
+	onAddComment,
+	onRemoveComment,
 }: {
 	change: FileChangeView;
 	content: FileChangeContent | null;
 	label: string;
+	comments: readonly LineComment[];
+	onAddComment?: (comment: Omit<LineComment, "id">) => void;
+	onRemoveComment: (id: string) => void;
 }) {
+	const [commenting, setCommenting] = useState(false);
 	// An undone change no longer matches the file: do not keep showing its
 	// lines as if they were still there.
 	if (change.status === "reverted") {
@@ -431,13 +609,125 @@ function ChangeDiff({
 					Large file: the diff shows the first 512 KB only.
 				</p>
 			)}
-			<ToolFileDiff
-				background="var(--background)"
-				className="cline-chat-selectable"
-				newText={content.after ?? ""}
-				oldText={change.op === "create" ? undefined : (content.before ?? "")}
-				path={label}
-			/>
+			{onAddComment && (
+				<Button
+					aria-pressed={commenting}
+					className="mb-1"
+					onClick={() => setCommenting((v) => !v)}
+					size="sm"
+					type="button"
+					variant="ghost"
+				>
+					{commenting ? "Back to normal diff" : "Comment on lines"}
+				</Button>
+			)}
+			{commenting && onAddComment ? (
+				<CommentableDiff
+					after={content.after}
+					before={change.op === "create" ? null : content.before}
+					comments={comments}
+					onAdd={onAddComment}
+					onRemove={onRemoveComment}
+					path={label}
+				/>
+			) : (
+				<ToolFileDiff
+					background="var(--background)"
+					className="cline-chat-selectable"
+					newText={content.after ?? ""}
+					oldText={change.op === "create" ? undefined : (content.before ?? "")}
+					path={label}
+				/>
+			)}
 		</div>
+	);
+}
+
+function ReviewCardView({
+	card,
+	accepted,
+	busy,
+	onAccept,
+	onReject,
+}: {
+	card: ReturnType<typeof buildReviewCard>;
+	accepted: ReadonlySet<string>;
+	busy: boolean;
+	onAccept: (file: ReviewFile) => void;
+	onReject: (file: ReviewFile) => void;
+}) {
+	return (
+		<section
+			aria-label="Review"
+			className="border-b border-border px-4 py-3 text-xs"
+			data-testid="review-card"
+		>
+			<p className="font-medium text-sm" data-testid="review-headline">
+				{card.headline}
+			</p>
+			<ul className="mt-2 flex flex-col gap-1">
+				{card.files.map((file) => {
+					const done = accepted.has(file.path);
+					return (
+						<li
+							className="flex flex-col gap-0.5"
+							data-accepted={done}
+							data-testid="review-file"
+							key={file.path}
+						>
+							<div className="flex items-center gap-2">
+								<span className="truncate font-mono" title={file.path}>
+									{file.label}
+								</span>
+								<span className="shrink-0 text-muted-foreground">
+									{file.created ? "new" : file.deleted ? "deleted" : "edited"}
+									{file.edits > 1 ? ` (${file.edits} edits)` : ""} +{file.additions}{" "}
+									-{file.deletions}
+								</span>
+								<span className="ml-auto flex shrink-0 gap-1">
+									{done ? (
+										<span className="flex items-center gap-1 text-blue-600 dark:text-blue-300">
+											<Check className="h-3.5 w-3.5" />
+											Accepted
+										</span>
+									) : (
+										<Button
+											aria-label={`Accept ${file.label}`}
+											onClick={() => onAccept(file)}
+											size="sm"
+											type="button"
+											variant="ghost"
+										>
+											Accept
+										</Button>
+									)}
+									<Button
+										aria-label={`Reject ${file.label}`}
+										disabled={busy}
+										onClick={() => onReject(file)}
+										size="sm"
+										type="button"
+										variant="ghost"
+									>
+										<Undo2 className="h-3.5 w-3.5" />
+										Reject
+									</Button>
+								</span>
+							</div>
+							{file.flags.map((flag) => (
+								<p
+									className="flex items-start gap-1 text-orange-600 dark:text-orange-400"
+									data-flag={flag.kind}
+									key={flag.kind}
+								>
+									<AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+									{flag.text}
+								</p>
+							))}
+						</li>
+					);
+				})}
+			</ul>
+		</section>
 	);
 }

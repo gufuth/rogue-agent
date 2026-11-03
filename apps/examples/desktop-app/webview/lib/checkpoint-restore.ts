@@ -103,3 +103,50 @@ export function compareStatusLabel(status: CheckpointCompareFile["status"]) {
 			return "Changed since this point";
 	}
 }
+
+/** Rewind menu option added in wave 2 (R5): shrink the chat from a point. */
+export type CheckpointDialogMode = CheckpointRestoreMode | "summarize";
+
+export const SUMMARIZE_LABEL = {
+	title: "Summarize from here",
+	detail:
+		"Later messages leave this chat and are replaced by a short summary, so the thread continues with less to carry. Your files stay as they are.",
+} as const;
+
+type SummarySource = { role: string; content: string };
+
+function clip(text: string, max: number): string {
+	const flat = text.replace(/\s+/g, " ").trim();
+	return flat.length > max ? `${flat.slice(0, max - 3)}...` : flat;
+}
+
+/**
+ * A short, plain digest of everything said after a checkpoint's prompt: what
+ * was asked, and the last thing the agent said in answer to each ask. No model
+ * call, so it is instant and free; the agent gets it as the next message.
+ */
+export function summarizeFromHere(
+	messages: readonly SummarySource[],
+	startIndex: number,
+): string {
+	const asks: Array<{ ask: string; answer: string }> = [];
+	for (let i = startIndex + 1; i < messages.length; i++) {
+		const m = messages[i];
+		if (m.role === "user" && m.content.trim()) {
+			asks.push({ ask: clip(m.content, 240), answer: "" });
+		} else if (m.role === "assistant" && m.content.trim() && asks.length > 0) {
+			asks[asks.length - 1].answer = clip(m.content, 400);
+		}
+	}
+	if (asks.length === 0) return "";
+	const lines = [
+		"Summary of what happened after this point (the full messages were removed to save space):",
+		"",
+	];
+	asks.forEach((entry, index) => {
+		lines.push(`${index + 1}. I asked: ${entry.ask}`);
+		if (entry.answer) lines.push(`   You answered: ${entry.answer}`);
+	});
+	lines.push("", "Carry on from here. Do not repeat work already done.");
+	return lines.join("\n");
+}
