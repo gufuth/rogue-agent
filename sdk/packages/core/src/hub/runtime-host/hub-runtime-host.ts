@@ -534,6 +534,9 @@ function usageEventFromPayload(payload: Record<string, unknown> | undefined): {
 			cacheWriteTokens: usageMetric(delta, "cacheWriteTokens"),
 			cost: finiteNumber(delta?.totalCost),
 			estimatedCost: finiteNumber(delta?.estimatedCost),
+			...(typeof delta?.servedBy === "string" && delta.servedBy
+				? { servedBy: delta.servedBy }
+				: {}),
 			reasoningTokenCount: finiteNumber(delta?.reasoningTokenCount),
 			totalInputTokens: usageMetric(totals, "inputTokens"),
 			totalOutputTokens: usageMetric(totals, "outputTokens"),

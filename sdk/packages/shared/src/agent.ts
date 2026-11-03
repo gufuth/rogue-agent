@@ -122,6 +122,8 @@ export interface AgentUsage extends AgentTokenUsage {
 	 * because the provider returned no cost of its own.
 	 */
 	estimatedCost?: number;
+	/** Rogue Agent: the upstream provider that served the latest request (OpenRouter `provider`). */
+	servedBy?: string;
 }
 
 export interface AgentMessage {
@@ -139,6 +141,8 @@ export interface AgentMessage {
 		cost?: number;
 		/** Part of `cost` priced from the catalog (no provider figure). */
 		estimatedCost?: number;
+		/** Upstream provider that served this reply (OpenRouter). */
+		servedBy?: string;
 	};
 }
 

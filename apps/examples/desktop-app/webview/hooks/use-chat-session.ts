@@ -584,6 +584,8 @@ type TurnCostTracker = {
 	streamedCostUsd: number;
 	streamedEstimatedUsd?: number;
 	streamedReasoningTokens?: number;
+	/** Upstream provider OpenRouter reported for this turn (last one wins). */
+	servedBy?: string;
 };
 
 /**
@@ -2378,6 +2380,13 @@ export function useChatSession(environmentId: string) {
 						(tracker.streamedReasoningTokens ?? 0) + usage.reasoningTokenCount;
 					activeTurnCostTrackerRef.current = tracker;
 				}
+				if (typeof usage.servedBy === "string" && usage.servedBy) {
+					const tracker = activeTurnCostTrackerRef.current ?? {
+						streamedCostUsd: 0,
+					};
+					tracker.servedBy = usage.servedBy;
+					activeTurnCostTrackerRef.current = tracker;
+				}
 				return;
 			}
 
@@ -3837,6 +3846,7 @@ export function useChatSession(environmentId: string) {
 										: msg.meta?.reasoningTokens,
 								providerId: config.provider,
 								modelId: config.model,
+								servedBy: turnCostTracker?.servedBy ?? msg.meta?.servedBy,
 							},
 						})),
 					);

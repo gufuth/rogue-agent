@@ -101,6 +101,8 @@ export const ChatMessageSchema = z.object({
 			/** Reasoning tokens, billed as output; included in outputTokens shown. */
 			reasoningTokens: z.number().int().nonnegative().optional(),
 			providerId: z.string().optional(),
+			/** Upstream provider that served this reply (OpenRouter `provider`). */
+			servedBy: z.string().optional(),
 			providerAuth: ProviderAuthInfoSchema.optional(),
 			modelId: z.string().optional(),
 			userRunSpan: z.number().int().nonnegative().optional(),

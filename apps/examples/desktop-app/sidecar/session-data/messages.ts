@@ -115,6 +115,7 @@ function extractMessageUsageMeta(message: JsonRecord): JsonRecord | undefined {
 	// tokens (billed as output, kept apart from outputTokens by the SDK).
 	const estimatedCost = parseF64Value(metrics?.estimatedCost);
 	const reasoningTokens = parseU64Value(metrics?.reasoningTokenCount);
+	const servedBy = trimNonEmptyString(metrics?.servedBy);
 	const providerId =
 		(typeof message.providerId === "string" && message.providerId) ||
 		(typeof modelInfo?.provider === "string" ? modelInfo.provider : undefined);
@@ -128,6 +129,7 @@ function extractMessageUsageMeta(message: JsonRecord): JsonRecord | undefined {
 		cacheWriteTokens === undefined &&
 		totalCost === undefined &&
 		!providerId &&
+		!servedBy &&
 		!modelId
 	) {
 		return undefined;
@@ -140,6 +142,7 @@ function extractMessageUsageMeta(message: JsonRecord): JsonRecord | undefined {
 		totalCost,
 		...(estimatedCost !== undefined ? { estimatedCost } : {}),
 		...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
+		...(servedBy ? { servedBy } : {}),
 		providerId,
 		modelId,
 	};

@@ -332,6 +332,7 @@ async function projectAgentEvent(
 						...(agentEvent.estimatedCost !== undefined
 							? { estimatedCost: agentEvent.estimatedCost }
 							: {}),
+						...(agentEvent.servedBy ? { servedBy: agentEvent.servedBy } : {}),
 					},
 					totals: {
 						inputTokens: agentEvent.totalInputTokens,

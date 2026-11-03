@@ -171,6 +171,8 @@ export interface AgentUsageEvent extends AgentEventMetadata {
 	reasoningTokenCount?: number;
 	/** Rogue Agent: part of `cost` priced from the catalog (no provider figure). */
 	estimatedCost?: number;
+	/** Rogue Agent: upstream provider that served the latest request. */
+	servedBy?: string;
 
 	/** Accumulated totals */
 	totalInputTokens: number;
@@ -591,6 +593,8 @@ export interface LegacyAgentUsage {
 	totalCost?: number;
 	/** Rogue Agent: part of `totalCost` priced from the catalog. */
 	estimatedCost?: number;
+	/** Rogue Agent: upstream provider that served the latest request. */
+	servedBy?: string;
 }
 
 export const AgentUsageSchema = z.object({
@@ -600,6 +604,7 @@ export const AgentUsageSchema = z.object({
 	cacheWriteTokens: z.number().optional(),
 	totalCost: z.number().optional(),
 	estimatedCost: z.number().optional(),
+	servedBy: z.string().optional(),
 });
 
 export interface AgentPrepareTurnContext {
