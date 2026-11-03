@@ -90,6 +90,53 @@ if ($ytdlp) { $ytVersion = Get-VersionLine $ytdlp @('--version') }
 Add-Result -Id 'yt-dlp' -Label 'yt-dlp (downloads online videos you point to)' -Tier 1 -Path $ytdlp -Version $ytVersion `
 	-InstallHint 'winget install yt-dlp.yt-dlp'
 
+# --- Tier 1: image tools (detect only) ----------------------------------------
+$imSpots = @()
+$exifSpots = @()
+$condaSpots = @()
+if (-not $TestMode) {
+	if ($env:ProgramFiles) {
+		$imSpots += @(Get-ChildItem -LiteralPath $env:ProgramFiles -Directory -Filter 'ImageMagick-*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+	}
+	if ($env:LOCALAPPDATA) {
+		$exifSpots += (Join-Path $env:LOCALAPPDATA 'Programs\ExifTool')
+		$condaSpots += (Join-Path $env:LOCALAPPDATA 'Programs\Miniconda3')
+	}
+}
+
+$magick = Find-MediaTool -Name 'magick' -Folders ($spots + $toolSpots + $imSpots)
+$magickVersion = $null
+if ($magick) {
+	$line = Get-VersionLine $magick @('-version')
+	if ($line -match 'ImageMagick (\S+)') { $magickVersion = $Matches[1] } else { $magickVersion = $line }
+}
+Add-Result -Id 'imagemagick' -Label 'ImageMagick (precise image resize, crop and convert)' -Tier 1 -Path $magick -Version $magickVersion `
+	-InstallHint 'winget install ImageMagick.ImageMagick'
+
+$exiftool = Find-MediaTool -Name 'exiftool' -Folders ($spots + $toolSpots + $exifSpots) -SearchSubfolders
+$exifVersion = $null
+if ($exiftool) { $exifVersion = Get-VersionLine $exiftool @('-ver') }
+Add-Result -Id 'exiftool' -Label 'ExifTool (reads and strips photo and video metadata)' -Tier 1 -Path $exiftool -Version $exifVersion `
+	-InstallHint 'winget install OliverBetz.ExifTool'
+
+$pillowPath = $null
+$pillowVersion = $null
+$pyCandidates = @()
+foreach ($name in 'python', 'py') {
+	$candidate = Find-MediaTool -Name $name -Folders $spots
+	if ($candidate) { $pyCandidates += $candidate }
+}
+$condaPython = Find-MediaTool -Name 'python' -Folders $condaSpots
+if ($condaPython) { $pyCandidates += $condaPython }
+foreach ($candidate in ($pyCandidates | Select-Object -Unique)) {
+	$probe = Invoke-MediaProbe -Path $candidate -Arguments @('-c', 'import PIL; print(PIL.__version__)')
+	$line = Get-FirstLine $probe.output
+	if ($probe.ok -and $line -match '^\d+\.\d+') { $pillowPath = $candidate; $pillowVersion = $line; break }
+}
+Add-Result -Id 'pillow' -Label 'Pillow (Python image library)' -Tier 1 -Path $pillowPath -Version $pillowVersion `
+	-Note $(if ($pillowPath) { 'Reported path is the Python that has it.' } else { $null }) `
+	-InstallHint 'pip install pillow'
+
 $scenedetect = Find-MediaTool -Name 'scenedetect' -Folders ($spots + $toolSpots)
 $sdVersion = $null
 if ($scenedetect) {

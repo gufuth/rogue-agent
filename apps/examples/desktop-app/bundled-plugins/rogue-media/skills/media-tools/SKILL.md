@@ -64,5 +64,13 @@ Recipes are written as space-separated args. In the job file each one is its own
   3. Read the transcript and the frame times, and look at the contact sheet image if this model can see images. Say plainly what you could and could not check.
 - **Online video** (only when the user gives the link and asks, and yt-dlp was found): `yt-dlp -o "<folder>\media-out\%(title).80s.%(ext)s" "<url>"`. For captions only: `yt-dlp --skip-download --write-subs --write-auto-subs --sub-langs en -o "<folder>\media-out\%(title).80s" "<url>"`.
 
+## Tier 1: image and download tools (detect only)
+The doctor also reports `imagemagick` (`magick`), `exiftool`, `pillow` (Python image library) and `yt-dlp`. Same rules as above: only offer what the doctor found, never install, never upload, use the reported `path`, write new files into `media-out`, never overwrite or edit the original.
+- **Always show the exact command and the output dimensions** (width x height) before and after.
+- **Reference image under 300 px wide:** say so plainly and offer a precise ImageMagick resize (for example `magick "IN" -filter Lanczos -resize 768x "media-out\NAME_768.png"`). Do not reach for AI upscaling.
+- **Real-ESRGAN** only when the user explicitly asks for it. Warn first that it can change a face's identity and the texture of the image. Keep the original and write a new file.
+- **Metadata:** read with `exiftool "IN"`. To remove it, write a copy (`exiftool -all= -o "media-out\NAME_clean.EXT" "IN"`), never `-overwrite_original`.
+- **yt-dlp:** "the main video" means `--no-playlist` (just that one video). "All the videos" means the playlist or every video on the page. If a page is ambiguous, list first (`yt-dlp --flat-playlist --print "%(title)s %(url)s" "<url>"`), show the list and ask which. Only when the user gives the link and asks.
+
 ## Tier 2: graphics card extras
 Only when the doctor found them, and only when the user asks. Read `gpu-extras.md` in this skill folder first. Before running, tell the user it is optional, about how long it will take, and how much graphics memory it needs.
