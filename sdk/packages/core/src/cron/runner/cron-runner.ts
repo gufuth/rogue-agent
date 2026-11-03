@@ -69,9 +69,32 @@ interface HubTurnResult {
 	};
 	toolCalls?: Array<{
 		name: string;
+		output?: unknown;
 		error?: string;
 		durationMs?: number;
 	}>;
+}
+
+// Rogue Agent: a scheduled run has nobody to answer an approval prompt, so a
+// tool that needs approval is refused with this text and the model just carries
+// on. The turn then ends "done", which is why the run used to be stored as a
+// success even though part of the job never ran.
+const NO_APPROVER_PATTERN = /requires approval but no approval callback/i;
+
+function refusedForNoApprover(toolCalls: HubTurnResult["toolCalls"]): string[] {
+	const names: string[] = [];
+	for (const call of toolCalls ?? []) {
+		const text = [
+			call.error,
+			typeof call.output === "string"
+				? call.output
+				: JSON.stringify(call.output ?? ""),
+		].join(" ");
+		if (NO_APPROVER_PATTERN.test(text) && !names.includes(call.name)) {
+			names.push(call.name);
+		}
+	}
+	return names;
 }
 
 function cronExtensionEnabled(
@@ -444,6 +467,12 @@ export class CronRunner {
 			// error finish instead of throwing.
 			if (result.finishReason === "error") {
 				throw new Error(result.text || "agent turn ended with an error");
+			}
+			const refused = refusedForNoApprover(result.toolCalls);
+			if (refused.length > 0) {
+				throw new Error(
+					`Part of this run did not happen: ${refused.join(", ")} needed approval and nobody was there to give it, so those calls were refused. Run it with the app open and watch, or change the task so it avoids protected files.`,
+				);
 			}
 
 			const endMs = Date.now();

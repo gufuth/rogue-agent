@@ -2010,9 +2010,9 @@ export function RoutineSchedulesContent({
 						</p>
 						<p className="text-muted-foreground">
 							Ordinary commands and file edits run without asking. Blocked
-							commands are refused. Protected paths and risky commands still
-							ask, so the run waits for you. Rogue Agent must be open for it to
-							run.
+							commands are refused. Protected paths and risky commands are
+							refused too, because nobody is there to approve them, and the run
+							is marked failed. Rogue Agent must be open for it to run.
 						</p>
 					</div>
 

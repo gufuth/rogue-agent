@@ -509,6 +509,57 @@ describe("CronRunner", () => {
 		expect(report).toContain("- read_file");
 	});
 
+	it("marks runs failed when a tool was refused because nobody could approve it", async () => {
+		const { handlers } = fakeHandlers();
+		handlers.sendSession = async () => ({
+			result: {
+				text: "I could not write the file, so I wrote a note instead.",
+				finishReason: "stop",
+				usage: { inputTokens: 11, outputTokens: 4 },
+				toolCalls: [
+					{
+						name: "terminator__write_file",
+						error:
+							'Tool "terminator__write_file" requires approval but no approval callback is configured',
+						durationMs: 1,
+					},
+					{ name: "read_file", durationMs: 1 },
+				],
+			},
+		});
+		const upserted = store.upsertSpec({
+			externalId: "refused-write",
+			sourcePath: "refused-write.md",
+			triggerKind: "one_off",
+			sourceHash: "h",
+			parseStatus: "valid",
+			spec: {
+				triggerKind: "one_off",
+				id: "refused-write",
+				title: "Refused write",
+				prompt: "Write into .git",
+				workspaceRoot,
+				enabled: true,
+			},
+		});
+		const runner = new CronRunner({
+			store,
+			materializer,
+			runtimeHandlers: handlers,
+			workspaceRoot,
+			specs: { cronSpecsDir: cronDir },
+		});
+		await runner.tick();
+		await runner.dispose();
+
+		const run = requireValue(
+			store.listRuns({ specId: upserted.record.specId })[0],
+		);
+		expect(run.status).toBe("failed");
+		expect(run.error).toMatch(/terminator__write_file needed approval/);
+		expect(run.error).not.toMatch(/read_file/);
+	});
+
 	it("executes queued event runs with trigger context and report provenance", async () => {
 		const { handlers, calls } = fakeHandlers();
 		const upserted = store.upsertSpec({
