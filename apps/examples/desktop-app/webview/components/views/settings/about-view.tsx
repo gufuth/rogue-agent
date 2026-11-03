@@ -80,6 +80,9 @@ function IdentityRow() {
 						<p className="ra-about-stage__caption" data-testid="about-secondary">
 							Built to work. Not to make a scene.
 						</p>
+						<p className="ra-about-stage__caption" data-testid="about-runs-local">
+							Runs on your computer. Uses your OpenRouter key.
+						</p>
 					</div>
 				}
 				className="ra-about-stage"

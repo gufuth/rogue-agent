@@ -11,6 +11,12 @@ import {
 	providerRetrySecondsLeft,
 } from "@/lib/provider-retry-notice";
 import type { RogueMascotState } from "@/lib/rogue-mascot-state";
+import {
+	chooseVariant,
+	GENERIC_WORKING_DETAIL,
+	type MatrixSlot,
+	variantText,
+} from "@/lib/copy-matrix";
 import { EXPOSURE_MS } from "@/lib/flavor-pacing";
 import { useCharacterLines, useUserAway } from "./environment";
 import { RogueStatusModule } from "./rogue-stage";
@@ -32,28 +38,43 @@ export function agentStatusCopy(
 		workingDetail,
 		listeningDetail,
 		recoveryInBanner,
+		variant = 0,
 	}: {
 		workingDetail?: string | null;
 		/** A named wait the runtime reports before output (activity label). */
 		listeningDetail?: string | null;
 		recoveryInBanner?: boolean;
+		/**
+		 * Which wording of a plain fallback to use (lib/copy-matrix.ts). 0 is
+		 * the canonical wording. Specific runtime detail always wins over it.
+		 */
+		variant?: number;
 	} = {},
 ): AgentStatusCopy | null {
 	switch (state) {
 		case "listening":
 			return {
 				title: "Request received",
-				detail: listeningDetail || "Taking it in.",
+				detail: listeningDetail || variantText("listening", variant),
 			};
 		case "working":
-			return { title: "Working", detail: workingDetail || "Thinking" };
+			return {
+				title: "Working",
+				detail:
+					workingDetail && workingDetail !== GENERIC_WORKING_DETAIL
+						? workingDetail
+						: variantText("working", variant),
+			};
 		case "approval":
 			return {
 				title: "Waiting for your approval",
-				detail: "Nothing runs until you choose Approve or Reject.",
+				detail: variantText("approval", variant),
 			};
 		case "done":
-			return { title: "Run finished", detail: "The result is above." };
+			return {
+				title: "Run finished",
+				detail: variantText("done", variant),
+			};
 		case "error":
 			return {
 				title: "Error",
@@ -64,6 +85,40 @@ export function agentStatusCopy(
 		default:
 			return null;
 	}
+}
+
+const MATRIX_STATES: ReadonlySet<string> = new Set<MatrixSlot>([
+	"listening",
+	"working",
+	"approval",
+	"done",
+]);
+
+/**
+ * The matrix index for the current state: chosen the first time the plain
+ * fallback is actually shown in this state, then held until the state changes,
+ * so the wording never changes under a reader. 0 (the canonical wording) when
+ * off. A specific runtime detail never uses up a wording.
+ */
+function useStateEntryVariant(
+	state: RogueMascotState,
+	enabled: boolean,
+	needed: boolean,
+): number {
+	const held = useRef<{ state: RogueMascotState; index: number | null } | null>(
+		null,
+	);
+	if (!enabled || !MATRIX_STATES.has(state)) {
+		held.current = null;
+		return 0;
+	}
+	if (!held.current || held.current.state !== state) {
+		held.current = { state, index: null };
+	}
+	if (held.current.index === null && needed) {
+		held.current.index = chooseVariant(state as MatrixSlot);
+	}
+	return held.current.index ?? 0;
 }
 
 /**
@@ -148,10 +203,26 @@ function AgentStatusImpl({
 }) {
 	const userAway = useUserAway();
 	const characterLines = useCharacterLines();
+	// The plain fallback wording takes turns (lib/copy-matrix.ts). It is picked
+	// once when the state is entered and kept while the state is on screen.
+	// Off when character lines are off, and for Done while an earned Done line
+	// is already carrying the state (its factual half is the canonical wording).
+	const fallbackInUse =
+		state === "working"
+			? !workingDetail || workingDetail === GENERIC_WORKING_DETAIL
+			: state === "listening"
+				? !listeningDetail
+				: true;
+	const variant = useStateEntryVariant(
+		state,
+		characterLines && !(state === "done" && flavor),
+		fallbackInUse,
+	);
 	const copy = agentStatusCopy(state, {
 		workingDetail,
 		listeningDetail,
 		recoveryInBanner,
+		variant,
 	});
 	// Only a working agent can be "away": it keeps going while nobody watches.
 	const away = userAway && state === "working";

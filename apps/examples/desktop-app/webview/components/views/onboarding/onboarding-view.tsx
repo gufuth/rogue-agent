@@ -1100,7 +1100,7 @@ function DoneStep({
 				</h1>
 				<p className="mt-3 text-md text-muted-foreground">
 					{connection?.kind === "provider"
-						? `${connection.providerName} is connected.`
+						? "Key saved. It hasn't been checked yet."
 						: "Your Cline account is connected."}
 				</p>
 				{connection?.kind === "cline" ? <ClineModelsSummary /> : null}

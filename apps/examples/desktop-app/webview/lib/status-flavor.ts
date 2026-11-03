@@ -81,7 +81,127 @@ export const FLAVORS = {
 		factual: "The result is above.",
 		quip: "You have the last word.",
 	},
+	// Comment lines v2 (clean V2 bank). The first wording of each is the
+	// default; FLAVOR_VARIANTS lists every wording and they take turns.
+	lint: {
+		id: "LINT-PASS-01",
+		factual: "Style check passed.",
+		quip: "The rulebook has no complaints.",
+	},
+	typecheck: {
+		id: "TYPECHECK-PASS-01",
+		factual: "Type check passed.",
+		quip: "Everyone matches the description on file.",
+	},
+	build: {
+		id: "BUILD-PASS-01",
+		factual: "Build completed successfully.",
+		quip: "The components have reached an understanding.",
+	},
+	install: {
+		id: "DEPS-INSTALLED-01",
+		factual: "Dependencies installed successfully.",
+		quip: "The supporting cast has arrived.",
+	},
+	search: {
+		id: "CODE-SEARCH-01",
+		factual: "Searching the codebase.",
+		quip: "Following a name through the building.",
+	},
+	docs: {
+		id: "DOCS-READ-01",
+		factual: "Reading documentation.",
+		quip: "Even seasoned operatives read the fine print.",
+	},
+	web: {
+		id: "WEB-LOOKUP-01",
+		factual: "Searching the web.",
+		quip: "The internet remains a very noisy witness.",
+	},
 } as const;
+
+/**
+ * Every approved wording of a line, in order, including the default in
+ * FLAVORS. A line with several wordings takes turns: the least-seen wording
+ * is chosen once per earned line (pickFlavorVariant) so every wording gets
+ * used. Each wording has its own id so pacing counts and decays them apart.
+ */
+export const FLAVOR_VARIANTS: Partial<
+	Record<FlavorKey, readonly { id: string; quip: string }[]>
+> = {
+	lint: [
+		{ id: "LINT-PASS-01", quip: "The rulebook has no complaints." },
+		{ id: "LINT-PASS-02", quip: "Whitespace has joined the civil service." },
+		{ id: "LINT-PASS-03", quip: "Even punctuation gets a performance review." },
+	],
+	typecheck: [
+		{
+			id: "TYPECHECK-PASS-01",
+			quip: "Everyone matches the description on file.",
+		},
+		{ id: "TYPECHECK-PASS-02", quip: "The declarations survive questioning." },
+		{ id: "TYPECHECK-PASS-03", quip: "Every name answers to its type." },
+	],
+	build: [
+		{
+			id: "BUILD-PASS-01",
+			quip: "The components have reached an understanding.",
+		},
+		{ id: "BUILD-PASS-02", quip: "A respectable structure. No opening ceremony." },
+		{ id: "BUILD-PASS-03", quip: "One less hypothetical piece of software." },
+	],
+	install: [
+		{ id: "DEPS-INSTALLED-01", quip: "The supporting cast has arrived." },
+		{ id: "DEPS-INSTALLED-02", quip: "The credits are getting crowded." },
+		{
+			id: "DEPS-INSTALLED-03",
+			quip: "A peculiar little collection of specialists.",
+		},
+	],
+	search: [
+		{ id: "CODE-SEARCH-01", quip: "Following a name through the building." },
+		{ id: "CODE-SEARCH-02", quip: "A name can have several addresses." },
+		{ id: "CODE-SEARCH-03", quip: "Not every mention is a witness." },
+	],
+	docs: [
+		{
+			id: "DOCS-READ-01",
+			quip: "Even seasoned operatives read the fine print.",
+		},
+		{ id: "DOCS-READ-02", quip: "The memo knows more than the meeting." },
+		{ id: "DOCS-READ-03", quip: "An actual briefing. How civilized." },
+	],
+	web: [
+		{
+			id: "WEB-LOOKUP-01",
+			quip: "The internet remains a very noisy witness.",
+		},
+		{
+			id: "WEB-LOOKUP-02",
+			quip: "Outside intelligence still needs corroboration.",
+		},
+		{
+			id: "WEB-LOOKUP-03",
+			quip: "An enormous library. Questionable shelving.",
+		},
+	],
+};
+
+/**
+ * The wording to use for a line: the least-seen of its variants (by lifetime
+ * views), the earliest winning a tie. A line with one wording returns it.
+ */
+export function pickFlavorVariant(
+	key: FlavorKey,
+	views: Record<string, number>,
+): { id: string; quip: string } {
+	const list = FLAVOR_VARIANTS[key] ?? [FLAVORS[key]];
+	let best = list[0];
+	for (const candidate of list.slice(1)) {
+		if ((views[candidate.id] ?? 0) < (views[best.id] ?? 0)) best = candidate;
+	}
+	return { id: best.id, quip: best.quip };
+}
 
 export type FlavorKey = keyof typeof FLAVORS;
 export type Flavor = (typeof FLAVORS)[FlavorKey];
@@ -179,6 +299,59 @@ const TODO = new RegExp(
 	String.raw`^(?:rg|grep)(?:${SP}${TODO_FLAGS})*${SP}(?:(["'])${TODO_TOKEN}(?:\|${TODO_TOKEN})*\1|${TODO_TOKEN})(?:${SP}${PATH_ARG})*$`,
 );
 
+// Comment lines v2. Each is one plain command that exited 0 and changed
+// nothing it reports on: no fixing or writing flags, no watchers, no extra
+// packages on an install. Compound commands never reach these.
+const WRITE_OR_WATCH_FLAGS = new Set([
+	"--fix",
+	"--write",
+	"-w",
+	"--unsafe",
+	"--apply",
+	"--watch",
+	"--watchAll",
+	"--dev",
+	"--serve",
+	"--open",
+]);
+const LINT = [
+	/^(?:(?:npx|bunx)[ \t]+)?(?:eslint|oxlint)(?:[ \t]|$)/,
+	/^(?:(?:npx|bunx)[ \t]+)?biome[ \t]+(?:check|lint|ci)(?:[ \t]|$)/,
+	/^(?:ruff[ \t]+check|flake8|pylint)(?:[ \t]|$)/,
+	/^(?:(?:npx|bunx)[ \t]+)?prettier[ \t]+(?:--check|-c)(?:[ \t]|$)/,
+	/^(?:bun|npm|pnpm|yarn)[ \t]+(?:run[ \t]+)?(?:lint|check:format|format:check)(?:[ \t]|$)/,
+];
+const TYPECHECK = [
+	/^(?:(?:npx|bunx)[ \t]+)?tsc(?:[ \t]+[^\s]+)*[ \t]+--noEmit(?:[ \t]|$)/,
+	/^(?:bun|npm|pnpm|yarn)[ \t]+(?:run[ \t]+)?(?:typecheck|type-check|check-types|tsc)(?:[ \t]|$)/,
+	/^(?:mypy|pyright)(?:[ \t]|$)/,
+	/^cargo[ \t]+check(?:[ \t]|$)/,
+];
+// A build takes only flags: a `--` hand-off to the underlying tool (for
+// example `-- --max-warnings=0`) makes it something else.
+const BUILD = [
+	new RegExp(
+		String.raw`^(?:bun|npm|pnpm|yarn)${SP}run${SP}build(?::[A-Za-z0-9_-]+)?(?:${SP}${FLAG})*$`,
+	),
+	new RegExp(
+		String.raw`^(?:(?:npx|bunx)${SP})?vite${SP}build(?:${SP}${FLAG})*$`,
+	),
+	new RegExp(String.raw`^cargo${SP}build(?:${SP}${FLAG})*$`),
+	new RegExp(String.raw`^go${SP}build(?:${SP}${PATH_ARG})*$`),
+];
+// Bare installs of what the project already lists. `npm install left-pad`
+// adds a package, so any positional argument disqualifies it.
+const INSTALL = new RegExp(
+	String.raw`^(?:npm${SP}(?:install|i|ci)|bun${SP}install|pnpm${SP}install|yarn(?:${SP}install)?|poetry${SP}install)(?:${SP}${FLAG})*$`,
+);
+const INSTALL_REQUIREMENTS = new RegExp(
+	String.raw`^pip3?${SP}install${SP}-r${SP}${PATH_ARG}$`,
+);
+// Reading documentation: a README or a file under docs/. Release notes and
+// changelogs are not docs for this purpose (S39 owns them).
+const DOCS_FILE =
+	/(?:^|[/\\])(?:README(?:\.[A-Za-z0-9]+)?|docs?[/\\][^\n]*\.(?:md|mdx|rst|txt))$/i;
+
 const LOG_FILE = /(?:\.log$|(?:^|[/\\])logs[/\\])/i;
 const NOTES_FILE = /(?:^|[/\\])(?:RELEASE[_-]?NOTES|CHANGELOG)(?:\.[A-Za-z]+)?$/i;
 // Files that may hold secrets never earn a line of any kind.
@@ -250,6 +423,13 @@ export function classifyFlavorCommand(command: string): FlavorKey | null {
 		return testCommandRunsTests(text) ? "tests" : null;
 	}
 	if (UNUSED.test(text)) return "unused";
+	if (text.split(/[ \t]+/).some((token) => WRITE_OR_WATCH_FLAGS.has(token))) {
+		return null;
+	}
+	if (INSTALL.test(text) || INSTALL_REQUIREMENTS.test(text)) return "install";
+	if (TYPECHECK.some((pattern) => pattern.test(text))) return "typecheck";
+	if (LINT.some((pattern) => pattern.test(text))) return "lint";
+	if (BUILD.some((pattern) => pattern.test(text))) return "build";
 	if (DEPS_COMMAND.test(text)) return "deps";
 	if (RECON.some((pattern) => pattern.test(text))) return "recon";
 	return null;
@@ -357,6 +537,8 @@ export function testsRanEvidence(output: string): boolean {
 	return false;
 }
 
+const WARNING = /\bwarn(?:ing)?s?\b/i;
+
 function commandOutput(result: unknown): string {
 	const normalized = normalizeDisplayValue(result);
 	const records = Array.isArray(normalized) ? normalized : [normalized];
@@ -405,7 +587,23 @@ export function earnedLineForToolCall(
 				if (key === "recon" && !context.firstRunInWorkspace) return null;
 				return call.result == null ? line(key, "inspection") : null;
 			case "branch":
+			case "typecheck":
+			case "install":
 				return exitedZero(call.result) ? line(key, "result") : null;
+			case "build":
+				// S38 stays cut: a build that printed warnings earns nothing.
+				return exitedZero(call.result) &&
+					!WARNING.test(commandOutput(call.result))
+					? line(key, "result")
+					: null;
+			case "lint": {
+				if (!exitedZero(call.result)) return null;
+				const earned = line(key, "result");
+				// A pass that still printed warnings keeps its plain fact only.
+				return WARNING.test(commandOutput(call.result))
+					? { ...earned, quip: null }
+					: earned;
+			}
 			case "tests": {
 				if (!exitedZero(call.result)) return null;
 				if (!testsRanEvidence(commandOutput(call.result))) {
@@ -424,6 +622,12 @@ export function earnedLineForToolCall(
 				return null;
 		}
 	}
+	// Searches are inspections: a line only while the search runs.
+	if (name === "search_codebase" || name === "search_web") {
+		return call.result == null
+			? line(name === "search_web" ? "web" : "search", "inspection")
+			: null;
+	}
 	if (name === "read_files" || name === "editor" || name === "apply_patch") {
 		const paths = targetPaths(name, call.input);
 		if (paths.length === 0) return null;
@@ -431,8 +635,13 @@ export function earnedLineForToolCall(
 		if (name === "read_files") {
 			// Reading a log is an inspection: only while the read runs.
 			if (call.result != null) return null;
-			return paths.some((path) => LOG_FILE.test(path))
-				? line("logs", "inspection")
+			if (paths.some((path) => LOG_FILE.test(path))) {
+				return line("logs", "inspection");
+			}
+			return paths.some(
+				(path) => DOCS_FILE.test(path) && !NOTES_FILE.test(path),
+			)
+				? line("docs", "inspection")
 				: null;
 		}
 		// S39: only a successful write to the release notes.

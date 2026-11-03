@@ -2204,11 +2204,13 @@ describe("ChatMessages transcript navigation", () => {
 				disconnect() {}
 			},
 		);
+		// The outline needs two prompts to be worth showing.
 		await renderMessages([
 			{
 				...messages[0],
 				content: '<user_input mode="act">Please fix the tests</user_input>',
 			},
+			{ ...messages[0], id: "user-2", content: "Then run them again" },
 		]);
 		const button = container.querySelector<HTMLButtonElement>(
 			'nav[aria-label="Transcript outline"] button',
