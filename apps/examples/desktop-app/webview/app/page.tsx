@@ -2402,17 +2402,15 @@ function ChatThreadPane({
 		(prompt: string) => void handleSend(prompt),
 		[handleSend],
 	);
-	// "Summarize from here" cuts the chat back, then the digest goes out as the
-	// first message of the new session once that session is the open one.
-	const [pendingSummary, setPendingSummary] = useState<{
-		digest: string;
-		from: string | null;
-	} | null>(null);
+	// "Summarize from here" cuts the chat back in place (the session id stays
+	// the same), then the digest goes out as the next message once the restore
+	// has settled.
+	const [pendingSummary, setPendingSummary] = useState<string | null>(null);
 	useEffect(() => {
-		if (!pendingSummary || sessionId === pendingSummary.from) return;
-		handleSendPrompt(pendingSummary.digest);
+		if (!pendingSummary) return;
+		handleSendPrompt(pendingSummary);
 		setPendingSummary(null);
-	}, [pendingSummary, sessionId, handleSendPrompt]);
+	}, [pendingSummary, handleSendPrompt]);
 
 	const firstUserMessage = messages.find(
 		(message) => message.role === "user",
@@ -2826,8 +2824,7 @@ function ChatThreadPane({
 								onSummarized={
 									isCloudSession
 										? undefined
-										: (digest) =>
-												setPendingSummary({ digest, from: sessionId ?? null })
+										: (digest) => setPendingSummary(digest)
 								}
 								onForkSession={isCloudSession ? undefined : handleForkSession}
 								onProceedWhileRunning={
