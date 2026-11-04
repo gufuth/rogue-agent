@@ -1,5 +1,6 @@
 "use client";
 
+import { SpendBreakdown } from "./spend-breakdown";
 import { Switch } from "@cline/ui";
 import { useSyncExternalStore } from "react";
 import { Input } from "@/components/ui/input";
@@ -179,6 +180,8 @@ export function RoutingSettingsContent() {
 					these estimates on your OpenRouter activity page.
 				</p>
 			</section>
+
+			<SpendBreakdown />
 
 			<section className="mb-8">
 				<h2 className="mb-1 text-sm font-semibold">

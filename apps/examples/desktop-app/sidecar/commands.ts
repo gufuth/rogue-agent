@@ -142,6 +142,7 @@ import {
 	getToolOutputSettingsView,
 	setToolOutputSettings,
 } from "./tool-output-settings";
+import { spendBreakdown } from "./spend-breakdown";
 import { getWebSearchSettingsView, setWebSearchSettings } from "./web-search-settings";
 import {
 	identifyDesktopFeatureFlagsAccount,
@@ -3272,6 +3273,20 @@ export async function handleCommand(
 	}
 	if (command === "set_tool_output_settings") {
 		return setToolOutputSettings(args);
+	}
+	// ── Spend by project, model and tool, read from the saved sessions ──
+	if (command === "get_spend_breakdown") {
+		const limit = typeof args?.limit === "number" ? args.limit : 300;
+		const sessions = (discoverChatSessions(ctx, limit) as {
+			sessionId?: string;
+			workspaceRoot?: string;
+		}[])
+			.filter((s) => typeof s.sessionId === "string")
+			.map((s) => ({
+				workspaceRoot: String(s.workspaceRoot ?? ""),
+				messages: readPersistedChatMessages(s.sessionId as string) ?? [],
+			}));
+		return spendBreakdown(sessions);
 	}
 	// ── Web search provider (the key is write-only; views say only "set") ──
 	if (command === "get_web_search_settings") {
