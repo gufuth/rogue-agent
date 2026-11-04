@@ -417,3 +417,22 @@ html[data-windows-custom-titlebar] [data-slot="toast-viewport"] {
 .dark .text-muted-foreground\/40 {
 	color: color-mix(in srgb, var(--muted-foreground) 70%, transparent);
 }
+
+/*
+ * Reduced motion (D7): when Windows "Show animations" is off, nothing in the
+ * app moves except the busy spinner, which carries meaning.
+ */
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+		scroll-behavior: auto !important;
+	}
+	.animate-spin {
+		animation-duration: 1.2s !important;
+		animation-iteration-count: infinite !important;
+	}
+}

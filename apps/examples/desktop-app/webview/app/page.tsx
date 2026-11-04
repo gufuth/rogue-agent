@@ -1,5 +1,6 @@
 "use client";
 
+import { RunAnnouncer } from "@/components/run-announcer";
 import {
 	CLINE_DEFAULT_MODEL_ID,
 	type ProviderAuthInfo,
@@ -2702,6 +2703,7 @@ function ChatThreadPane({
 
 	return (
 		<WorkspaceProvider value={workspaceContextValue}>
+			<RunAnnouncer status={displayedStatus} />
 			{/* Requires `dragDropEnabled: false` on the Tauri window so the native shell does not swallow OS file drags. */}
 			<AttachmentDropZone
 				className={
