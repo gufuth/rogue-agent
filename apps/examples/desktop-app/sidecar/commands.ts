@@ -138,6 +138,10 @@ import {
 	writeMediaToolsSettings,
 } from "./media-tools";
 import { getAccessSettingsView, setAccessSettings } from "./access-settings";
+import {
+	getToolOutputSettingsView,
+	setToolOutputSettings,
+} from "./tool-output-settings";
 import { getWebSearchSettingsView, setWebSearchSettings } from "./web-search-settings";
 import {
 	identifyDesktopFeatureFlagsAccount,
@@ -3261,6 +3265,13 @@ export async function handleCommand(
 	}
 	if (command === "set_access_settings") {
 		return setAccessSettings(args);
+	}
+	// ── Tool output: how much of one result the model sees ──
+	if (command === "get_tool_output_settings") {
+		return getToolOutputSettingsView();
+	}
+	if (command === "set_tool_output_settings") {
+		return setToolOutputSettings(args);
 	}
 	// ── Web search provider (the key is write-only; views say only "set") ──
 	if (command === "get_web_search_settings") {

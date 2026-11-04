@@ -290,6 +290,12 @@ const ToolCallRow = memo(function ToolCallRow({
 						{summary.outputText}
 					</ToolActivityCode>
 				) : null}
+				{isCommand && message.meta?.toolOutputTruncated ? (
+					<p className="mt-1 text-xs text-muted-foreground">
+						Output was cut. The model may have seen a shortened version. You can
+						raise the limit in Settings.
+					</p>
+				) : null}
 				{outputImages.length > 0 ? (
 					<div className="mt-2">
 						<MessageImageCarousel

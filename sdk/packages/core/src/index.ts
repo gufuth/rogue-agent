@@ -1198,3 +1198,13 @@ export {
 	readAccessMode,
 	saveAccessMode,
 } from "./extensions/tools/access-mode";
+export {
+	clampToolResultChars,
+	DEFAULT_TOOL_RESULT_CHARS,
+	MAX_TOOL_RESULT_CHARS,
+	MIN_TOOL_RESULT_CHARS,
+	readSavedToolResultChars,
+	resolveToolOutputSettingsDir,
+	saveToolResultChars,
+	TOOL_OUTPUT_SETTINGS_FILE,
+} from "./extensions/tools/tool-output-limit";
