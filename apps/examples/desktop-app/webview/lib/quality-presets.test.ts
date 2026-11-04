@@ -16,12 +16,12 @@ describe("quality presets", () => {
 			"budget",
 		]);
 		expect(QUALITY_PRESET_PROFILES.map((p) => p.openRouterModelId)).toEqual([
-			"anthropic/claude-opus-5.5",
-			"anthropic/claude-sonnet-5.5",
 			"moonshotai/kimi-k3.1-pro",
+			"qwen/qwen3.8-max-0902",
+			"deepseek/deepseek-v4.1-flash",
 		]);
 		expect(formatPresetPrice(QUALITY_PRESET_PROFILES[0])).toBe(
-			"$4 in / $20 out per million tokens",
+			"$2 in / $10 out per million tokens",
 		);
 	});
 	it("do not change the app default and stay out of the three-model list", () => {
@@ -31,7 +31,7 @@ describe("quality presets", () => {
 	});
 	it("never trigger automatic takeover to another model", () => {
 		expect(
-			candidatesFor({ currentModelId: "anthropic/claude-sonnet-5.5" }),
+			candidatesFor({ currentModelId: "qwen/qwen3.8-max-0902" }),
 		).toEqual([]);
 	});
 });
