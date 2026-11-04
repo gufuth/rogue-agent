@@ -1104,6 +1104,59 @@ describe("ChatMessages tool disclosures", () => {
 		expect(onRestoreCheckpoint).toHaveBeenCalledWith(2, "both");
 	});
 
+	it("summarize from here cuts the chat back and hands on a digest (R5)", async () => {
+		const onRestoreCheckpoint = vi.fn(async () => undefined);
+		const onSummarized = vi.fn();
+		const user = (id: string, content: string, createdAt: number, extra = {}) => ({
+			id,
+			sessionId: "session-1",
+			role: "user" as const,
+			content,
+			createdAt,
+			...extra,
+		});
+		await renderMessages(
+			[
+				user("u1", "Change the implementation", 1, {
+					meta: { runCount: 2, checkpoint: { ref: "r", createdAt: 1, runCount: 2 } },
+				}),
+				{
+					id: "a1",
+					sessionId: "session-1",
+					role: "assistant" as const,
+					content: "Changed it.",
+					createdAt: 2,
+				},
+				user("u2", "Now add a test", 3),
+				{
+					id: "a2",
+					sessionId: "session-1",
+					role: "assistant" as const,
+					content: "Test added.",
+					createdAt: 4,
+				},
+			],
+			{ onRestoreCheckpoint, onSummarized },
+		);
+		const restoreButton = container.querySelector<HTMLButtonElement>(
+			'button[aria-label="Restore checkpoint"]',
+		);
+		await act(async () => restoreButton?.click());
+		const pick = [...document.body.querySelectorAll("button")].find((b) =>
+			b.textContent?.includes("Summarize from here"),
+		);
+		await act(async () => pick?.click());
+		const go = [...document.body.querySelectorAll("button")].find(
+			(b) => b.textContent === "Summarize",
+		);
+		await act(async () => go?.click());
+		expect(onRestoreCheckpoint).toHaveBeenCalledWith(2, "chat");
+		expect(onSummarized).toHaveBeenCalledOnce();
+		const digest = onSummarized.mock.calls[0][0] as string;
+		expect(digest).toContain("I asked: Now add a test");
+		expect(digest).toContain("You answered: Test added.");
+	});
+
 	it("restores files only, chat only, shows a Compare list and offers undo", async () => {
 		const onRestoreCheckpoint = vi.fn(async () => undefined);
 		const onCompareCheckpoint = vi.fn(async () => ({
