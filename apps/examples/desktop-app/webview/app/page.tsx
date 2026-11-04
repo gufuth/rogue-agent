@@ -15,6 +15,7 @@ import {
 	useMemo,
 	useReducer,
 	useRef,
+	useSyncExternalStore,
 	useState,
 } from "react";
 import { AgentHeader } from "@/components/agent-header";
@@ -61,6 +62,7 @@ import {
 	type SettingsSection,
 } from "@/components/views/settings/sections";
 import { buildPaletteActions } from "@/lib/palette-actions";
+import { specialistsStore } from "@/lib/specialists";
 import { WhatsNewDialog } from "@/components/whats-new-dialog";
 import {
 	WindowTitleBar,
@@ -825,14 +827,21 @@ export default function Home() {
 		window.addEventListener("keydown", handleKeyDown);
 		return () => window.removeEventListener("keydown", handleKeyDown);
 	}, [handleNewThread, handleViewChange, showOnboarding]);
+	const specialistsState = useSyncExternalStore(
+		specialistsStore.subscribe,
+		specialistsStore.get,
+		specialistsStore.serverSnapshot,
+	);
 	const paletteActions = useMemo(
 		() =>
 			buildPaletteActions({
 				settingsSections: SETTINGS_SECTIONS,
 				customizationSections: CUSTOMIZATION_SECTIONS,
 				customizationLabels: CUSTOMIZATION_SECTION_LABELS,
+				specialists: specialistsState.specialists,
+				activeSpecialistId: specialistsState.activeId,
 			}),
-		[],
+		[specialistsState],
 	);
 	const handlePaletteAction = useCallback(
 		(id: string) => {
@@ -840,7 +849,13 @@ export default function Home() {
 			else if (id === "search-history") setCommandBarOpen(true);
 			else if (id === "view:chat") handleViewChange("chat");
 			else if (id === "view:sessions") handleViewChange("sessions");
-			else if (id.startsWith("settings:")) {
+			else if (id.startsWith("specialist:")) {
+				const key = id.slice("specialist:".length);
+				specialistsStore.set({
+					...specialistsStore.get(),
+					activeId: key === "none" ? null : key,
+				});
+			} else if (id.startsWith("settings:")) {
 				handleSettingsSectionChange(id.slice("settings:".length) as SettingsSection);
 			}
 		},

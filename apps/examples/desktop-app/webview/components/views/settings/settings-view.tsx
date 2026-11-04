@@ -88,6 +88,7 @@ import type { SettingsSection } from "./sections";
 import { toSettingsPatch } from "./settings-patch";
 import { VoiceInputContent } from "./voice-input-view";
 import { AccessSettings } from "./access-settings";
+import { SpecialistsSettings } from "./specialists-settings";
 import { ToolOutputSettings } from "./tool-output-settings";
 import { WebSearchSettings } from "./web-search-settings";
 
@@ -997,6 +998,7 @@ function GeneralSettingsContent({
 				<MediaToolsSettings />
 				<AccessSettings />
 				<ToolOutputSettings />
+				<SpecialistsSettings />
 				<WebSearchSettings />
 				<div className="flex py-4 items-center justify-between gap-5 border-b max-[720px]:flex-col max-[720px]:items-stretch max-[720px]:py-4">
 					<div className="flex flex-col gap-1">

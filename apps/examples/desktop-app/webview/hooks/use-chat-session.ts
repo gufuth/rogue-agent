@@ -100,6 +100,11 @@ import {
 } from "@/lib/session-history";
 import { eventEnvironmentId } from "@/lib/session-identity";
 import { readImportedHistorySummaryActivity } from "@/lib/session-import";
+import {
+	activeSpecialist,
+	rulesWithSpecialist,
+	specialistsStore,
+} from "@/lib/specialists";
 import { autoApproveToolsForNewSession } from "@/lib/tool-approval-setting";
 import {
 	isTaskWorktreePath,
@@ -2954,6 +2959,11 @@ export function useChatSession(environmentId: string) {
 				...validatedConfig,
 				environmentId,
 				autoApproveTools: autoApproveToolsForNewSession(),
+				// The specialist switched on in Settings or Ctrl+K.
+				rules: rulesWithSpecialist(
+					validatedConfig.rules,
+					activeSpecialist(specialistsStore.get()),
+				),
 			};
 			const payload = await postSession({
 				action: "start",

@@ -12,6 +12,8 @@ export function buildPaletteActions(input: {
 	settingsSections: readonly string[];
 	customizationSections: readonly string[];
 	customizationLabels?: Record<string, string>;
+	specialists?: readonly { id: string; name: string }[];
+	activeSpecialistId?: string | null;
 }): PaletteAction[] {
 	const actions: PaletteAction[] = [
 		{ id: "new-task", label: "New task", group: "Do", hint: "Ctrl+N" },
@@ -30,6 +32,23 @@ export function buildPaletteActions(input: {
 		},
 		{ id: "view:sessions", label: "All sessions", group: "Go to", keywords: "history" },
 	];
+	for (const s of input.specialists ?? []) {
+		actions.push({
+			id: `specialist:${s.id}`,
+			label: `Use specialist: ${s.name}`,
+			group: "Do",
+			hint: input.activeSpecialistId === s.id ? "on" : undefined,
+			keywords: "specialist agent profile",
+		});
+	}
+	if (input.activeSpecialistId) {
+		actions.push({
+			id: "specialist:none",
+			label: "Turn off the specialist",
+			group: "Do",
+			keywords: "specialist agent profile",
+		});
+	}
 	for (const section of input.settingsSections) {
 		actions.push({
 			id: `settings:${section}`,
