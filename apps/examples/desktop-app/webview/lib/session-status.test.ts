@@ -58,7 +58,7 @@ describe("sessionStatusTone", () => {
 
 describe("sessionStatusColor", () => {
 	it("uses one color per tone", () => {
-		expect(sessionStatusColor("running")).toBe("var(--color-green-500)");
+		expect(sessionStatusColor("running")).toBe("var(--primary)");
 		expect(sessionStatusColor("failed")).toBe("var(--color-red-500)");
 		expect(sessionStatusColor("completed")).toBe("var(--color-gray-500)");
 	});

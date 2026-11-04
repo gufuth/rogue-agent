@@ -34,7 +34,7 @@ export function sessionStatusTone(status?: string): SessionStatusTone {
 export function sessionStatusColor(status?: string): string {
 	switch (sessionStatusTone(status)) {
 		case "running":
-			return "var(--color-green-500)";
+			return "var(--primary)";
 		case "error":
 			return "var(--color-red-500)";
 		default:

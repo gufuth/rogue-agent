@@ -282,6 +282,7 @@ const NATIVE_COMMANDS = new Set([
 	"relaunch_app",
 	"quit_app",
 	"set_background_servers",
+	"window_ready",
 ]);
 
 class DesktopClient {

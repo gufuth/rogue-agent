@@ -124,19 +124,19 @@ import {
 } from "./task-command-service";
 
 /**
- * The agent-facing `kind: "todo"` half of the `tasks` tool and the Agenda
- * automation pump are temporarily disabled while the Agenda UX is reworked;
- * the desktop Agenda UI is hidden for the same reason. Automation must stay
- * off with the UI hidden: a previously persisted `auto_start`/`unattended`
- * policy would otherwise keep starting eligible tasks with no surface left to
- * inspect, pause, or cancel them. The agenda spec-file watchers stay off for
- * the same reason: with the tool, UI, and automation all idle, nothing
- * consumes watcher-driven task events, and the `task.*` commands reconcile
- * spec files on demand anyway. The Agenda backend (manager, `task.*` Hub
- * commands, storage, persisted policies) stays fully wired so flipping this
- * back on restores the feature.
+ * The agent-facing `kind: "todo"` half of the `tasks` tool: the agent's own
+ * checklist, shown in the session. On together with the desktop Agenda UI
+ * (`AGENDA_UI_ENABLED`); flip both to hide it again.
  */
-const AGENDA_TODO_TOOL_ENABLED = false;
+const AGENDA_TODO_TOOL_ENABLED = true;
+
+/**
+ * The Agenda automation pump and the agenda spec-file watchers stay off. A
+ * previously persisted `auto_start`/`unattended` policy would otherwise start
+ * eligible tasks on its own, and the checklist needs neither: the `task.*`
+ * commands reconcile spec files on demand.
+ */
+const AGENDA_AUTOMATION_ENABLED = false;
 
 const SETTINGS_TYPES = new Set<CoreSettingsType>([
 	"skills",
@@ -358,9 +358,9 @@ export class HubServerTransport implements NativeHubTransport {
 		};
 		this.tasks = new AgendaTaskManager({
 			...options.taskOptions,
-			automationEnabled: AGENDA_TODO_TOOL_ENABLED,
+			automationEnabled: AGENDA_AUTOMATION_ENABLED,
 			watchFiles:
-				AGENDA_TODO_TOOL_ENABLED && options.taskOptions?.watchFiles !== false,
+				AGENDA_AUTOMATION_ENABLED && options.taskOptions?.watchFiles !== false,
 			runtime: {
 				isInteractiveClientAvailable: () =>
 					[...this.clients.values()].some((client) =>
