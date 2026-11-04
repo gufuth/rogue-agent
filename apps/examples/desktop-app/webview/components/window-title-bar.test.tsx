@@ -118,6 +118,35 @@ describe("WindowTitleBar", () => {
 		expect(windowMocks.close).toHaveBeenCalledOnce();
 	});
 
+	it("opens a right-click menu on the title bar with Restore, Minimize and Close", async () => {
+		Object.defineProperty(window, "__TAURI_INTERNALS__", {
+			configurable: true,
+			value: {},
+		});
+		vi.stubGlobal("navigator", { userAgent: "Windows NT 10.0" });
+		windowMocks.isMaximized.mockResolvedValue(true);
+
+		await act(async () => root.render(renderShell(true)));
+		await act(async () => Promise.resolve());
+
+		const bar = container.querySelector<HTMLElement>('[data-slot="window-title-bar"]');
+		await act(async () => {
+			bar?.dispatchEvent(
+				new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 10 }),
+			);
+		});
+		await act(async () => Promise.resolve());
+		const menu = container.querySelector<HTMLElement>('[data-slot="window-title-bar-menu"]');
+		expect(menu).not.toBeNull();
+		const labels = Array.from(menu?.querySelectorAll("button") ?? []).map((b) => b.textContent);
+		expect(labels).toEqual(["Restore", "Minimize", "Close"]);
+		await act(async () => {
+			menu?.querySelectorAll("button")[1]?.click();
+		});
+		expect(windowMocks.minimize).toHaveBeenCalledOnce();
+		expect(container.querySelector('[data-slot="window-title-bar-menu"]')).toBeNull();
+	});
+
 	it("tracks the maximize state across window resizes", async () => {
 		Object.defineProperty(window, "__TAURI_INTERNALS__", {
 			configurable: true,

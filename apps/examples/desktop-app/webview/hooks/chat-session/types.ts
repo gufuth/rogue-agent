@@ -52,6 +52,8 @@ export type ChatUsageEvent = {
 	estimatedCost?: number;
 	/** Reasoning tokens of the latest request (not included in outputTokens). */
 	reasoningTokenCount?: number;
+	/** Upstream provider that served the latest request (OpenRouter). */
+	servedBy?: string;
 };
 
 export type ToolCallStartEvent = {

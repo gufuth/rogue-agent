@@ -32,6 +32,7 @@ import { RunErrorText } from "../run-error-text";
 import { appNoteKind, isSystemSteeringMessage } from "./group-messages";
 import { MessageImageCarousel } from "./image-carousel";
 import { ReasoningBlock } from "./reasoning-block";
+import { ServedBy } from "./served-by";
 
 function MessageImages({
 	images,
@@ -428,6 +429,9 @@ export const MessageBubble = memo(function MessageBubble({
 								<SplitIcon className="h-3 w-3 rotate-90" />
 							)}
 						</MessageAction>
+					) : null}
+					{message.meta?.servedBy ? (
+						<ServedBy provider={message.meta.servedBy} />
 					) : null}
 					{messageTimestamp}
 					{forkError ? (

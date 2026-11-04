@@ -117,6 +117,8 @@ interface GatewayNormalizedUsage {
 	 * own figure (OpenRouter `usage.cost`) was used.
 	 */
 	estimatedCost?: number;
+	/** Rogue Agent: upstream provider OpenRouter routed this request to. */
+	servedBy?: string;
 }
 type ProviderModuleKind = AiSdkProviderOptionsTarget;
 type ImageGenerationInput = string | Uint8Array | ArrayBuffer;
@@ -1259,6 +1261,21 @@ function calculateUsageCostFromPricing(
 }
 
 /**
+ * Rogue Agent: the upstream provider OpenRouter served a request with. The
+ * OpenRouter AI SDK provider puts it at `providerMetadata.openrouter.provider`
+ * on the finish part (the response body's top-level `provider` field).
+ */
+export function extractServedBy(providerMetadata: unknown): string | undefined {
+	if (!providerMetadata || typeof providerMetadata !== "object") return undefined;
+	const openrouter = (providerMetadata as Record<string, unknown>).openrouter;
+	if (!openrouter || typeof openrouter !== "object") return undefined;
+	const provider = (openrouter as Record<string, unknown>).provider;
+	return typeof provider === "string" && provider.trim()
+		? provider.trim()
+		: undefined;
+}
+
+/**
  * Normalizes usage from various provider formats into a standard structure.
  * Accepts both AI SDK's normalized shapes (AiSdkStreamTotalUsage, AiSdkStreamUsage)
  * and raw provider responses. Handles multiple naming conventions (camelCase vs snake_case),
@@ -2142,14 +2159,16 @@ async function* emitAiSdkEvents(
 	}
 
 	if (usageToEmit) {
+		const servedBy = extractServedBy(finishProviderMetadata);
+		const normalized = normalizeUsage(
+			withStepRawUsage(usageToEmit, stepRawUsages) as Record<string, unknown>,
+			metadataToUse,
+			pricingValue,
+			request,
+		);
 		yield {
 			type: "usage",
-			usage: normalizeUsage(
-				withStepRawUsage(usageToEmit, stepRawUsages) as Record<string, unknown>,
-				metadataToUse,
-				pricingValue,
-				request,
-			),
+			usage: servedBy ? { ...normalized, servedBy } : normalized,
 		};
 	}
 

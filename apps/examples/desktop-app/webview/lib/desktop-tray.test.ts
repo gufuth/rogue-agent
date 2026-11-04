@@ -43,6 +43,35 @@ describe("desktop tray", () => {
 		expect(mocks.listen).not.toHaveBeenCalled();
 	});
 
+	it("passes approve-tool actions from the toast and drops incomplete ones", async () => {
+		mocks.isTauriAvailable = true;
+		const pendingBatches: unknown[][] = [
+			[
+				{
+					type: "approve-tool",
+					sessionId: "s1",
+					requestId: "r1",
+					environmentId: "e1",
+				},
+				{ type: "approve-tool", sessionId: "s1" },
+			],
+		];
+		mocks.listen.mockImplementation(async () => mocks.unlisten);
+		mocks.invoke.mockImplementation(async (command: string) =>
+			command === "drain_desktop_actions" ? (pendingBatches.shift() ?? []) : undefined,
+		);
+		const onAction = vi.fn();
+		const { subscribeToDesktopActions } = await importFresh();
+		subscribeToDesktopActions(onAction);
+		await vi.waitFor(() => expect(onAction).toHaveBeenCalledTimes(1));
+		expect(onAction).toHaveBeenCalledWith({
+			type: "approve-tool",
+			sessionId: "s1",
+			requestId: "r1",
+			environmentId: "e1",
+		});
+	});
+
 	it("drains startup actions after registering the native listener", async () => {
 		mocks.isTauriAvailable = true;
 		let eventHandler: MenuEventHandler | undefined;

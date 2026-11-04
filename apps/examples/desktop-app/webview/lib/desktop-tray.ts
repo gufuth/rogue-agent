@@ -12,7 +12,13 @@ export type DesktopAction =
 	| { type: "export-diagnostics" }
 	| { type: "check-for-updates" }
 	| { type: AppZoomAction }
-	| { type: "open-session"; sessionId: string };
+	| { type: "open-session"; sessionId: string }
+	| {
+			type: "approve-tool";
+			sessionId: string;
+			requestId: string;
+			environmentId: string;
+	  };
 
 type ProcessContext = {
 	runningSessionCount?: unknown;
@@ -25,7 +31,11 @@ function isDesktopAction(value: unknown): value is DesktopAction {
 	if (!value || typeof value !== "object" || Array.isArray(value)) {
 		return false;
 	}
-	const action = value as { type?: unknown; sessionId?: unknown };
+	const action = value as {
+		type?: unknown;
+		sessionId?: unknown;
+		requestId?: unknown;
+	};
 	if (
 		action.type === "new-session" ||
 		action.type === "open-settings" ||
@@ -34,6 +44,14 @@ function isDesktopAction(value: unknown): value is DesktopAction {
 		isAppZoomAction(action.type)
 	) {
 		return true;
+	}
+	if (action.type === "approve-tool") {
+		return (
+			typeof action.sessionId === "string" &&
+			action.sessionId.trim().length > 0 &&
+			typeof action.requestId === "string" &&
+			action.requestId.trim().length > 0
+		);
 	}
 	return (
 		action.type === "open-session" &&

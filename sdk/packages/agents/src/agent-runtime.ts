@@ -508,6 +508,7 @@ function usageDelta(
 		...(reasoningTokenCount > 0 ? { reasoningTokenCount } : {}),
 		...(cost > 0 ? { cost } : {}),
 		...(estimatedCost > 0 ? { estimatedCost } : {}),
+		...(end.servedBy ? { servedBy: end.servedBy } : {}),
 	};
 }
 
@@ -2597,6 +2598,9 @@ export class AgentRuntime {
 				(this.state.usage.reasoningTokenCount ?? 0) +
 				(usage.reasoningTokenCount ?? 0),
 			totalCost: (this.state.usage.totalCost ?? 0) + (usage.totalCost ?? 0),
+			...((usage.servedBy ?? this.state.usage.servedBy)
+				? { servedBy: usage.servedBy ?? this.state.usage.servedBy }
+				: {}),
 			...(this.state.usage.estimatedCost !== undefined ||
 			usage.estimatedCost !== undefined
 				? {

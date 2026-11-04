@@ -9,6 +9,7 @@
  * Per-instance caches make this host state.
  */
 
+import { readSavedToolResultChars } from "../../extensions/tools/tool-output-limit";
 import {
 	type ContentBlock,
 	createMediaBudgetState,
@@ -95,9 +96,10 @@ export function getMessageBuilderOptionsFromEnv(
 	// Size caps reject zero/negative overrides; stale-read batching accepts 0
 	// for eager mode and "disable"/"Infinity" for rollback.
 	return {
-		maxToolResultChars: parsePositiveIntegerEnv(
-			env[MESSAGE_BUILDER_LIMIT_ENV.maxToolResultChars],
-		),
+		maxToolResultChars:
+			parsePositiveIntegerEnv(
+				env[MESSAGE_BUILDER_LIMIT_ENV.maxToolResultChars],
+			) ?? readSavedToolResultChars(),
 		maxTotalTextBytes: parsePositiveIntegerEnv(
 			env[MESSAGE_BUILDER_LIMIT_ENV.maxTotalTextBytes],
 		),

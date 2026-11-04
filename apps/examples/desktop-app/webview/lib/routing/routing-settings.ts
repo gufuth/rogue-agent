@@ -126,3 +126,39 @@ export function toOpenRouterRouting(
 	if (p.maxPrice) out.maxPrice = p.maxPrice;
 	return out;
 }
+
+/** True when requests are pinned to exactly this provider (no fallback). */
+export function isProviderPinned(
+	settings: RoutingSettings,
+	providerName: string,
+): boolean {
+	const wanted = providerName.trim().toLowerCase();
+	return (
+		settings.provider.allowFallbacks === false &&
+		settings.provider.order.length === 1 &&
+		settings.provider.order[0].trim().toLowerCase() === wanted
+	);
+}
+
+/** Pin requests to one OpenRouter provider: it first, and no failover. */
+export function pinProvider(
+	settings: RoutingSettings,
+	providerName: string,
+): RoutingSettings {
+	return {
+		...settings,
+		provider: {
+			...settings.provider,
+			order: [providerName.trim()],
+			allowFallbacks: false,
+		},
+	};
+}
+
+/** Undo a pin: clears the preferred list and turns failover back on. */
+export function unpinProvider(settings: RoutingSettings): RoutingSettings {
+	return {
+		...settings,
+		provider: { ...settings.provider, order: [], allowFallbacks: true },
+	};
+}

@@ -405,3 +405,34 @@ html[data-windows-custom-titlebar] [data-slot="toast-viewport"] {
 	--primary-emphasis: oklch(0.77 0.15 36);
 	--ring: oklch(0.7 0.14 36);
 }
+
+/*
+ * Contrast floor (D2): grey text on the #0f1115 background must reach WCAG AA
+ * (4.5:1). The muted grey at 60% or less fades below that (3.97 at 60%, 3.10
+ * at 50%, 2.41 at 40%), so those steps are held at 70% (4.97:1). Checked by
+ * lib/contrast.test.ts.
+ */
+.dark .text-muted-foreground\/60,
+.dark .text-muted-foreground\/50,
+.dark .text-muted-foreground\/40 {
+	color: color-mix(in srgb, var(--muted-foreground) 70%, transparent);
+}
+
+/*
+ * Reduced motion (D7): when Windows "Show animations" is off, nothing in the
+ * app moves except the busy spinner, which carries meaning.
+ */
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+		scroll-behavior: auto !important;
+	}
+	.animate-spin {
+		animation-duration: 1.2s !important;
+		animation-iteration-count: infinite !important;
+	}
+}

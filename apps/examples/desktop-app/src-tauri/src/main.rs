@@ -106,6 +106,15 @@ enum DesktopAction {
         #[serde(rename = "sessionId")]
         session_id: String,
     },
+    /// Approve a pending tool call straight from the toast's Approve button.
+    ApproveTool {
+        #[serde(rename = "sessionId")]
+        session_id: String,
+        #[serde(rename = "requestId")]
+        request_id: String,
+        #[serde(rename = "environmentId")]
+        environment_id: String,
+    },
 }
 
 #[derive(Default)]
@@ -1704,10 +1713,20 @@ fn queue_desktop_action(app: &tauri::AppHandle, action: DesktopAction) {
     }
 }
 
+const NOTIFICATION_APPROVE_ACTION: &str = "approve-tool";
+
 fn notification_response_opens_session(response: &notify_rust::NotificationResponse) -> bool {
+    match response {
+        notify_rust::NotificationResponse::Default => true,
+        notify_rust::NotificationResponse::Action(id) => id != NOTIFICATION_APPROVE_ACTION,
+        _ => false,
+    }
+}
+
+fn notification_response_approves(response: &notify_rust::NotificationResponse) -> bool {
     matches!(
         response,
-        notify_rust::NotificationResponse::Default | notify_rust::NotificationResponse::Action(_)
+        notify_rust::NotificationResponse::Action(id) if id == NOTIFICATION_APPROVE_ACTION
     )
 }
 
@@ -1718,6 +1737,8 @@ fn show_session_notification(
     body: String,
     session_id: String,
     sound: Option<String>,
+    approval_request_id: Option<String>,
+    environment_id: Option<String>,
 ) -> Result<(), String> {
     let title = title.trim();
     let body = body.trim();
@@ -1732,6 +1753,14 @@ fn show_session_notification(
         .body(body)
         .auto_icon()
         .action("open-session", "Open");
+    let approval = approval_request_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(|id| (id.to_string(), environment_id.clone().unwrap_or_default()));
+    if approval.is_some() {
+        notification.action(NOTIFICATION_APPROVE_ACTION, "Approve");
+    }
     if let Some(sound) = sound
         .as_deref()
         .map(str::trim)
@@ -1772,7 +1801,18 @@ fn show_session_notification(
     thread::spawn(move || {
         if let Err(error) =
             handle.wait_for_response(move |response: &notify_rust::NotificationResponse| {
-                if notification_response_opens_session(response) {
+                if notification_response_approves(response) {
+                    if let Some((request_id, environment_id)) = approval.clone() {
+                        queue_desktop_action(
+                            &app_handle,
+                            DesktopAction::ApproveTool {
+                                session_id: session_id.clone(),
+                                request_id,
+                                environment_id,
+                            },
+                        );
+                    }
+                } else if notification_response_opens_session(response) {
                     queue_desktop_action(&app_handle, DesktopAction::OpenSession { session_id });
                 }
             })
@@ -2328,6 +2368,21 @@ mod tests {
             ]
         );
         assert!(state.drain().is_empty());
+    }
+
+    #[test]
+    fn approve_button_approves_and_does_not_open() {
+        let approve = notify_rust::NotificationResponse::Action(
+            NOTIFICATION_APPROVE_ACTION.to_string(),
+        );
+        let open = notify_rust::NotificationResponse::Action("open-session".to_string());
+        assert!(notification_response_approves(&approve));
+        assert!(!notification_response_opens_session(&approve));
+        assert!(notification_response_opens_session(&open));
+        assert!(!notification_response_approves(&open));
+        assert!(notification_response_opens_session(
+            &notify_rust::NotificationResponse::Default
+        ));
     }
 
     #[test]

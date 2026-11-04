@@ -167,6 +167,8 @@ export interface MessageWithMetadata extends Message {
 		reasoningTokenCount?: number;
 		/** Rogue Agent: part of `cost` priced from the catalog (no provider figure). */
 		estimatedCost?: number;
+		/** Rogue Agent: upstream provider that served this reply (OpenRouter). */
+		servedBy?: string;
 	};
 	/** Timestamp of when the message was created */
 	ts?: number;

@@ -5,6 +5,7 @@ import { Minus, Square, X } from "lucide-react";
 import {
 	createContext,
 	type ReactNode,
+	useCallback,
 	useContext,
 	useEffect,
 	useState,
@@ -126,6 +127,60 @@ export function WindowControls() {
 	);
 }
 
+/** Right-click menu on the title bar, like a native Windows caption. */
+function TitleBarMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
+	const [isMaximized, setIsMaximized] = useState(false);
+	useEffect(() => {
+		const appWindow = getCurrentWindow();
+		void appWindow.isMaximized().then(setIsMaximized);
+		const close = (event: Event) => {
+			if (event instanceof KeyboardEvent && event.key !== "Escape") return;
+			onClose();
+		};
+		window.addEventListener("keydown", close);
+		window.addEventListener("blur", close);
+		return () => {
+			window.removeEventListener("keydown", close);
+			window.removeEventListener("blur", close);
+		};
+	}, [onClose]);
+	const appWindow = getCurrentWindow();
+	const item =
+		"block w-full px-3 py-1.5 text-left text-sm text-foreground hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-none";
+	const run = (action: () => void | Promise<void>) => () => {
+		onClose();
+		void action();
+	};
+	return (
+		<>
+			<div
+				className="fixed inset-0 z-[119]"
+				onContextMenu={(event) => {
+					event.preventDefault();
+					onClose();
+				}}
+				onPointerDown={onClose}
+			/>
+			<div
+				className="fixed z-[120] min-w-40 rounded-md border border-border bg-background py-1 shadow-lg"
+				data-slot="window-title-bar-menu"
+				role="menu"
+				style={{ left: x, top: y }}
+			>
+				<button className={item} onClick={run(() => appWindow.toggleMaximize())} role="menuitem" type="button">
+					{isMaximized ? "Restore" : "Maximize"}
+				</button>
+				<button className={item} onClick={run(() => appWindow.minimize())} role="menuitem" type="button">
+					Minimize
+				</button>
+				<button className={item} onClick={run(() => appWindow.close())} role="menuitem" type="button">
+					Close
+				</button>
+			</div>
+		</>
+	);
+}
+
 /**
  * Reserves the native title-bar row at the shell boundary. The normal app
  * shell hosts projected controls; full-screen shell overlays only need the
@@ -145,6 +200,9 @@ export function WindowTitleBar({
 		);
 	}
 
+	const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+	const closeMenu = useCallback(() => setMenu(null), []);
+
 	return (
 		<div
 			className={cn(
@@ -153,7 +211,13 @@ export function WindowTitleBar({
 			)}
 			data-slot="window-title-bar"
 			data-tauri-drag-region="deep"
+			onContextMenu={(event) => {
+				if (!isWindowsDesktop()) return;
+				event.preventDefault();
+				setMenu({ x: event.clientX, y: event.clientY });
+			}}
 		>
+			{menu ? <TitleBarMenu onClose={closeMenu} x={menu.x} y={menu.y} /> : null}
 			{hostContent ? (
 				<div
 					aria-hidden={context.contentEnabled ? undefined : true}

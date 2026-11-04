@@ -19,6 +19,11 @@ export const MODEL_PROFILE_IDS = [
 	"kimi-main",
 	"qwen-coder",
 	"deepseek-reasoning",
+	// Quality presets (Mo1). Preset-only: not in the three-model list and not
+	// part of automatic takeover.
+	"preset-best",
+	"preset-balanced",
+	"preset-budget",
 ] as const;
 export type ModelProfileId = (typeof MODEL_PROFILE_IDS)[number];
 
@@ -65,7 +70,13 @@ export type ModelProfile = {
 	verifiedCapabilities: Record<CapabilityKey, VerifiedCapability>;
 	supportedSettings: SupportedSettings;
 	verification: VerificationStatus;
+	/** Set on the three quality-preset profiles only. */
+	preset?: QualityPresetId;
+	/** USD per million tokens, read from OpenRouter's model list on 2026-11-03. */
+	pricePerMillion?: { input: number; output: number };
 };
+
+export type QualityPresetId = "best" | "balanced" | "budget";
 
 function unverifiedCapabilities(): Record<CapabilityKey, VerifiedCapability> {
 	return Object.fromEntries(
@@ -145,7 +156,60 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
 		},
 		verification: "unverified",
 	},
+	{
+		profileId: "preset-best",
+		openRouterModelId: "anthropic/claude-opus-5.5",
+		displayName: "Opus 5.5",
+		role: "Best quality. For hard or open-ended work.",
+		verifiedCapabilities: unverifiedCapabilities(),
+		supportedSettings: { reasoningControl: false, temperature: true, topP: true },
+		verification: "unverified",
+		preset: "best",
+		pricePerMillion: { input: 4, output: 20 },
+	},
+	{
+		profileId: "preset-balanced",
+		openRouterModelId: "anthropic/claude-sonnet-5.5",
+		displayName: "Sonnet 5.5",
+		role: "Balanced. Good quality at half the price of Best.",
+		verifiedCapabilities: unverifiedCapabilities(),
+		supportedSettings: { reasoningControl: false, temperature: true, topP: true },
+		verification: "unverified",
+		preset: "balanced",
+		pricePerMillion: { input: 2, output: 10 },
+	},
+	{
+		profileId: "preset-budget",
+		openRouterModelId: "moonshotai/kimi-k3.1-pro",
+		displayName: "Kimi K3.1 Pro",
+		role: "Budget. Strong on long, well-specified work; weaker when the task is open-ended.",
+		verifiedCapabilities: unverifiedCapabilities(),
+		supportedSettings: { reasoningControl: false, temperature: true, topP: true },
+		verification: "unverified",
+		preset: "budget",
+		pricePerMillion: { input: 2, output: 10 },
+	},
 ];
+
+/** The three original profiles, shown in the model list. */
+export const CORE_PROFILES: readonly ModelProfile[] = MODEL_PROFILES.filter(
+	(profile) => !profile.preset,
+);
+
+/** Best, Balanced, Budget, in that order. */
+export const QUALITY_PRESET_PROFILES: readonly ModelProfile[] = (
+	["best", "balanced", "budget"] as const
+).map(
+	(id) => MODEL_PROFILES.find((profile) => profile.preset === id) as ModelProfile,
+);
+
+/** Plain price line shown under a preset. */
+export function formatPresetPrice(profile: ModelProfile): string | null {
+	const price = profile.pricePerMillion;
+	if (!price) return null;
+	const money = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
+	return `${money(price.input)} in / ${money(price.output)} out per million tokens`;
+}
 
 export function getModelProfile(
 	profileId: string | null | undefined,

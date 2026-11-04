@@ -321,6 +321,7 @@ function metricsToAgentMetrics(
 		...(metrics.estimatedCost !== undefined
 			? { estimatedCost: metrics.estimatedCost }
 			: {}),
+		...(metrics.servedBy ? { servedBy: metrics.servedBy } : {}),
 	};
 }
 
@@ -343,6 +344,7 @@ function agentMetricsToMetrics(
 		...(metrics.estimatedCost !== undefined
 			? { estimatedCost: metrics.estimatedCost }
 			: {}),
+		...(metrics.servedBy ? { servedBy: metrics.servedBy } : {}),
 	};
 }
 

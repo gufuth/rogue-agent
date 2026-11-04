@@ -380,6 +380,7 @@ export class RuntimeEventAdapter {
 			totalCost: next.totalCost,
 			estimatedCost: next.estimatedCost,
 			reasoningTokenCount: next.reasoningTokenCount,
+			servedBy: next.servedBy,
 		};
 		return [
 			{
@@ -403,6 +404,7 @@ export class RuntimeEventAdapter {
 					next.cacheWriteTokens === 0 ? undefined : next.cacheWriteTokens,
 				totalCost: next.totalCost,
 				totalEstimatedCost: next.estimatedCost,
+				...(next.servedBy ? { servedBy: next.servedBy } : {}),
 			},
 		];
 	}

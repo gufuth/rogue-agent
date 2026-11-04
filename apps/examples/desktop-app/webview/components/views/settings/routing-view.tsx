@@ -1,9 +1,11 @@
 "use client";
 
+import { QualityPicker } from "@/components/quality-picker";
+import { SpendBreakdown } from "./spend-breakdown";
 import { Switch } from "@cline/ui";
 import { useSyncExternalStore } from "react";
 import { Input } from "@/components/ui/input";
-import { MODEL_PROFILES } from "@/lib/model-profiles";
+import { CORE_PROFILES, QUALITY_PRESET_PROFILES } from "@/lib/model-profiles";
 import { routingSettingsStore } from "@/lib/routing/settings-store";
 import type { RoutingSettings } from "@/lib/routing/types";
 import { PageFrame, PageHeader } from "../page-layout";
@@ -64,9 +66,18 @@ export function RoutingSettingsContent() {
 			/>
 
 			<section className="mb-8">
+				<h2 className="mb-1 text-sm font-semibold">Quality</h2>
+				<p className="mb-3 text-xs text-muted-foreground">
+					One choice for new sessions. Prices are what OpenRouter charges per
+					million tokens.
+				</p>
+				<QualityPicker />
+			</section>
+
+			<section className="mb-8">
 				<h2 className="mb-2 text-sm font-semibold">The three models</h2>
 				<ul className="space-y-2 text-sm">
-					{MODEL_PROFILES.map((profile) => (
+					{CORE_PROFILES.map((profile) => (
 						<li key={profile.profileId}>
 							<span className="font-medium">{profile.displayName}.</span>{" "}
 							<span className="text-muted-foreground">{profile.role}</span>
@@ -88,7 +99,7 @@ export function RoutingSettingsContent() {
 						}
 						value={settings.appDefaultProfileId}
 					>
-						{MODEL_PROFILES.map((profile) => (
+						{[...CORE_PROFILES, ...QUALITY_PRESET_PROFILES].map((profile) => (
 							<option key={profile.profileId} value={profile.profileId}>
 								{profile.displayName}
 							</option>
@@ -140,6 +151,8 @@ export function RoutingSettingsContent() {
 					these estimates on your OpenRouter activity page.
 				</p>
 			</section>
+
+			<SpendBreakdown />
 
 			<section className="mb-8">
 				<h2 className="mb-1 text-sm font-semibold">
