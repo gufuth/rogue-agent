@@ -27,6 +27,7 @@ import {
 	RoutingFooterRow,
 	SpendMeter,
 } from "@/components/routing-panel";
+import { ActionPalette } from "@/components/action-palette";
 import { SessionCommandBar } from "@/components/session-command-bar";
 import {
 	AlertDialog,
@@ -53,7 +54,13 @@ import { WelcomeScreen } from "@/components/views/chat/welcome-chat";
 import { WelcomeSetupNotice } from "@/components/views/chat/welcome-setup-notice";
 import type { OnboardingStep } from "@/components/views/onboarding/onboarding-view";
 import { ExportDiagnosticsDialog } from "@/components/views/settings/export-diagnostics-dialog";
-import type { SettingsSection } from "@/components/views/settings/sections";
+import {
+	CUSTOMIZATION_SECTION_LABELS,
+	CUSTOMIZATION_SECTIONS,
+	SETTINGS_SECTIONS,
+	type SettingsSection,
+} from "@/components/views/settings/sections";
+import { buildPaletteActions } from "@/lib/palette-actions";
 import { WhatsNewDialog } from "@/components/whats-new-dialog";
 import {
 	WindowTitleBar,
@@ -347,6 +354,7 @@ export default function Home() {
 	const [showOnboarding, setShowOnboarding] = useState(false);
 	const [whatsNew, setWhatsNew] = useState<WhatsNewRelease | null>(null);
 	const [commandBarOpen, setCommandBarOpen] = useState(false);
+	const [paletteOpen, setPaletteOpen] = useState(false);
 	const [exportDiagnosticsOpen, setExportDiagnosticsOpen] = useState(false);
 	// Shared by the sidebar search icon and the Cmd/Ctrl+P shortcut.
 	const handleOpenCommandBar = useCallback(() => setCommandBarOpen(true), []);
@@ -800,7 +808,10 @@ export default function Home() {
 			if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) {
 				return;
 			}
-			if (event.key === "n" || event.key === "N") {
+			if (event.key === "k" || event.key === "K") {
+				event.preventDefault();
+				setPaletteOpen((current) => !current);
+			} else if (event.key === "n" || event.key === "N") {
 				event.preventDefault();
 				handleNewThread();
 			} else if (event.key === "p" || event.key === "P") {
@@ -814,6 +825,27 @@ export default function Home() {
 		window.addEventListener("keydown", handleKeyDown);
 		return () => window.removeEventListener("keydown", handleKeyDown);
 	}, [handleNewThread, handleViewChange, showOnboarding]);
+	const paletteActions = useMemo(
+		() =>
+			buildPaletteActions({
+				settingsSections: SETTINGS_SECTIONS,
+				customizationSections: CUSTOMIZATION_SECTIONS,
+				customizationLabels: CUSTOMIZATION_SECTION_LABELS,
+			}),
+		[],
+	);
+	const handlePaletteAction = useCallback(
+		(id: string) => {
+			if (id === "new-task") handleNewThread();
+			else if (id === "search-history") setCommandBarOpen(true);
+			else if (id === "view:chat") handleViewChange("chat");
+			else if (id === "view:sessions") handleViewChange("sessions");
+			else if (id.startsWith("settings:")) {
+				handleSettingsSectionChange(id.slice("settings:".length) as SettingsSection);
+			}
+		},
+		[handleNewThread, handleSettingsSectionChange, handleViewChange],
+	);
 	const handleThreadStarted = useCallback(
 		(threadId: string, sessionId?: string) => {
 			dispatchApp({ type: "thread-started", threadId, sessionId });
@@ -1124,6 +1156,12 @@ export default function Home() {
 					release={whatsNew}
 				/>
 			) : null}
+			<ActionPalette
+				actions={paletteActions}
+				onOpenChange={setPaletteOpen}
+				onRun={handlePaletteAction}
+				open={paletteOpen && !showOnboarding}
+			/>
 			<SessionCommandBar
 				onOpenChange={setCommandBarOpen}
 				onOpenSession={handleOpenSessionById}

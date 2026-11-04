@@ -31,7 +31,11 @@ function isDesktopAction(value: unknown): value is DesktopAction {
 	if (!value || typeof value !== "object" || Array.isArray(value)) {
 		return false;
 	}
-	const action = value as { type?: unknown; sessionId?: unknown };
+	const action = value as {
+		type?: unknown;
+		sessionId?: unknown;
+		requestId?: unknown;
+	};
 	if (
 		action.type === "new-session" ||
 		action.type === "open-settings" ||
