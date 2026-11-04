@@ -1,14 +1,11 @@
 "use client";
 
+import { QualityPicker } from "@/components/quality-picker";
 import { SpendBreakdown } from "./spend-breakdown";
 import { Switch } from "@cline/ui";
 import { useSyncExternalStore } from "react";
 import { Input } from "@/components/ui/input";
-import {
-	CORE_PROFILES,
-	formatPresetPrice,
-	QUALITY_PRESET_PROFILES,
-} from "@/lib/model-profiles";
+import { CORE_PROFILES, QUALITY_PRESET_PROFILES } from "@/lib/model-profiles";
 import { routingSettingsStore } from "@/lib/routing/settings-store";
 import type { RoutingSettings } from "@/lib/routing/types";
 import { PageFrame, PageHeader } from "../page-layout";
@@ -74,33 +71,7 @@ export function RoutingSettingsContent() {
 					One choice for new sessions. Prices are what OpenRouter charges per
 					million tokens.
 				</p>
-				<div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Quality">
-					{QUALITY_PRESET_PROFILES.map((profile) => {
-						const selected = settings.appDefaultProfileId === profile.profileId;
-						const label = profile.preset
-							? profile.preset.charAt(0).toUpperCase() + profile.preset.slice(1)
-							: profile.displayName;
-						return (
-							<button
-								aria-checked={selected}
-								className={`rounded-md border p-3 text-left text-sm ${selected ? "border-primary bg-primary/10" : "border-border hover:bg-muted/40"}`}
-								key={profile.profileId}
-								onClick={() => patch({ appDefaultProfileId: profile.profileId })}
-								role="radio"
-								type="button"
-							>
-								<span className="block font-medium">{label}</span>
-								<span className="block text-xs text-muted-foreground">
-									{profile.displayName}
-								</span>
-								<span className="mt-1 block text-xs">{formatPresetPrice(profile)}</span>
-								<span className="mt-1 block text-xs text-muted-foreground">
-									{profile.role}
-								</span>
-							</button>
-						);
-					})}
-				</div>
+				<QualityPicker />
 			</section>
 
 			<section className="mb-8">

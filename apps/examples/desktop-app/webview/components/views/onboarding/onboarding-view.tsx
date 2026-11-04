@@ -1,5 +1,6 @@
 "use client";
 
+import { QualityPicker } from "@/components/quality-picker";
 import { AgentWelcomeHero, Button, IconButton } from "@cline/ui";
 import {
 	ArrowLeft,
@@ -1104,6 +1105,14 @@ function DoneStep({
 						: "Your Cline account is connected."}
 				</p>
 				{connection?.kind === "cline" ? <ClineModelsSummary /> : null}
+				{connection?.kind === "provider" ? (
+					<div className="mt-6 w-full max-w-2xl text-left">
+						<p className="mb-2 text-sm font-medium text-foreground">
+							How much quality do you want?
+						</p>
+						<QualityPicker />
+					</div>
+				) : null}
 				<Button
 					className="mt-8 w-full max-w-64"
 					onClick={onFinish}
