@@ -140,7 +140,7 @@ describe("AgentSessionRow host integration", () => {
 	it.each([
 		["pending", true, "bg-yellow-400", false],
 		["provisioning", true, "bg-yellow-400", true],
-		["running", true, "bg-green-500", false],
+		["running", true, "bg-primary", false],
 		["idle", true, "bg-blue-500", false],
 		["idle", false, null, false],
 	] as const)("preserves desktop status precedence for %s/unread=%s", async (status, unread, color, pulsing) => {

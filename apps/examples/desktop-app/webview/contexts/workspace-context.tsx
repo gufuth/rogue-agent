@@ -35,3 +35,8 @@ export function useWorkspace(): WorkspaceContextValue {
 	}
 	return ctx;
 }
+
+/** The open project folder, or undefined when no provider wraps the caller. */
+export function useOptionalWorkspaceRoot(): string | undefined {
+	return useContext(WorkspaceContext)?.workspaceRoot || undefined;
+}

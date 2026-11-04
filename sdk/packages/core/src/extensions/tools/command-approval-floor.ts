@@ -18,6 +18,11 @@
  * and the deny list is a set of plain patterns that err toward asking. A
  * match on the deny list is never a claim that a command is dangerous, and
  * passing it is never a claim that a command is safe.
+ *
+ * One exception to "text only": recursive deletes are also resolved to the
+ * real folder they land on (delete-targets.ts), following `cd`, variables,
+ * `..`, links and junctions, so a harmless-looking `rm -rf build` that really
+ * points at a drive or a profile is refused (Cline #14864).
  */
 
 import type {
@@ -26,6 +31,7 @@ import type {
 	AgentExtension,
 } from "@cline/shared";
 import { isFullAccess } from "./access-mode";
+import { judgeRecursiveDeletes } from "./delete-targets";
 import { DefaultToolNames } from "./constants";
 import { formatRunCommandQuery, normalizeRunCommandsInput } from "./helpers";
 import {
@@ -52,6 +58,11 @@ export const READ_ONLY_COMMANDS: readonly string[] = [
 	"git branch",
 	"git branch -a",
 	"git branch --show-current",
+	"git status -sb",
+	"git diff --name-only",
+	"git stash list",
+	"git tag",
+	"git ls-files",
 	"git remote -v",
 	"git rev-parse head",
 	"git rev-parse --abbrev-ref head",
@@ -175,6 +186,7 @@ export type CommandFloorDecision =
 export function decideCommandFloor(
 	commands: string[],
 	fullAccess: boolean = false,
+	cwd?: string,
 ): CommandFloorDecision {
 	if (commands.length === 0) return { kind: "default" };
 	// Hard block first, in both access modes: approval cannot unlock these.
@@ -182,6 +194,19 @@ export function decideCommandFloor(
 		const blocked = matchHardBlock(command);
 		if (blocked) return { kind: "block", reason: blocked };
 	}
+	// Real-path check: where a recursive delete actually lands once links,
+	// `cd`, variables and `..` are worked out (delete-targets.ts).
+	let resolvedAsk: string | undefined;
+	if (cwd) {
+		for (const command of commands) {
+			const verdict = judgeRecursiveDeletes(command, { cwd });
+			if (verdict?.kind === "block") {
+				return { kind: "block", reason: verdict.reason };
+			}
+			if (verdict?.kind === "ask") resolvedAsk ??= verdict.reason;
+		}
+	}
+	if (resolvedAsk) return { kind: "ask", reason: resolvedAsk };
 	// Protected paths ask in both access modes.
 	for (const command of commands) {
 		const protectedLabel = matchProtectedPath(command);
@@ -269,7 +294,9 @@ export function decideForeignToolFloor(
 	return undefined;
 }
 
-export function createCommandApprovalFloorExtension(): AgentExtension {
+export function createCommandApprovalFloorExtension(
+	options: { cwd?: string } = {},
+): AgentExtension {
 	const beforeTool = (
 		context: AgentBeforeToolContext,
 	): AgentBeforeToolResult | undefined => {
@@ -292,7 +319,7 @@ export function createCommandApprovalFloorExtension(): AgentExtension {
 			// Unparseable input: the tool reports its own validation error.
 			return undefined;
 		}
-		const decision = decideCommandFloor(commands, isFullAccess());
+		const decision = decideCommandFloor(commands, isFullAccess(), options.cwd);
 		if (decision.kind === "block") {
 			return {
 				skip: true,

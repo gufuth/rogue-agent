@@ -2,6 +2,8 @@
 
 import { AgentApprovalCard } from "@cline/ui";
 import { Clock3, ShieldAlert } from "lucide-react";
+import { useOptionalWorkspaceRoot } from "@/contexts/workspace-context";
+import { describeApprovalTouch } from "@/lib/approval-touch-line";
 
 export type ToolApprovalRequestItem = {
 	requestId: string;
@@ -50,6 +52,7 @@ export function ToolApprovalPanel({
 	onApprove: (requestId: string) => void;
 	onReject: (requestId: string) => void;
 }) {
+	const workspaceRoot = useOptionalWorkspaceRoot();
 	return (
 		<section className="rounded-xl border border-orange-400/40 bg-orange-500/5 p-3">
 			<div className="flex items-center gap-2 text-sm font-medium text-foreground">
@@ -66,12 +69,13 @@ export function ToolApprovalPanel({
 					return (
 						<AgentApprovalCard
 							description={
-								<>
-									Request {item.requestId}
-									{item.iteration != null
-										? ` · Iteration ${item.iteration}`
-										: ""}
-								</>
+								<span data-testid="approval-touch-line">
+									{describeApprovalTouch({
+										toolName: item.toolName,
+										input: item.input,
+										workspaceRoot,
+									})}
+								</span>
 							}
 							detail={formatApprovalInput(item.input)}
 							error={error}

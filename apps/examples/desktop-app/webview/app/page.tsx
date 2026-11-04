@@ -375,6 +375,20 @@ export default function Home() {
 	>(null);
 	const selectLocalDraftWhenChatVisibleRef = useRef(false);
 	const { navigation, threads } = appState;
+	// The native window starts hidden on a dark background (tauri.conf.json).
+	// Show it once the first frame is painted so there is no white flash.
+	useEffect(() => {
+		let cancelled = false;
+		const frame = requestAnimationFrame(() => {
+			requestAnimationFrame(() => {
+				if (!cancelled) void desktopClient.invoke("window_ready", {}).catch(() => {});
+			});
+		});
+		return () => {
+			cancelled = true;
+			cancelAnimationFrame(frame);
+		};
+	}, []);
 	useEffect(() => {
 		const threadIds = new Set(threads.map((thread) => thread.id));
 		for (const threadId of promptDrafts.keys()) {

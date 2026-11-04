@@ -66,7 +66,7 @@ export const AgentSessionRow = forwardRef<HTMLDivElement, AgentSessionRowProps>(
 				: status === "provisioning"
 					? "animate-pulse bg-yellow-400"
 					: status === "running"
-						? "bg-green-500"
+						? "bg-primary"
 						: unread
 							? "bg-blue-500"
 							: "";

@@ -27,7 +27,9 @@
 				"resizable": true,
 				"titleBarStyle": "Overlay",
 				"hiddenTitle": true,
-				"dragDropEnabled": false
+				"dragDropEnabled": false,
+				"visible": false,
+				"backgroundColor": "#0f1115"
 			}
 		],
 		"security": {
