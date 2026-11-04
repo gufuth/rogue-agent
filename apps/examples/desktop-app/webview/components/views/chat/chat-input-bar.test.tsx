@@ -3057,7 +3057,7 @@ describe("ChatInputBar token ring", () => {
 		expect(trigger?.getAttribute("aria-label")).toBe(
 			"Context window: 1,500 of 2,000 tokens used (75%)",
 		);
-		expect(trigger?.textContent).toBe("");
+		expect(trigger?.textContent).toBe("25% left");
 		const ring = trigger?.querySelector("svg");
 		expect(ring?.classList.contains("size-3.5")).toBe(true);
 		expect(ring?.getAttribute("height")).toBe("22");

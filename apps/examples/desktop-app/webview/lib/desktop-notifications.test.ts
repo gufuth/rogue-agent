@@ -103,6 +103,8 @@ describe("desktop notifications", () => {
 			body: "run_commands is waiting for your approval.",
 			sessionId: "session-1",
 			sound: undefined,
+			approvalRequestId: "approval-1",
+			environmentId: "local",
 		});
 		stop();
 	});
