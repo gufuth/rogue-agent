@@ -289,6 +289,8 @@ export function watchDesktopNotifications(): () => void {
 		sessionId: string;
 		title: string;
 		body: string;
+		/** Adds an Approve button to the toast for this pending tool call. */
+		approval?: { requestId: string; environmentId: string };
 	}) => {
 		const preference = readDesktopNotificationSettings()[input.eventType];
 		if (!preference.enabled || (await isMainWindowFocused()) || disposed) {
@@ -303,6 +305,8 @@ export function watchDesktopNotifications(): () => void {
 				body: concise(input.body),
 				sessionId: input.sessionId,
 				sound: preference.sound ? notificationSound() : undefined,
+				approvalRequestId: input.approval?.requestId,
+				environmentId: input.approval?.environmentId,
 			});
 		} catch {
 			// Native notifications are best-effort. Session handling must continue.
@@ -426,6 +430,10 @@ export function watchDesktopNotifications(): () => void {
 					sessionId,
 					title: "Approval needed",
 					body: `${toolName} is waiting for your approval.`,
+					approval: {
+						requestId,
+						environmentId: eventEnvironmentId(payload),
+					},
 				});
 			}
 		}),

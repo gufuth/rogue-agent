@@ -891,6 +891,17 @@ export default function Home() {
 					case "open-session":
 						void handleOpenSessionById(action.sessionId);
 						break;
+					case "approve-tool":
+						// Approve button on the Windows toast.
+						void desktopClient
+							.invoke("respond_tool_approval", {
+								environmentId: action.environmentId,
+								sessionId: action.sessionId,
+								requestId: action.requestId,
+								approved: true,
+							})
+							.catch(() => handleOpenSessionById(action.sessionId));
+						break;
 					case "export-diagnostics":
 						setExportDiagnosticsOpen(true);
 						break;
