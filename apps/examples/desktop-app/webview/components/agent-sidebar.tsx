@@ -1480,7 +1480,7 @@ function ScheduleGroupRow({
 }) {
 	const running = group.threads.some((thread) => thread.status === "running");
 	const statusDotClass = running
-		? "bg-primary"
+		? "bg-pink-500"
 		: unread
 			? "bg-blue-500"
 			: "";
