@@ -101,6 +101,8 @@ import {
 	productNameForVersion,
 } from "@/lib/app-channel";
 import { desktopClient } from "@/lib/desktop-client";
+import { needsYouEntries } from "@/lib/needs-you";
+import { formatTodaySpend, summarizeProject } from "@/lib/project-summary";
 import {
 	ALL_SESSION_SOURCES,
 	filterSessionsBySource,
@@ -124,10 +126,10 @@ import { isTaskWorktreePath } from "@/lib/workspace-paths";
 type Thread = SessionThread;
 type AppView = "chat" | "sessions" | "settings";
 
-const filterOptions = ["All", "Running"] as const;
+const filterOptions = ["All", "Running", "Needs you", "Finished"] as const;
 type FilterOption = (typeof filterOptions)[number];
 type SidebarSortMode = "time" | "project";
-type SessionCategory = "pinned" | "scheduled" | "tasks";
+type SessionCategory = "needs-you" | "pinned" | "scheduled" | "tasks";
 type DesktopProcessContext = {
 	appVersion?: unknown;
 	hub?: {
@@ -404,8 +406,16 @@ export function AgentSidebar({
 		if (filter === "Running") {
 			return filtered.filter((t) => t.status === "running");
 		}
+		if (filter === "Needs you") {
+			return filtered.filter(
+				(t) => t.status === "failed" || unreadSessionIds.has(t.id),
+			);
+		}
+		if (filter === "Finished") {
+			return filtered.filter((t) => t.status === "completed");
+		}
 		return filtered;
-	}, [filter, sourceFilter, threads]);
+	}, [filter, sourceFilter, threads, unreadSessionIds]);
 	const closeMobileSidebar = useCallback(() => {
 		if (isMobile) setOpenMobile(false);
 	}, [isMobile, setOpenMobile]);
@@ -557,6 +567,10 @@ export function AgentSidebar({
 				...filteredThreads.filter((t) => !t.pinned),
 			]),
 		[filteredThreads],
+	);
+	const needsYou = useMemo(
+		() => needsYouEntries(filteredThreads, unreadSessionIds),
+		[filteredThreads, unreadSessionIds],
 	);
 	const toggleSection = useCallback((section: SessionCategory) => {
 		setCollapsedSections((current) => {
@@ -877,7 +891,7 @@ export function AgentSidebar({
 											className={cn(
 												"h-2 w-2 shrink-0 rounded-full",
 												hubStatus?.connected
-													? "bg-emerald-500"
+													? "bg-primary"
 													: "bg-muted-foreground",
 											)}
 										/>
@@ -1074,6 +1088,16 @@ export function AgentSidebar({
 										</div>
 									) : (
 										<>
+											{needsYou.length > 0 ? (
+												<CategorySection
+													collapsed={collapsedSections.has("needs-you")}
+													count={needsYou.length}
+													label="Needs you"
+													onToggle={() => toggleSection("needs-you")}
+												>
+													{needsYou.map((entry) => threadItem(entry.thread))}
+												</CategorySection>
+											) : null}
 											{sortMode === "time" ? (
 												showCategorySections ? (
 													<>
@@ -1146,11 +1170,17 @@ export function AgentSidebar({
 													const projectRows = groupScheduledThreads(
 														project.threads,
 													);
+													const summary = summarizeProject(
+														project.threads,
+														unreadSessionIds,
+													);
 													return (
 														<ProjectSection
 															collapsed={collapsedProjects.has(project.id)}
 															key={project.id}
 															label={project.label}
+															needsYou={summary.needsYou}
+															spend={formatTodaySpend(summary.todaySpendUsd)}
 															onToggle={() => toggleProject(project.id)}
 														>
 															{projectRows.slice(0, visibleCount).map(listRow)}
@@ -1383,11 +1413,17 @@ function CategorySection({
 function ProjectSection({
 	label,
 	collapsed,
+	needsYou = 0,
+	spend = "",
 	onToggle,
 	children,
 }: {
 	label: string;
 	collapsed: boolean;
+	/** Sessions in this project waiting on you. */
+	needsYou?: number;
+	/** Plain "$0.43 today" text, empty when nothing was spent. */
+	spend?: string;
 	onToggle: () => void;
 	children: ReactNode;
 }) {
@@ -1406,7 +1442,20 @@ function ProjectSection({
 						collapsed && "-rotate-90",
 					)}
 				/>
-				<span className="block min-w-0 truncate">{label}</span>
+				<span className="block min-w-0 flex-1 truncate">{label}</span>
+				{needsYou > 0 ? (
+					<span
+						aria-label={`${needsYou} waiting on you`}
+						className="size-1.5 shrink-0 rounded-full bg-primary"
+						role="img"
+						title={`${needsYou} waiting on you`}
+					/>
+				) : null}
+				{spend ? (
+					<span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
+						{spend}
+					</span>
+				) : null}
 			</button>
 			{!collapsed ? <div className="pl-3">{children}</div> : null}
 		</div>
@@ -1431,7 +1480,7 @@ function ScheduleGroupRow({
 }) {
 	const running = group.threads.some((thread) => thread.status === "running");
 	const statusDotClass = running
-		? "bg-primary"
+		? "bg-pink-500"
 		: unread
 			? "bg-blue-500"
 			: "";

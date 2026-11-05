@@ -143,6 +143,7 @@ import {
 	setToolOutputSettings,
 } from "./tool-output-settings";
 import { spendBreakdown } from "./spend-breakdown";
+import { readProjectNotes, writeProjectNotes } from "./project-notes";
 import { getWebSearchSettingsView, setWebSearchSettings } from "./web-search-settings";
 import {
 	identifyDesktopFeatureFlagsAccount,
@@ -3273,6 +3274,14 @@ export async function handleCommand(
 	}
 	if (command === "set_tool_output_settings") {
 		return setToolOutputSettings(args);
+	}
+	// ── Project notes: the workspace AGENTS.md the agent reads each session ──
+	if (command === "read_project_notes" || command === "write_project_notes") {
+		const root =
+			String(args?.workspacePath ?? "").trim() || ctx.localWorkspaceRoot;
+		return command === "read_project_notes"
+			? readProjectNotes(root)
+			: writeProjectNotes(root, args ?? {});
 	}
 	// ── Spend by project, model and tool, read from the saved sessions ──
 	if (command === "get_spend_breakdown") {

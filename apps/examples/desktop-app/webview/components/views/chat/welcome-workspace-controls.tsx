@@ -963,7 +963,8 @@ function WorktreeToggle({
 				</TooltipTrigger>
 				<TooltipContent className="max-w-64" side="top" sideOffset={6}>
 					Runs the task on a separate copy of this folder on its own branch, so
-					your files stay untouched until you merge.
+					your files stay untouched until you merge. The copy starts from your
+					last commit, so changes you have not committed are not in it.
 				</TooltipContent>
 			</Tooltip>
 		</span>
@@ -1184,6 +1185,14 @@ export function WelcomeWorkspaceControls({
 								<WorktreeToggle onChange={onWorkInChange} value={workIn} />
 							) : null}
 						</>
+					) : null}
+					{!isChatWorkspace && currentBranch === "no-git" && onWorkInChange ? (
+						<span
+							className="shrink-0 pl-1 text-xs text-muted-foreground"
+							data-testid="own-copy-needs-git"
+						>
+							Not a git folder, so it cannot run in its own copy.
+						</span>
 					) : null}
 				</>
 			)}

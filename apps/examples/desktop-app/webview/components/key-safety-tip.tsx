@@ -5,7 +5,7 @@ import { ShieldCheck } from "lucide-react";
 /** OpenRouter is the one provider where a key can carry its own spend limit and expiry. */
 export function keySafetyTipFor(providerId?: string): string | null {
 	return providerId?.trim().toLowerCase() === "openrouter"
-		? "Tip: on openrouter.ai, open this key and set a spend limit and an expiry date. If the key ever leaks, the damage stops there."
+		? "Tip: on openrouter.ai, give this key a spend limit (for now, $20). It can have no expiry date. If the key ever leaks, the limit caps the damage."
 		: null;
 }
 
