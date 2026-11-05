@@ -526,9 +526,6 @@ export function WelcomeScreen({
 							<h1 className="ra-welcome-hero__title">
 								What should I take care of?
 							</h1>
-							<p className="ra-welcome-hero__sub">
-								Give it the task, then go do something else.
-							</p>
 							{welcomeLine ? (
 								<p
 									className="ra-welcome-hero__line"

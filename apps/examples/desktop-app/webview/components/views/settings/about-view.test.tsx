@@ -54,9 +54,8 @@ describe("AboutContent", () => {
 		expect(identity?.textContent).toContain(
 			"Independent of everyone else. Accountable to you.",
 		);
-		expect(identity?.textContent).toContain(
-			"Give it the task, then go do something else.",
-		);
+		// Removed at the owner's request (Nov 4): never approved by him.
+		expect(identity?.textContent).not.toContain("go do something else");
 		expect(identity?.textContent).toContain(
 			"Built to work. Not to make a scene.",
 		);

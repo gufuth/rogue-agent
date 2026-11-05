@@ -76,9 +76,6 @@ function IdentityRow() {
 						<p className="ra-about-stage__tagline">
 							Independent of everyone else. Accountable to you.
 						</p>
-						<p className="ra-about-stage__caption">
-							Give it the task, then go do something else.
-						</p>
 						<p className="ra-about-stage__caption" data-testid="about-secondary">
 							Built to work. Not to make a scene.
 						</p>
