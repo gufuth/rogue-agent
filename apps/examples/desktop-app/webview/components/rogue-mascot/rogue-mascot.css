@@ -197,6 +197,13 @@
 	line-height: 1.4;
 	opacity: 0.7;
 }
+.ra-welcome-hero__line {
+	margin: 6px 0 0;
+	font-size: 13px;
+	line-height: 1.4;
+	font-style: italic;
+	opacity: 0.55;
+}
 .ra-welcome-hero > :last-child {
 	grid-column: 1 / -1;
 	grid-row: 2;

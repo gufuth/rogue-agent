@@ -11,6 +11,7 @@ import { Cloud } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgendaTaskReviewDialog } from "@/components/agenda-task-review-dialog";
+import { useCharacterLines } from "@/components/rogue-mascot/environment";
 import { RogueStage } from "@/components/rogue-mascot/rogue-stage";
 import { useAccount } from "@/contexts/account-context";
 import { useWorkspace } from "@/contexts/workspace-context";
@@ -30,6 +31,7 @@ import {
 import { desktopClient } from "@/lib/desktop-client";
 import { AGENDA_UI_ENABLED } from "@/lib/feature-flags";
 import { invalidateProviderCatalogCache } from "@/lib/provider-model-catalog";
+import { type WelcomeLine, welcomeLineForToday } from "@/lib/welcome-line";
 import type { WorkIn } from "@/lib/work-in-selection";
 import {
 	CloudOnboardingCard,
@@ -137,6 +139,13 @@ export function WelcomeScreen({
 	onOpenSession?: (sessionId: string) => void | Promise<void>;
 }) {
 	const listening = useComposerListening(active);
+	const characterLines = useCharacterLines();
+	// Chosen after mount (storage and the clock are client-only) and kept for
+	// the day; off when "Occasional character lines" is off.
+	const [welcomeLine, setWelcomeLine] = useState<WelcomeLine | null>(null);
+	useEffect(() => {
+		setWelcomeLine(characterLines ? welcomeLineForToday() : null);
+	}, [characterLines]);
 	const { user, activeOrganization, refreshAccount } = useAccount();
 	const cloudScope = user
 		? JSON.stringify([
@@ -520,6 +529,15 @@ export function WelcomeScreen({
 							<p className="ra-welcome-hero__sub">
 								Give it the task, then go do something else.
 							</p>
+							{welcomeLine ? (
+								<p
+									className="ra-welcome-hero__line"
+									data-testid="welcome-line"
+									data-welcome-line-id={welcomeLine.id}
+								>
+									{welcomeLine.text}
+								</p>
+							) : null}
 						</div>
 
 						<div className="flex min-w-0 flex-wrap items-center gap-2">
