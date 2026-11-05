@@ -33,7 +33,7 @@ export const DEFAULT_CHAT_CONFIG: ChatSessionConfig = {
 	workspaceRoot: "",
 	cwd: "",
 	environmentId: LOCAL_WORKSPACE_ENVIRONMENT_ID,
-	// New sessions start on OpenRouter with the Kimi profile (model directive).
+	// New sessions start on OpenRouter with the default profile (DeepSeek Flash) (model directive).
 	provider: OPENROUTER_PROVIDER_ID,
 	model: getDefaultProfile().openRouterModelId,
 	apiKey: process.env.CLINE_API_KEY || "",

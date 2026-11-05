@@ -104,9 +104,9 @@ function withLive(
 export const MODEL_PROFILES: readonly ModelProfile[] = [
 	{
 		profileId: "kimi-main",
-		openRouterModelId: "moonshotai/kimi-k2.5",
-		displayName: "Kimi - Main Agent",
-		role: "Everyday agent. Plans the work, edits files and runs tools. Default for new sessions.",
+		openRouterModelId: "deepseek/deepseek-v4.1-flash",
+		displayName: "DeepSeek Flash - Main Agent",
+		role: "Everyday agent. Fast and cheap; plans the work, edits files and runs tools. Default for new sessions.",
 		verifiedCapabilities: withLive({
 				toolCalling: live("verified"),
 				longContext: live("verified"),
@@ -122,8 +122,8 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
 	},
 	{
 		profileId: "qwen-coder",
-		openRouterModelId: "qwen/qwen3-coder",
-		displayName: "Qwen - Coding Executor",
+		openRouterModelId: "qwen/qwen3-coder-next",
+		displayName: "Qwen Coder Next - Coding Executor",
 		role: "Focused code writer. Good for large edits and well-specified implementation work.",
 		verifiedCapabilities: withLive({
 				toolCalling: live("verified"),
@@ -140,8 +140,8 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
 	},
 	{
 		profileId: "deepseek-reasoning",
-		openRouterModelId: "deepseek/deepseek-v3.2",
-		displayName: "DeepSeek - Reasoning and Debugging",
+		openRouterModelId: "deepseek/deepseek-v4.1-flash",
+		displayName: "DeepSeek Flash - Reasoning and Debugging",
 		role: "Careful reasoner. Good for tracing bugs and hard problems. Can run a whole session.",
 		verifiedCapabilities: withLive({
 				toolCalling: live("verified"),
@@ -160,7 +160,7 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
 		profileId: "preset-best",
 		openRouterModelId: "moonshotai/kimi-k3.1-pro",
 		displayName: "Kimi K3.1 Pro",
-		role: "Best quality. For hard or long, well-specified work.",
+		role: "Best quality, on demand. About 15 times the cost of the everyday model.",
 		verifiedCapabilities: unverifiedCapabilities(),
 		supportedSettings: { reasoningControl: false, temperature: true, topP: true },
 		verification: "unverified",
@@ -169,25 +169,25 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
 	},
 	{
 		profileId: "preset-balanced",
-		openRouterModelId: "qwen/qwen3.8-max-0902",
-		displayName: "Qwen3.8 Max",
-		role: "Balanced. Good quality at a lower output price than Best.",
+		openRouterModelId: "deepseek/deepseek-v4.1-flash",
+		displayName: "DeepSeek V4.1 Flash",
+		role: "Balanced. The everyday model: fast, cheap, best on small tool tasks.",
 		verifiedCapabilities: unverifiedCapabilities(),
 		supportedSettings: { reasoningControl: false, temperature: true, topP: true },
 		verification: "unverified",
 		preset: "balanced",
-		pricePerMillion: { input: 2, output: 6 },
+		pricePerMillion: { input: 0.05, output: 0.5 },
 	},
 	{
 		profileId: "preset-budget",
-		openRouterModelId: "deepseek/deepseek-v4.1-flash",
-		displayName: "DeepSeek V4.1 Flash",
-		role: "Budget. Cheapest by far; best on small tool tasks, occasionally wrong code.",
+		openRouterModelId: "xiaomi/mimo-v2.6-flash",
+		displayName: "MiMo V2.6 Flash",
+		role: "Budget. Cheapest and fastest; fine for simple jobs, weaker on multi-step tool work.",
 		verifiedCapabilities: unverifiedCapabilities(),
 		supportedSettings: { reasoningControl: false, temperature: true, topP: true },
 		verification: "unverified",
 		preset: "budget",
-		pricePerMillion: { input: 0.05, output: 0.5 },
+		pricePerMillion: { input: 0.14, output: 0.28 },
 	},
 ];
 

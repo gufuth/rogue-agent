@@ -147,14 +147,21 @@ export function buildModelPickerData(
 		const profileIds = new Set<string>(
 			MODEL_PROFILES.map((profile) => profile.openRouterModelId),
 		);
-		const profileOptions: SearchComboboxOption[] = MODEL_PROFILES.map(
-			(profile) => ({
-				description: profile.role,
-				label: profile.displayName,
-				section: "profiles",
-				value: profile.openRouterModelId,
-			}),
-		);
+		// Several profiles may share one model (the main agent, the reasoner and
+		// the Balanced preset are all DeepSeek Flash); the first one is listed.
+		const seenProfileModels = new Set<string>();
+		const profileOptions: SearchComboboxOption[] = MODEL_PROFILES.filter(
+			(profile) => {
+				if (seenProfileModels.has(profile.openRouterModelId)) return false;
+				seenProfileModels.add(profile.openRouterModelId);
+				return true;
+			},
+		).map((profile) => ({
+			description: profile.role,
+			label: profile.displayName,
+			section: "profiles",
+			value: profile.openRouterModelId,
+		}));
 		const rest = flatOptions(
 			models.filter((model) => !profileIds.has(model.id)),
 		).map((option) => ({ ...option, section: "all" }));

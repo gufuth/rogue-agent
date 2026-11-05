@@ -17,8 +17,8 @@ describe("quality presets", () => {
 		]);
 		expect(QUALITY_PRESET_PROFILES.map((p) => p.openRouterModelId)).toEqual([
 			"moonshotai/kimi-k3.1-pro",
-			"qwen/qwen3.8-max-0902",
 			"deepseek/deepseek-v4.1-flash",
+			"xiaomi/mimo-v2.6-flash",
 		]);
 		expect(formatPresetPrice(QUALITY_PRESET_PROFILES[0])).toBe(
 			"$2 in / $10 out per million tokens",
@@ -31,7 +31,7 @@ describe("quality presets", () => {
 	});
 	it("never trigger automatic takeover to another model", () => {
 		expect(
-			candidatesFor({ currentModelId: "qwen/qwen3.8-max-0902" }),
+			candidatesFor({ currentModelId: "xiaomi/mimo-v2.6-flash" }),
 		).toEqual([]);
 	});
 });

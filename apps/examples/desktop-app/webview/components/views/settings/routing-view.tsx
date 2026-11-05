@@ -107,9 +107,9 @@ export function RoutingSettingsContent() {
 					</select>
 				</Row>
 				<p className="mt-2 text-xs text-muted-foreground">
-					Checked live on 2026-10-25 through OpenRouter: all three models
-					answered, Kimi, Qwen and DeepSeek each finished a real edit-and-test
-					task in the app, Stop works and the spend meter updates.
+					Chosen on 2026-11-04 from a coding and tool-use test through
+					OpenRouter (3 runs per task). The live app check of 2026-10-25 was done
+					on the earlier model versions; Stop works and the spend meter updates.
 				</p>
 			</section>
 

@@ -36,9 +36,9 @@ describe("profile registry", () => {
 		expect(
 			CORE_PROFILES.map((p) => [p.profileId, p.openRouterModelId]),
 		).toEqual([
-			["kimi-main", "moonshotai/kimi-k2.5"],
-			["qwen-coder", "qwen/qwen3-coder"],
-			["deepseek-reasoning", "deepseek/deepseek-v3.2"],
+			["kimi-main", "deepseek/deepseek-v4.1-flash"],
+			["qwen-coder", "qwen/qwen3-coder-next"],
+			["deepseek-reasoning", "deepseek/deepseek-v4.1-flash"],
 		]);
 	});
 
@@ -69,7 +69,7 @@ describe("profile registry", () => {
 	});
 
 	it("matches model ids exactly: variants are not profiles", () => {
-		expect(profileForOpenRouterModelId("qwen/qwen3-coder")?.profileId).toBe(
+		expect(profileForOpenRouterModelId("qwen/qwen3-coder-next")?.profileId).toBe(
 			"qwen-coder",
 		);
 		expect(
@@ -86,7 +86,7 @@ describe("new-session default (application default) and explicit selection", () 
 	it("defaults to OpenRouter + Kimi when nothing is configured", () => {
 		expect(resolveNewSessionModel()).toMatchObject({
 			provider: "openrouter",
-			model: "moonshotai/kimi-k2.5",
+			model: "deepseek/deepseek-v4.1-flash",
 			profileId: "kimi-main",
 			source: "app-default",
 		});
@@ -96,7 +96,7 @@ describe("new-session default (application default) and explicit selection", () 
 		expect(
 			resolveNewSessionModel({ appDefaultProfileId: "qwen-coder" }),
 		).toMatchObject({
-			model: "qwen/qwen3-coder",
+			model: "qwen/qwen3-coder-next",
 			profileId: "qwen-coder",
 			source: "app-default",
 		});
@@ -105,16 +105,16 @@ describe("new-session default (application default) and explicit selection", () 
 	it("falls back to Kimi for an unknown application default id", () => {
 		expect(
 			resolveNewSessionModel({ appDefaultProfileId: "not-a-profile" }).model,
-		).toBe("moonshotai/kimi-k2.5");
+		).toBe("deepseek/deepseek-v4.1-flash");
 	});
 
 	it("never starts a new session on the last picked model", () => {
 		const storage = fakeStorage();
-		recordUserSelection("openrouter", "qwen/qwen3-coder", storage);
-		expect(resolveNewSessionModel().model).toBe("moonshotai/kimi-k2.5");
+		recordUserSelection("openrouter", "qwen/qwen3-coder-next", storage);
+		expect(resolveNewSessionModel().model).toBe("deepseek/deepseek-v4.1-flash");
 		// The pick is still recorded for its own session.
 		expect(readSessionRouting(storage)?.openRouterModelId).toBe(
-			"qwen/qwen3-coder",
+			"qwen/qwen3-coder-next",
 		);
 	});
 
@@ -122,7 +122,7 @@ describe("new-session default (application default) and explicit selection", () 
 		const first = fakeStorage();
 		recordUserSelection(
 			"openrouter",
-			"deepseek/deepseek-v3.2",
+			"xiaomi/mimo-v2.6-flash",
 			first,
 			new Date("2026-10-25T00:00:00Z"),
 		);
@@ -132,12 +132,12 @@ describe("new-session default (application default) and explicit selection", () 
 				first.getItem(SESSION_ROUTING_STORAGE_KEY) ?? "",
 		});
 		expect(readSessionRouting(second)).toEqual(readSessionRouting(first));
-		expect(readSessionRouting(second)?.profileId).toBe("deepseek-reasoning");
+		expect(readSessionRouting(second)?.profileId).toBe("preset-budget");
 	});
 
 	it("persists the profile id, not the label", () => {
 		const storage = fakeStorage();
-		recordUserSelection("openrouter", "moonshotai/kimi-k2.5", storage);
+		recordUserSelection("openrouter", "deepseek/deepseek-v4.1-flash", storage);
 		const raw = storage.getItem(SESSION_ROUTING_STORAGE_KEY) ?? "";
 		expect(raw).toContain("kimi-main");
 		expect(raw).not.toContain(getDefaultProfile().displayName);
@@ -158,7 +158,7 @@ describe("new-session default (application default) and explicit selection", () 
 	it("auto takeover is off by default and in every recorded selection", () => {
 		expect(defaultSessionRouting().autoTakeover).toBe(false);
 		expect(
-			recordUserSelection("openrouter", "qwen/qwen3-coder", fakeStorage())
+			recordUserSelection("openrouter", "qwen/qwen3-coder-next", fakeStorage())
 				?.autoTakeover,
 		).toBe(false);
 	});
@@ -175,20 +175,20 @@ describe("getInitialChatConfig (window stubbed with in-memory storage)", () => {
 		stubWindow();
 		const config = getInitialChatConfig("local");
 		expect(config.provider).toBe("openrouter");
-		expect(config.model).toBe("moonshotai/kimi-k2.5");
+		expect(config.model).toBe("deepseek/deepseek-v4.1-flash");
 	});
 
 	it("ignores the last picked model: a new session starts on the application default", () => {
 		const storage = stubWindow();
-		recordUserSelection("openrouter", "qwen/qwen3-coder", storage);
+		recordUserSelection("openrouter", "qwen/qwen3-coder-next", storage);
 		storage.setItem(
 			MODEL_SELECTION_STORAGE_KEY,
 			JSON.stringify({
 				lastProvider: "openrouter",
-				lastModelByProvider: { openrouter: "qwen/qwen3-coder" },
+				lastModelByProvider: { openrouter: "qwen/qwen3-coder-next" },
 			}),
 		);
-		expect(getInitialChatConfig("local").model).toBe("moonshotai/kimi-k2.5");
+		expect(getInitialChatConfig("local").model).toBe("deepseek/deepseek-v4.1-flash");
 	});
 
 	it("does not carry another provider's last pick into a new session", () => {
@@ -200,24 +200,24 @@ describe("getInitialChatConfig (window stubbed with in-memory storage)", () => {
 		});
 		const config = getInitialChatConfig("local");
 		expect(config.provider).toBe("openrouter");
-		expect(config.model).toBe("moonshotai/kimi-k2.5");
+		expect(config.model).toBe("deepseek/deepseek-v4.1-flash");
 	});
 });
 
 describe("picker data", () => {
 	it("puts the three labeled profiles first with role text; others stay reachable", () => {
 		const { options, sections } = buildModelPickerData("openrouter", [
-			{ id: "qwen/qwen3-coder", name: "Qwen3 Coder" },
+			{ id: "qwen/qwen3-coder-next", name: "Qwen3 Coder" },
 			{ id: "mistralai/devstral-2", name: "Devstral 2" },
 		]);
 		expect(options.slice(0, 3).map((o) => o.value)).toEqual([
-			"moonshotai/kimi-k2.5",
-			"qwen/qwen3-coder",
-			"deepseek/deepseek-v3.2",
+			"deepseek/deepseek-v4.1-flash",
+			"qwen/qwen3-coder-next",
+			"moonshotai/kimi-k3.1-pro",
 		]);
-		expect(options[0]?.label).toBe("Kimi - Main Agent");
+		expect(options[0]?.label).toBe("DeepSeek Flash - Main Agent");
 		expect(options.slice(0, 3).every((o) => !!o.description)).toBe(true);
-		expect(options.filter((o) => o.value === "qwen/qwen3-coder")).toHaveLength(
+		expect(options.filter((o) => o.value === "qwen/qwen3-coder-next")).toHaveLength(
 			1,
 		);
 		expect(options.some((o) => o.value === "mistralai/devstral-2")).toBe(true);
@@ -236,7 +236,7 @@ describe("picker data", () => {
 describe("no fake controls", () => {
 	it("hides reasoning for profiles until verified, even if the catalog says yes", () => {
 		expect(
-			shouldShowReasoningControl("openrouter", "deepseek/deepseek-v3.2", true),
+			shouldShowReasoningControl("openrouter", "deepseek/deepseek-v4.1-flash", true),
 		).toBe(false);
 	});
 	it("non-profile models follow the catalog flag; unknown stays hidden", () => {

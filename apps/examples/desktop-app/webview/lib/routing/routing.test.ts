@@ -34,12 +34,12 @@ import {
 
 const KIMI: ModelRef = {
 	providerId: "openrouter",
-	modelId: "moonshotai/kimi-k2.5",
+	modelId: "deepseek/deepseek-v4.1-flash",
 	profileId: "kimi-main",
 };
 const QWEN: ModelRef = {
 	providerId: "openrouter",
-	modelId: "qwen/qwen3-coder",
+	modelId: "qwen/qwen3-coder-next",
 	profileId: "qwen-coder",
 };
 const FAKE_KEY = ["sk-or-v1", "0123456789abcdef0123456789abcdef"].join("-");
@@ -309,8 +309,8 @@ describe("takeover decisions (case B and C)", () => {
 	it("offers, and does not switch, when auto takeover is off (the default)", () => {
 		const d = decideTakeover(ctx);
 		expect(d.mode).toBe("offer");
-		expect(d.candidates[0]?.openRouterModelId).toBe("qwen/qwen3-coder");
-		expect(d.candidates[1]?.openRouterModelId).toBe("deepseek/deepseek-v3.2");
+		expect(d.candidates[0]?.openRouterModelId).toBe("qwen/qwen3-coder-next");
+		expect(d.candidates).toHaveLength(1);
 	});
 
 	it("auto switches once per request when enabled, then falls back to an offer", () => {
@@ -343,12 +343,18 @@ describe("takeover decisions (case B and C)", () => {
 	it("skips a model already tried for the same request and one marked unavailable", () => {
 		const names = candidatesFor({
 			currentModelId: KIMI.modelId,
-			triedModelIds: ["qwen/qwen3-coder"],
+			triedModelIds: ["qwen/qwen3-coder-next"],
 		}).map((p) => p.openRouterModelId);
-		expect(names).toEqual(["deepseek/deepseek-v3.2"]);
+		expect(names).toEqual([]);
+		// From the coder, the manual takeover target is DeepSeek Flash.
+		expect(
+			candidatesFor({ currentModelId: "qwen/qwen3-coder-next" }).map(
+				(p) => p.openRouterModelId,
+			),
+		).toEqual(["deepseek/deepseek-v4.1-flash"]);
 		const none = decideTakeover({
 			...ctx,
-			triedModelIds: ["qwen/qwen3-coder", "deepseek/deepseek-v3.2"],
+			triedModelIds: ["qwen/qwen3-coder-next"],
 		});
 		expect(none.mode).toBe("none");
 		expect(none.notice).toMatch(/No other model is left/);
@@ -742,9 +748,8 @@ describe("no unapproved substitution", () => {
 
 	it("only ever offers the three registered OpenRouter model ids", () => {
 		const ids = new Set([
-			"moonshotai/kimi-k2.5",
-			"qwen/qwen3-coder",
-			"deepseek/deepseek-v3.2",
+			"deepseek/deepseek-v4.1-flash",
+			"qwen/qwen3-coder-next",
 		]);
 		for (const current of ids) {
 			for (const c of candidatesFor({ currentModelId: current })) {
