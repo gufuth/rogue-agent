@@ -78,6 +78,30 @@ LIVE_OTHER = {
     "S18-03": "About second caption",
     "S09-04": "Done earned line, gated to runs of two minutes or more (status-flavor.ts)",
 }
+# Slots whose wording lives here, not in the owner's 214-line bank (so the
+# manifest and its count are untouched). Index 0 is the canonical wording.
+# loopGuard: the run kept repeating one call and is asking the owner to
+# continue or stop. Plain speech, no jokes (it is a permission-style moment)
+# except LG-13, which the owner asked for by name (Nov 5),
+# no claim about why or how many times, and nothing about a tool call.
+EXTRA_SLOTS = {
+    "loopGuard": [
+        ("app-canonical", "I'm repeating myself", "Tell me to try something else, or stop."),
+        ("LG-01", "Stuck in a loop.", "I keep doing the same thing. Pick what happens next."),
+        ("LG-02", "I'm going in circles.", "Should I try another way, or stop?"),
+        ("LG-03", "Same step, again.", "Want me to try something else, or stop?"),
+        ("LG-04", "That's the same step again.", "I can try something new, or stop. Your call."),
+        ("LG-05", "I keep repeating myself.", "Want me to try a different way, or stop?"),
+        ("LG-06", "Round and round.", "I'm waiting on you: a new approach, or stop."),
+        ("LG-07", "I'm stuck on one step.", "I'll try another way, or stop, as you say."),
+        ("LG-08", "Need a steer.", "I'm repeating one step. Another way, or stop here?"),
+        ("LG-09", "I stopped to ask.", "I kept repeating one step. Another try, or call it?"),
+        ("LG-10", "I keep landing on the same step.", "Should I change tack, or stop?"),
+        ("LG-11", "I'm doing it again.", "Same step once more. Switch it up, or stop."),
+        ("LG-12", "Pausing for your say.", "I kept trying the same thing. New plan, or stop?"),
+        ("LG-13", "I just did the same thing again.", "Time is a flat circle."),
+    ],
+}
 PARTIAL = {
     "S09-05": "the 'result is above' detail is live; the title differs",
     "S12-05": "provider retry notice wording differs; the live notice carries the real seconds",
@@ -294,6 +318,13 @@ for name, (src_slot, canon, skip) in MATRIX.items():
             f"\t\t{{ id: {ts(row['id'])}, title: {ts(row['title'])}, detail: {ts(row['detail'])} }},"
         )
     chunks.append("\t] as readonly CopyPair[],")
+for name, rows in EXTRA_SLOTS.items():
+    chunks.append(f"	{name}: [")
+    for rid, title, detail in rows:
+        chunks.append(
+            f"		{{ id: {ts(rid)}, title: {ts(title)}, detail: {ts(detail)} }},"
+        )
+    chunks.append("	] as readonly CopyPair[],")
 chunks.append("} as const;")
 chunks.append("")
 with open(os.path.join(LIB, "copy-matrix-lines.ts"), "w", encoding="utf-8", newline="\n") as out:
