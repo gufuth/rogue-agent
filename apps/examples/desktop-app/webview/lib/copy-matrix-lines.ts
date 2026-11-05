@@ -74,8 +74,6 @@ export const MATRIX_LINES = {
 		{ id: "S19-10", title: "No recurring work.", detail: "Set a schedule when you're ready." },
 	] as readonly CopyPair[],
 	aboutSupport: [
-		{ id: "S18-02", title: "Runs on your computer.", detail: "Uses your own provider key." },
-		{ id: "S18-04", title: "Your machine.", detail: "Your instructions." },
 		{ id: "S18-06", title: "An independent desktop agent.", detail: "Working on your behalf." },
 	] as readonly CopyPair[],
 } as const;

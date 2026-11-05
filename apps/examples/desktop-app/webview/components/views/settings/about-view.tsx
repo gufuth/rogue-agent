@@ -67,7 +67,6 @@ function AboutMark() {
 }
 
 function IdentityRow() {
-	const supportCopy = useMountVariant("aboutSupport");
 	return (
 		<div className="border-b py-4" data-testid="about-identity">
 			<RogueStage
@@ -76,14 +75,8 @@ function IdentityRow() {
 						<p className="ra-about-stage__tagline">
 							Independent of everyone else. Accountable to you.
 						</p>
-						<p className="ra-about-stage__caption">
-							Give it the task, then go do something else.
-						</p>
 						<p className="ra-about-stage__caption" data-testid="about-secondary">
 							Built to work. Not to make a scene.
-						</p>
-						<p className="ra-about-stage__caption" data-testid="about-runs-local">
-							{supportCopy.title} {supportCopy.detail}
 						</p>
 					</div>
 				}
@@ -99,10 +92,16 @@ function IdentityRow() {
 
 export function AboutContent() {
 	const appVersion = useAppVersion();
+	const supportCopy = useMountVariant("aboutSupport");
 
 	return (
 		<PageFrame>
 			<PageHeader
+				description={
+					<span data-testid="about-runs-local">
+						{supportCopy.title} {supportCopy.detail}
+					</span>
+				}
 				icon={AboutMark}
 				meta={
 					<span className="flex items-center gap-2">

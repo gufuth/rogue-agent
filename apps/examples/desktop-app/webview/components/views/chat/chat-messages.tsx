@@ -42,6 +42,7 @@ import {
 import type { ReasoningRunawayLive } from "@/lib/model-guard-notices";
 import type { ProviderRetryCountdown } from "@/lib/provider-retry-notice";
 import {
+	countPendingMistakeLimitQuestions,
 	deriveMascotState,
 	isFailureBannerKind,
 } from "@/lib/rogue-mascot-state";
@@ -439,6 +440,8 @@ function ChatMessagesImpl({
 		status,
 		isSessionSwitching,
 		pendingToolApprovalCount: pendingToolApprovals.length,
+		pendingMistakeLimitCount:
+			countPendingMistakeLimitQuestions(pendingAskQuestions),
 		lastFinishReason,
 		error,
 		latestTurnHasUnrecoveredError: latestTurn.hasUnrecoveredError,

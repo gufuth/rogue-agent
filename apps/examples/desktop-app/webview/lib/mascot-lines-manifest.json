@@ -5,7 +5,7 @@
   "title": "What should I take care of?",
   "detail": "Give it the task, then go do something else.",
   "status": "wired",
-  "where": "welcome heading and line (locked, verbatim)",
+  "where": "welcome heading (locked); subtitle removed at the owner's request",
   "reason": ""
  },
  {
@@ -1501,9 +1501,9 @@
   "slot": "about.page",
   "title": "Runs on your computer.",
   "detail": "Uses your OpenRouter key.",
-  "status": "wired",
-  "where": "copy-matrix: aboutSupport",
-  "reason": "takes turns with the other wordings, least used first; detail shown as: Uses your own provider key."
+  "status": "held",
+  "where": "",
+  "reason": "About keeps two caption lines and a header sub at the owner's request (Nov 4); the provider-key fact is in the About body text"
  },
  {
   "id": "S18-03",
@@ -1519,9 +1519,9 @@
   "slot": "about.page",
   "title": "Your machine.",
   "detail": "Your instructions.",
-  "status": "wired",
-  "where": "copy-matrix: aboutSupport",
-  "reason": "takes turns with the other wordings, least used first"
+  "status": "held",
+  "where": "",
+  "reason": "About keeps two caption lines and a header sub at the owner's request (Nov 4)"
  },
  {
   "id": "S18-05",

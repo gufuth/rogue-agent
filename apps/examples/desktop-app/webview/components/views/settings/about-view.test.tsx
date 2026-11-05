@@ -54,12 +54,21 @@ describe("AboutContent", () => {
 		expect(identity?.textContent).toContain(
 			"Independent of everyone else. Accountable to you.",
 		);
-		expect(identity?.textContent).toContain(
-			"Give it the task, then go do something else.",
-		);
+		// Removed at the owner's request (Nov 4): never approved by him.
+		expect(identity?.textContent).not.toContain("go do something else");
 		expect(identity?.textContent).toContain(
 			"Built to work. Not to make a scene.",
 		);
+	});
+	it("puts the one-line description under the product name, not in the stage", async () => {
+		await act(async () => root.render(<AboutContent />));
+		const sub = container.querySelector('[data-testid="about-runs-local"]');
+		expect(sub?.textContent).toBe(
+			"An independent desktop agent. Working on your behalf.",
+		);
+		const identity = container.querySelector('[data-testid="about-identity"]');
+		expect(identity?.contains(sub ?? null)).toBe(false);
+		expect(identity?.querySelectorAll("p")).toHaveLength(2);
 	});
 	it("says plainly that updates are manual", async () => {
 		await act(async () => root.render(<AboutContent />));

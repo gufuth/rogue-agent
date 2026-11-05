@@ -35,6 +35,12 @@ export type MascotRunInput = {
 	isSessionSwitching?: boolean;
 	/** Tool calls waiting for the owner's Approve / Reject. */
 	pendingToolApprovalCount: number;
+	/**
+	 * Loop-guard / mistake-limit questions waiting for the owner ("Continue or
+	 * Stop"). They travel the ask-question channel but block the run exactly
+	 * like an approval, so they read as approval (needs you), not working.
+	 */
+	pendingMistakeLimitCount?: number;
 	/** How the latest turn ended (ChatApiResult.finishReason), null if unknown. */
 	lastFinishReason?: string | null;
 	/** Session-level error string shown by the chat (null when clear). */
@@ -66,13 +72,16 @@ export type MascotRunInput = {
  *    (max_iterations / mistake_limit also report "completed"; never done)
  * 8. anything else -> idle
  *
- * Ask-question prompts are not permission requests, so they never map to
- * approval; the run reads as working while it waits on them.
+ * Ordinary ask-question prompts are not permission requests, so they never
+ * map to approval. The exception is the desktop loop-guard / mistake-limit
+ * question, which halts the run until the owner answers: it counts as
+ * waiting (approval).
  */
 export function deriveMascotState(input: MascotRunInput): RogueMascotState {
 	const { status } = input;
 	if (input.isSessionSwitching) return "idle";
 	if (input.pendingToolApprovalCount > 0) return "approval";
+	if ((input.pendingMistakeLimitCount ?? 0) > 0) return "approval";
 	if (status === "starting") {
 		return !input.isProvisioning && input.lastMessageIsUserPrompt
 			? "listening"
@@ -118,4 +127,16 @@ export const ROGUE_MASCOT_ASSET_BASE = "/rogue-agent/assets/svg";
 
 export function mascotAssetPath(state: RogueMascotState): string {
 	return `${ROGUE_MASCOT_ASSET_BASE}/${mascotAssetName(state)}`;
+}
+
+/** Agent id the sidecar puts on the loop-guard / mistake-limit question. */
+export const MISTAKE_LIMIT_ASK_AGENT_ID = "desktop-mistake-limit";
+
+/** How many pending ask-questions are loop-guard questions. */
+export function countPendingMistakeLimitQuestions(
+	items: ReadonlyArray<{ context?: { agentId?: string } }>,
+): number {
+	return items.filter(
+		(item) => item.context?.agentId === MISTAKE_LIMIT_ASK_AGENT_ID,
+	).length;
 }

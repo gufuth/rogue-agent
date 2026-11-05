@@ -60,6 +60,8 @@ MATRIX = {
             "S18-01": "live: the locked tagline",
             "S18-03": "live: the second About caption",
             "S18-05": "packet marks it requires_engineering; held",
+            "S18-02": "About keeps two caption lines and a header sub at the owner's request (Nov 4); the provider-key fact is in the About body text",
+            "S18-04": "About keeps two caption lines and a header sub at the owner's request (Nov 4)",
         },
     ),
 }
@@ -70,7 +72,7 @@ LIVE_EARNED = {
     "S34-01", "S35-01", "S36-01", "S37-01", "S39-01", "S41-01",
 }
 LIVE_OTHER = {
-    "S01-01": "welcome heading and line (locked, verbatim)",
+    "S01-01": "welcome heading (locked); subtitle removed at the owner's request",
     "S17-02": "sign-off quip, once a day (signoff-overlay.tsx SIGNOFF_QUIP)",
     "S18-01": "About tagline (locked)",
     "S18-03": "About second caption",
