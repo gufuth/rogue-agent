@@ -6,6 +6,7 @@ import { MASCOT_SVG } from "@/components/rogue-mascot/mascot-svgs.generated";
 import type { ChatMessage, ChatSessionStatus } from "@/lib/chat-schema";
 import { RETRY_CONTINUATION_PROMPT } from "@/lib/routing/handoff";
 import {
+	countPendingMistakeLimitQuestions,
 	deriveMascotState,
 	isFailureBannerKind,
 	type MascotRunInput,
@@ -28,6 +29,32 @@ const ALL_STATUSES: ChatSessionStatus[] = [
 	"failed",
 	"error",
 ];
+
+describe("loop-guard question (f33)", () => {
+	it("reads as approval, not working, while the question waits on the owner", () => {
+		for (const status of ["running", "stopping", "starting"] as const) {
+			expect(
+				deriveMascotState(input({ status, pendingMistakeLimitCount: 1 })),
+			).toBe("approval");
+		}
+		expect(deriveMascotState(input({ status: "running" }))).toBe("working");
+	});
+
+	it("only the loop-guard question counts; other ask-questions stay working", () => {
+		const loopGuard = { context: { agentId: "desktop-mistake-limit" } };
+		const other = { context: { agentId: "agent-1" } };
+		expect(countPendingMistakeLimitQuestions([other, {}])).toBe(0);
+		expect(countPendingMistakeLimitQuestions([other, loopGuard])).toBe(1);
+		expect(
+			deriveMascotState(
+				input({
+					status: "running",
+					pendingMistakeLimitCount: countPendingMistakeLimitQuestions([other]),
+				}),
+			),
+		).toBe("working");
+	});
+});
 
 describe("deriveMascotState", () => {
 	it("maps every real session status to the expected mascot", () => {
