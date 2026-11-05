@@ -280,7 +280,7 @@ export function seedDefaultMcpServers(
 	// since the check above (another start, or the owner) is never overwritten.
 	try {
 		updateMcpSettingsFileSync(path, (settings) => {
-			if (existsSync(path)) throw new McpSettingsUpdateSkippedError();
+			if (existsSync(path)) throw new McpSettingsUpdateSkippedError("MCP settings file already exists");
 			settings.mcpServers = defaultMcpServers(mcpHome, hasTerminator);
 		});
 	} catch (error) {

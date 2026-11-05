@@ -26,6 +26,11 @@ describe("palette actions", () => {
 			expect.arrayContaining(["new-task", "search-history", "view:sessions"]),
 		);
 	});
+	it("offers the project tools", () => {
+		expect(actions.map((a) => a.id)).toEqual(
+			expect.arrayContaining(["tool:notes", "tool:recipes", "tool:trust", "tool:privacy"]),
+		);
+	});
 	it("opens on Ctrl+K only", () => {
 		const base = { key: "k", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false };
 		expect(isPaletteShortcut(base)).toBe(true);

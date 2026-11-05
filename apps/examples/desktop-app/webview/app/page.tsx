@@ -29,6 +29,7 @@ import {
 	SpendMeter,
 } from "@/components/routing-panel";
 import { ActionPalette } from "@/components/action-palette";
+import { ProjectTools, type ProjectTool } from "@/components/project-tools";
 import { SessionCommandBar } from "@/components/session-command-bar";
 import {
 	AlertDialog,
@@ -857,13 +858,16 @@ export default function Home() {
 			}),
 		[specialistsState],
 	);
+	const [projectTool, setProjectTool] = useState<ProjectTool | null>(null);
 	const handlePaletteAction = useCallback(
 		(id: string) => {
 			if (id === "new-task") handleNewThread();
 			else if (id === "search-history") setCommandBarOpen(true);
 			else if (id === "view:chat") handleViewChange("chat");
 			else if (id === "view:sessions") handleViewChange("sessions");
-			else if (id.startsWith("specialist:")) {
+			else if (id.startsWith("tool:")) {
+				setProjectTool(id.slice("tool:".length) as ProjectTool);
+			} else if (id.startsWith("specialist:")) {
 				const key = id.slice("specialist:".length);
 				specialistsStore.set({
 					...specialistsStore.get(),
@@ -1191,6 +1195,7 @@ export default function Home() {
 				onRun={handlePaletteAction}
 				open={paletteOpen && !showOnboarding}
 			/>
+			<ProjectTools onClose={() => setProjectTool(null)} tool={projectTool} />
 			<SessionCommandBar
 				onOpenChange={setCommandBarOpen}
 				onOpenSession={handleOpenSessionById}
