@@ -3,9 +3,9 @@
   "id": "S01-01",
   "slot": "welcome.heading_support",
   "title": "What should I take care of?",
-  "detail": "Give it the task, then go do something else.",
+  "detail": "Hand me the task. Go do something else.",
   "status": "wired",
-  "where": "welcome heading (locked); subtitle removed at the owner's request",
+  "where": "welcome heading (locked) and subtitle chosen by the owner (Nov 5)",
   "reason": ""
  },
  {

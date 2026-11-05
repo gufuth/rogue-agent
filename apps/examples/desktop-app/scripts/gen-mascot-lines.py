@@ -72,7 +72,7 @@ LIVE_EARNED = {
     "S34-01", "S35-01", "S36-01", "S37-01", "S39-01", "S41-01",
 }
 LIVE_OTHER = {
-    "S01-01": "welcome heading (locked); subtitle removed at the owner's request",
+    "S01-01": "welcome heading (locked) and subtitle chosen by the owner (Nov 5)",
     "S17-02": "sign-off quip, once a day (signoff-overlay.tsx SIGNOFF_QUIP)",
     "S18-01": "About tagline (locked)",
     "S18-03": "About second caption",
