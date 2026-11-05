@@ -18,7 +18,7 @@ import { DEFAULT_ROUTING_SETTINGS, type ModelRef } from "./types";
 
 const KIMI: ModelRef = {
 	providerId: "openrouter",
-	modelId: "moonshotai/kimi-k2.5",
+	modelId: "deepseek/deepseek-v4.1-flash",
 	profileId: "kimi-main",
 };
 
@@ -220,7 +220,7 @@ describe("controller (bugs 4, 5, 6, 7, 11, 12)", () => {
 			from: KIMI,
 			to: {
 				providerId: "openrouter",
-				modelId: "qwen/qwen3-coder",
+				modelId: "qwen/qwen3-coder-next",
 				profileId: "qwen-coder",
 			},
 			reason: "manual",

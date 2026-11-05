@@ -4782,14 +4782,14 @@ describe("useChatSession", () => {
 		expect(current.config.sessionId).toBeUndefined();
 		expect(current.config).toMatchObject({
 			provider: "openrouter",
-			model: "moonshotai/kimi-k2.5",
+			model: "deepseek/deepseek-v4.1-flash",
 		});
 
 		// The next session then starts on the application default.
 		await act(async () => current.sendPrompt("Start a fresh task"));
 		expect(startConfig).toMatchObject({
 			provider: "openrouter",
-			model: "moonshotai/kimi-k2.5",
+			model: "deepseek/deepseek-v4.1-flash",
 		});
 	});
 
@@ -6935,7 +6935,7 @@ describe("useChatSession", () => {
 		expect(current.config).toMatchObject({
 			executionTarget: "local",
 			provider: "openrouter",
-			model: "moonshotai/kimi-k2.5",
+			model: "deepseek/deepseek-v4.1-flash",
 		});
 	});
 

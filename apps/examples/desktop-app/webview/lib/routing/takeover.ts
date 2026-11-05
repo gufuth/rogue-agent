@@ -17,11 +17,11 @@ import {
 } from "../model-profiles";
 import type { RoutingReason } from "./types";
 
-/** Order tried from each profile. From Kimi: Qwen, then DeepSeek. */
+/** Order tried from each profile. From the main agent: Qwen Coder Next. From the coder: DeepSeek Flash. */
 const PREFERENCE: Record<ModelProfileId, ModelProfileId[]> = {
-	"kimi-main": ["qwen-coder", "deepseek-reasoning"],
-	"qwen-coder": ["deepseek-reasoning", "kimi-main"],
-	"deepseek-reasoning": ["qwen-coder", "kimi-main"],
+	"kimi-main": ["qwen-coder"],
+	"qwen-coder": ["kimi-main"],
+	"deepseek-reasoning": ["qwen-coder"],
 	// Presets never hand over to another model on their own.
 	"preset-best": [],
 	"preset-balanced": [],

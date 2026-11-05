@@ -16,6 +16,8 @@ export interface SearchComboboxOption {
 	description?: string;
 	icon?: ReactNode;
 	label: string;
+	/** Plain-words hover text for the whole row. */
+	tooltip?: string;
 	/** Id of the section this option belongs to (see `sections`). */
 	section?: string;
 	value: string;
@@ -250,6 +252,7 @@ export function SearchCombobox({
 				}}
 				role="option"
 				tabIndex={-1}
+				title={option.tooltip}
 				type="button"
 			>
 				{option.icon}

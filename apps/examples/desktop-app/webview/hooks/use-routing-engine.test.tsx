@@ -37,7 +37,7 @@ const baseConfig: ChatSessionConfig = {
 	workspaceRoot: "C:\\work\\app",
 	environmentId: "local",
 	provider: "openrouter",
-	model: "moonshotai/kimi-k2.5",
+	model: "deepseek/deepseek-v4.1-flash",
 	mode: "act",
 	apiKey: "",
 	enableTools: true,
@@ -189,7 +189,7 @@ describe("routing engine hook", () => {
 			probe.set({ status: "failed", error: "Provider returned error" });
 		});
 		expect(probe.engine.banner?.kind).toBe("failure");
-		expect(probe.config.model).toBe("moonshotai/kimi-k2.5");
+		expect(probe.config.model).toBe("deepseek/deepseek-v4.1-flash");
 		expect(sendPrompt).not.toHaveBeenCalled();
 	});
 
@@ -229,7 +229,7 @@ describe("routing engine hook", () => {
 		await act(async () => {
 			await probe.engine.takeOver("qwen-coder");
 		});
-		expect(probe.config.model).toBe("qwen/qwen3-coder");
+		expect(probe.config.model).toBe("qwen/qwen3-coder-next");
 		expect(sendPrompt).toHaveBeenCalledTimes(1);
 		const prompt = String(sendPrompt.mock.calls[0]?.[0]);
 		expect(prompt).toContain("Add a retry button");
@@ -253,7 +253,7 @@ describe("routing engine hook", () => {
 		await act(async () => {
 			await probe.engine.takeOver("qwen-coder", "poor_progress", "auto");
 		});
-		expect(probe.config.model).toBe("moonshotai/kimi-k2.5");
+		expect(probe.config.model).toBe("deepseek/deepseek-v4.1-flash");
 		expect(sendPrompt).not.toHaveBeenCalled();
 		expect(probe.engine.events.map((e) => e.type)).toEqual(
 			expect.arrayContaining(["cancelled", "takeover-blocked"]),
@@ -288,14 +288,14 @@ describe("routing engine hook", () => {
 		expect(routed).toMatchObject({
 			reason: "app_default",
 			initiator: "system",
-			next: { modelId: "moonshotai/kimi-k2.5" },
+			next: { modelId: "deepseek/deepseek-v4.1-flash" },
 		});
 	});
 
 	it("a manual picker switch creates a user_selected event with previous and next", async () => {
 		await mount();
 		await act(async () => {
-			probe.engine.noteUserModelSelection("openrouter", "qwen/qwen3-coder");
+			probe.engine.noteUserModelSelection("openrouter", "qwen/qwen3-coder-next");
 		});
 		const switched = probe.engine.events.find(
 			(e) => e.type === "model-switched",
@@ -303,8 +303,8 @@ describe("routing engine hook", () => {
 		expect(switched).toMatchObject({
 			reason: "user_selected",
 			initiator: "user",
-			previous: { modelId: "moonshotai/kimi-k2.5" },
-			next: { modelId: "qwen/qwen3-coder", profileId: "qwen-coder" },
+			previous: { modelId: "deepseek/deepseek-v4.1-flash" },
+			next: { modelId: "qwen/qwen3-coder-next", profileId: "qwen-coder" },
 		});
 		expect(switched?.requestId).toMatch(/^req_/);
 		expect(Number.isNaN(Date.parse(switched?.at ?? ""))).toBe(false);
@@ -313,7 +313,7 @@ describe("routing engine hook", () => {
 	it("picking the model already in use records nothing", async () => {
 		await mount();
 		await act(async () => {
-			probe.engine.noteUserModelSelection("openrouter", "moonshotai/kimi-k2.5");
+			probe.engine.noteUserModelSelection("openrouter", "deepseek/deepseek-v4.1-flash");
 		});
 		expect(probe.engine.events.some((e) => e.type === "model-switched")).toBe(
 			false,
@@ -328,9 +328,8 @@ describe("routing engine hook", () => {
 		expect(probe.engine.banner?.kind).toBe("stall");
 		expect(probe.engine.banner?.candidates.map((c) => c.profileId)).toEqual([
 			"qwen-coder",
-			"deepseek-reasoning",
 		]);
-		expect(probe.config.model).toBe("moonshotai/kimi-k2.5");
+		expect(probe.config.model).toBe("deepseek/deepseek-v4.1-flash");
 		expect(sendPrompt).not.toHaveBeenCalled();
 	});
 
@@ -343,7 +342,7 @@ describe("routing engine hook", () => {
 		await act(async () => {
 			await probe.engine.continueWithAnotherModel();
 		});
-		expect(probe.config.model).toBe("qwen/qwen3-coder");
+		expect(probe.config.model).toBe("qwen/qwen3-coder-next");
 		expect(sendPrompt).toHaveBeenCalledTimes(1);
 		expect(probe.engine.banner?.headline).toMatch(/because you asked/);
 		// Bug 12: a neutral answer is not called a refusal anywhere.
@@ -409,10 +408,9 @@ describe("routing engine hook: LIVE_APP_TESTS_6 fixes", () => {
 		expect(banner?.retry).not.toBeNull();
 		expect(banner?.candidates.map((c) => c.profileId)).toEqual([
 			"qwen-coder",
-			"deepseek-reasoning",
 		]);
 		// Offered, never automatic, even with automatic takeover on.
-		expect(probe.config.model).toBe("moonshotai/kimi-k2.5");
+		expect(probe.config.model).toBe("deepseek/deepseek-v4.1-flash");
 		expect(sendPrompt).not.toHaveBeenCalled();
 		expect(probe.engine.events.some((e) => e.type === "takeover")).toBe(false);
 	});
