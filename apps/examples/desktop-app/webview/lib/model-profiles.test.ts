@@ -251,3 +251,16 @@ describe("no fake controls", () => {
 		}
 	});
 });
+
+describe("model tooltips", () => {
+	it("every profile has a plain-words tooltip, and the picker passes it through", () => {
+		for (const profile of MODEL_PROFILES) {
+			expect(profile.tooltip.length).toBeGreaterThan(30);
+		}
+		const { options } = buildModelPickerData("openrouter", []);
+		const profileModels = new Set(MODEL_PROFILES.map((p) => p.openRouterModelId));
+		for (const option of options.filter((o) => profileModels.has(o.value))) {
+			expect(option.tooltip).toBeTruthy();
+		}
+	});
+});

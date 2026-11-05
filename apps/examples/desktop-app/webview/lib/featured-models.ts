@@ -160,6 +160,7 @@ export function buildModelPickerData(
 			description: profile.role,
 			label: profile.displayName,
 			section: "profiles",
+			tooltip: profile.tooltip,
 			value: profile.openRouterModelId,
 		}));
 		const rest = flatOptions(

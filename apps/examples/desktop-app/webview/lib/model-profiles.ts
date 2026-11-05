@@ -67,6 +67,8 @@ export type ModelProfile = {
 	displayName: string;
 	/** Plain-language role text shown in the picker. */
 	role: string;
+	/** Plain-words hover text for the model list. One place, keyed by profile. */
+	tooltip: string;
 	verifiedCapabilities: Record<CapabilityKey, VerifiedCapability>;
 	supportedSettings: SupportedSettings;
 	verification: VerificationStatus;
@@ -101,12 +103,22 @@ function withLive(
 	return { ...unverifiedCapabilities(), ...overrides };
 }
 
+/** Hover text for the model list, plain words. Kept here so it follows the profiles. */
+const TOOLTIPS = {
+	deepseek:
+		"Your everyday worker. Fast, cheap, good at code and fixing bugs. Use it for most jobs. It gets muddled when it has a long list of tools to pick from.",
+	kimi: "The heavy lifter. Slower and about 15 times the price, but steady on big jobs that use lots of tools. Pick it when a task is tool-heavy.",
+	qwen: "The coding specialist. Very cheap and writes code as well as the best. Hand it a coding job, not a long tool list.",
+	mimo: "The cheap backup. Quick for simple jobs, and covers you if another model is down.",
+} as const;
+
 export const MODEL_PROFILES: readonly ModelProfile[] = [
 	{
 		profileId: "kimi-main",
 		openRouterModelId: "deepseek/deepseek-v4.1-flash",
 		displayName: "DeepSeek Flash - Main Agent",
 		role: "Everyday agent. Fast and cheap; plans the work, edits files and runs tools. Default for new sessions.",
+		tooltip: TOOLTIPS.deepseek,
 		verifiedCapabilities: withLive({
 				toolCalling: live("verified"),
 				longContext: live("verified"),
@@ -125,6 +137,7 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
 		openRouterModelId: "qwen/qwen3-coder-next",
 		displayName: "Qwen Coder Next - Coding Executor",
 		role: "Focused code writer. Good for large edits and well-specified implementation work.",
+		tooltip: TOOLTIPS.qwen,
 		verifiedCapabilities: withLive({
 				toolCalling: live("verified"),
 				longContext: live("verified"),
@@ -143,6 +156,7 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
 		openRouterModelId: "deepseek/deepseek-v4.1-flash",
 		displayName: "DeepSeek Flash - Reasoning and Debugging",
 		role: "Careful reasoner. Good for tracing bugs and hard problems. Can run a whole session.",
+		tooltip: TOOLTIPS.deepseek,
 		verifiedCapabilities: withLive({
 				toolCalling: live("verified"),
 				longContext: live("verified"),
@@ -161,6 +175,7 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
 		openRouterModelId: "moonshotai/kimi-k3.1-pro",
 		displayName: "Kimi K3.1 Pro",
 		role: "Best quality, on demand. About 15 times the cost of the everyday model.",
+		tooltip: TOOLTIPS.kimi,
 		verifiedCapabilities: unverifiedCapabilities(),
 		supportedSettings: { reasoningControl: false, temperature: true, topP: true },
 		verification: "unverified",
@@ -172,6 +187,7 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
 		openRouterModelId: "deepseek/deepseek-v4.1-flash",
 		displayName: "DeepSeek V4.1 Flash",
 		role: "Balanced. The everyday model: fast, cheap, best on small tool tasks.",
+		tooltip: TOOLTIPS.deepseek,
 		verifiedCapabilities: unverifiedCapabilities(),
 		supportedSettings: { reasoningControl: false, temperature: true, topP: true },
 		verification: "unverified",
@@ -183,6 +199,7 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
 		openRouterModelId: "xiaomi/mimo-v2.6-flash",
 		displayName: "MiMo V2.6 Flash",
 		role: "Budget. Cheapest and fastest; fine for simple jobs, weaker on multi-step tool work.",
+		tooltip: TOOLTIPS.mimo,
 		verifiedCapabilities: unverifiedCapabilities(),
 		supportedSettings: { reasoningControl: false, temperature: true, topP: true },
 		verification: "unverified",
