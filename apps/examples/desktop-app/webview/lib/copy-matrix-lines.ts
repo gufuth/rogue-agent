@@ -90,5 +90,6 @@ export const MATRIX_LINES = {
 		{ id: "LG-10", title: "I keep landing on the same step.", detail: "Should I change tack, or stop?" },
 		{ id: "LG-11", title: "I'm doing it again.", detail: "Same step once more. Switch it up, or stop." },
 		{ id: "LG-12", title: "Pausing for your say.", detail: "I kept trying the same thing. New plan, or stop?" },
+		{ id: "LG-13", title: "I just did the same thing again.", detail: "Time is a flat circle." },
 	] as readonly CopyPair[],
 } as const;

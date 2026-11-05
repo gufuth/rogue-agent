@@ -81,7 +81,8 @@ LIVE_OTHER = {
 # Slots whose wording lives here, not in the owner's 214-line bank (so the
 # manifest and its count are untouched). Index 0 is the canonical wording.
 # loopGuard: the run kept repeating one call and is asking the owner to
-# continue or stop. Plain speech, no jokes (it is a permission-style moment),
+# continue or stop. Plain speech, no jokes (it is a permission-style moment)
+# except LG-13, which the owner asked for by name (Nov 5),
 # no claim about why or how many times, and nothing about a tool call.
 EXTRA_SLOTS = {
     "loopGuard": [
@@ -98,6 +99,7 @@ EXTRA_SLOTS = {
         ("LG-10", "I keep landing on the same step.", "Should I change tack, or stop?"),
         ("LG-11", "I'm doing it again.", "Same step once more. Switch it up, or stop."),
         ("LG-12", "Pausing for your say.", "I kept trying the same thing. New plan, or stop?"),
+        ("LG-13", "I just did the same thing again.", "Time is a flat circle."),
     ],
 }
 PARTIAL = {
