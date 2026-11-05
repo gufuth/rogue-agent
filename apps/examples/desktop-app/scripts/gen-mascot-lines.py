@@ -60,6 +60,8 @@ MATRIX = {
             "S18-01": "live: the locked tagline",
             "S18-03": "live: the second About caption",
             "S18-05": "packet marks it requires_engineering; held",
+            "S18-02": "About keeps two caption lines and a header sub at the owner's request (Nov 4); the provider-key fact is in the About body text",
+            "S18-04": "About keeps two caption lines and a header sub at the owner's request (Nov 4)",
         },
     ),
 }
