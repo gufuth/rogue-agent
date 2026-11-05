@@ -476,6 +476,18 @@ describe("WelcomeScreen", () => {
 		).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 	});
 
+	it("shows the owner-chosen subtitle under the heading", async () => {
+		await renderWelcomeScreen({
+			gitBranch: "main",
+			workspaceRoot: "/projects/project-1",
+			workspaces: ["/projects/project-1"],
+		});
+
+		const sub = container.querySelector('[data-testid="welcome-sub"]');
+		expect(sub?.textContent).toBe("Hand me the task. Go do something else.");
+		expect(container.textContent).not.toContain("Give it the task");
+	});
+
 	it("does not render static prompt suggestions", async () => {
 		await renderWelcomeScreen({
 			gitBranch: "main",

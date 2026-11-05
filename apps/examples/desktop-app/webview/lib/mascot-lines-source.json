@@ -10,8 +10,8 @@
   "stakes": "LOW STAKES",
   "tone": "plain",
   "title": "What should I take care of?",
-  "detail": "Give it the task, then go do something else.",
-  "copy": "What should I take care of? Give it the task, then go do something else.",
+  "detail": "Hand me the task. Go do something else.",
+  "copy": "What should I take care of? Hand me the task. Go do something else.",
   "ship_status": "shippable_current",
   "editorial_selection": "locked",
   "shortlisted": true,
@@ -22,7 +22,7 @@
    "F2"
   ],
   "guardrail": "Keep locked welcome text; alternates are future placement explorations",
-  "note": "Heading approved; the detail line was never chosen by the owner and was removed from the app on Nov 4.",
+  "note": "Heading approved; the detail line \"Give it the task, then go do something else.\" was never chosen by the owner and was removed Nov 4; the owner then chose \"Hand me the task. Go do something else.\" (Nov 5, relayed by the main session).",
   "owner_favorite": false
  },
  {
