@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentStatus, agentStatusCopy } from "./agent-status";
 import { MASCOT_SVG } from "./mascot-svgs.generated";
+import { variantsOf } from "@/lib/copy-matrix";
 import { ROGUE_MASCOT_STATES } from "@/lib/rogue-mascot-state";
 import {
 	MASCOT_ARTBOARD,
@@ -578,6 +579,42 @@ describe("AgentStatus", () => {
 			"Your call.",
 			"Approval needed.",
 		]);
+	});
+
+	it("uses its own plain wording, taking turns, when the run keeps repeating a call", async () => {
+		const titles: string[] = [];
+		for (let entry = 0; entry < 3; entry++) {
+			await act(async () =>
+				root.render(<AgentStatus approvalKind="loop" state="approval" />),
+			);
+			titles.push(
+				container.querySelector('[data-testid="agent-status-title"]')
+					?.textContent ?? "",
+			);
+			expect(container.textContent).not.toMatch(/tool call/i);
+			await act(async () => root.render(<AgentStatus state="done" />));
+		}
+		expect(titles).toEqual([
+			"I'm repeating myself",
+			"Stuck in a loop.",
+			"I'm going in circles.",
+		]);
+	});
+
+	it("keeps every loop-guard line plain: short, ASCII, no tool-call wording", () => {
+		const lines = variantsOf("loopGuard");
+		expect(lines.length).toBeGreaterThanOrEqual(12);
+		expect(new Set(lines.map((l) => l.id)).size).toBe(lines.length);
+		for (const { title, detail } of lines) {
+			expect(`${title} ${detail}`).toMatch(/^[ -~]+$/);
+			expect(title.split(/\s+/).length).toBeLessThanOrEqual(8);
+			expect(detail.split(/\s+/).length).toBeLessThanOrEqual(12);
+			expect(`${title} ${detail}`).not.toMatch(/tool call|approve|reject/i);
+		}
+		expect(agentStatusCopy("approval", { approvalKind: "loop" })).toEqual({
+			title: "I'm repeating myself",
+			detail: "Tell me to try something else, or stop.",
+		});
 	});
 });
 

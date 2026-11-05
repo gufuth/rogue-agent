@@ -76,4 +76,19 @@ export const MATRIX_LINES = {
 	aboutSupport: [
 		{ id: "S18-06", title: "An independent desktop agent.", detail: "Working on your behalf." },
 	] as readonly CopyPair[],
+	loopGuard: [
+		{ id: "app-canonical", title: "I'm repeating myself", detail: "Tell me to try something else, or stop." },
+		{ id: "LG-01", title: "Stuck in a loop.", detail: "I keep doing the same thing. Pick what happens next." },
+		{ id: "LG-02", title: "I'm going in circles.", detail: "Should I try another way, or stop?" },
+		{ id: "LG-03", title: "Same step, again.", detail: "Want me to try something else, or stop?" },
+		{ id: "LG-04", title: "That's the same step again.", detail: "I can try something new, or stop. Your call." },
+		{ id: "LG-05", title: "I keep repeating myself.", detail: "Want me to try a different way, or stop?" },
+		{ id: "LG-06", title: "Round and round.", detail: "I'm waiting on you: a new approach, or stop." },
+		{ id: "LG-07", title: "I'm stuck on one step.", detail: "I'll try another way, or stop, as you say." },
+		{ id: "LG-08", title: "Need a steer.", detail: "I'm repeating one step. Another way, or stop here?" },
+		{ id: "LG-09", title: "I stopped to ask.", detail: "I kept repeating one step. Another try, or call it?" },
+		{ id: "LG-10", title: "I keep landing on the same step.", detail: "Should I change tack, or stop?" },
+		{ id: "LG-11", title: "I'm doing it again.", detail: "Same step once more. Switch it up, or stop." },
+		{ id: "LG-12", title: "Pausing for your say.", detail: "I kept trying the same thing. New plan, or stop?" },
+	] as readonly CopyPair[],
 } as const;
