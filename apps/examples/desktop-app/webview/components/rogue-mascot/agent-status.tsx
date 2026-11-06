@@ -38,12 +38,19 @@ export function agentStatusCopy(
 		workingDetail,
 		listeningDetail,
 		recoveryInBanner,
+		approvalKind,
 		variant = 0,
 	}: {
 		workingDetail?: string | null;
 		/** A named wait the runtime reports before output (activity label). */
 		listeningDetail?: string | null;
 		recoveryInBanner?: boolean;
+		/**
+		 * What the approval is for: "loop" when the run kept repeating one call
+		 * and is asking whether to try another way or stop (it has no tool
+		 * call to review, so it gets its own plain wording).
+		 */
+		approvalKind?: "tool" | "loop";
 		/**
 		 * Which wording of a plain fallback to use (lib/copy-matrix.ts). 0 is
 		 * the canonical wording. Specific runtime detail always wins over it.
@@ -67,7 +74,10 @@ export function agentStatusCopy(
 			return { title, detail };
 		}
 		case "approval": {
-			const { title, detail } = variantPair("approval", variant);
+			const { title, detail } = variantPair(
+				approvalKind === "loop" ? "loopGuard" : "approval",
+				variant,
+			);
 			return { title, detail };
 		}
 		case "done": {
@@ -103,19 +113,22 @@ function useStateEntryVariant(
 	state: RogueMascotState,
 	enabled: boolean,
 	needed: boolean,
+	approvalKind?: "tool" | "loop",
 ): number {
-	const held = useRef<{ state: RogueMascotState; index: number | null } | null>(
-		null,
-	);
+	const held = useRef<{ slot: MatrixSlot; index: number | null } | null>(null);
 	if (!enabled || !MATRIX_STATES.has(state)) {
 		held.current = null;
 		return 0;
 	}
-	if (!held.current || held.current.state !== state) {
-		held.current = { state, index: null };
+	const slot: MatrixSlot =
+		state === "approval" && approvalKind === "loop"
+			? "loopGuard"
+			: (state as MatrixSlot);
+	if (!held.current || held.current.slot !== slot) {
+		held.current = { slot, index: null };
 	}
 	if (held.current.index === null && needed) {
-		held.current.index = chooseVariant(state as MatrixSlot);
+		held.current.index = chooseVariant(slot);
 	}
 	return held.current.index ?? 0;
 }
@@ -175,6 +188,7 @@ function AgentStatusImpl({
 	workingDetail,
 	listeningDetail,
 	recoveryInBanner,
+	approvalKind,
 	retryCountdown,
 	reasoningRunaway,
 	flavor,
@@ -184,6 +198,8 @@ function AgentStatusImpl({
 	workingDetail?: string | null;
 	listeningDetail?: string | null;
 	recoveryInBanner?: boolean;
+	/** "loop" while the run's repeated-call question is waiting (own wording). */
+	approvalKind?: "tool" | "loop";
 	/** A pending provider resend; its seconds count down in the detail. */
 	retryCountdown?: ProviderRetryCountdown | null;
 	/** A request thinking with no output yet; its seconds count up. */
@@ -216,11 +232,13 @@ function AgentStatusImpl({
 		state,
 		characterLines && !(state === "done" && flavor),
 		fallbackInUse,
+		approvalKind,
 	);
 	const copy = agentStatusCopy(state, {
 		workingDetail,
 		listeningDetail,
 		recoveryInBanner,
+		approvalKind,
 		variant,
 	});
 	// Only a working agent can be "away": it keeps going while nobody watches.

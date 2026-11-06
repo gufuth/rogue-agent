@@ -1296,6 +1296,12 @@ function ChatMessagesImpl({
 								<AgentStatus
 									listeningDetail={startingLabel ?? activityLabel}
 									recoveryInBanner={isFailureBannerKind(routingBannerKind)}
+									approvalKind={
+										pendingToolApprovals.length === 0 &&
+										countPendingMistakeLimitQuestions(pendingAskQuestions) > 0
+											? "loop"
+											: "tool"
+									}
 									flavor={shownQuip?.text ?? null}
 									onFlavorExposed={handleFlavorExposed}
 									reasoningRunaway={liveReasoningRunaway}

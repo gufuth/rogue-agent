@@ -60,7 +60,9 @@ describe("mascot line manifest", () => {
 			.filter((entry) => entry.where.startsWith("copy-matrix"))
 			.map((entry) => entry.id)
 			.sort();
-		const inMatrix = Object.values(MATRIX_LINES)
+		// loopGuard is written in the generator, not drawn from the 214-line bank.
+		const { loopGuard: _own, ...bankSlots } = MATRIX_LINES;
+		const inMatrix = Object.values(bankSlots)
 			.flat()
 			.map((pair) => pair.id)
 			.filter((id) => id !== "app-canonical")
