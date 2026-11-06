@@ -127,10 +127,10 @@ export function CustomizeView({
 						<Button
 							aria-current={active ? "page" : undefined}
 							className={cn(
-								"relative rounded-none px-4 py-2.5 text-sm font-medium transition-colors",
+								"relative -mb-px rounded-none rounded-t-md border border-b-0 px-4 py-2.5 text-sm font-medium transition-colors",
 								active
-									? "text-foreground"
-									: "text-muted-foreground hover:text-foreground",
+									? "border-border bg-card text-foreground"
+									: "border-transparent text-muted-foreground hover:text-foreground",
 							)}
 							key={customizeTab.id}
 							onClick={() => setTab(customizeTab.id)}
@@ -151,7 +151,7 @@ export function CustomizeView({
 								</span>
 							) : null}
 							{active ? (
-								<span className="absolute inset-x-0 -bottom-px h-0.5 bg-foreground" />
+								<span className="absolute inset-x-0 top-0 h-0.5 rounded-t-md bg-primary" />
 							) : null}
 						</Button>
 					);
