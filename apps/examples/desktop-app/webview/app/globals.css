@@ -458,6 +458,12 @@ html[data-windows-custom-titlebar] [data-slot="toast-viewport"] {
 	box-shadow: inset 0 2px 3px rgb(0 0 0 / 0.6);
 }
 
+/* Welcome spacing only: a tighter gap between the headline row and the chip
+ * row. The mascot size, art and copy are untouched. */
+.ra-welcome-hero[data-welcome-hero] {
+	row-gap: 12px;
+}
+
 /*
  * Reduced motion (D7): when Windows "Show animations" is off, nothing in the
  * app moves except the busy spinner, which carries meaning.
