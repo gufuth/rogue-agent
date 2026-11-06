@@ -82,7 +82,13 @@
 
 .dark {
 	--neutral-1: #0f1115;
-	--neutral-4: #2a2d33;
+	/* Anchored surfaces: panels sit one clear step off the #0f1115 window, with a
+	 * firmer edge (neutral-4 border, neutral-5 input edge). Muted text stays AA
+	 * on these (checked by lib/contrast.test.ts). */
+	--neutral-2: #1b1e24;
+	--neutral-3: #252931;
+	--neutral-4: #363b44;
+	--neutral-5: #434953;
 	--accent-1: #0e141c;
 	--accent-2: #111c2a;
 	--accent-3: #132a45;
@@ -149,6 +155,9 @@
  * Agent palette has no gold and no purple.
  */
 @theme {
+	/* One subtle shadow plus a 1px top highlight so panels read as raised. */
+	--shadow-xs: 0 1px 1px rgb(0 0 0 / 0.35);
+	--shadow-sm: 0 1px 2px rgb(0 0 0 / 0.5), 0 1px 0 rgb(255 255 255 / 0.04) inset;
 	--color-amber-50: oklch(98% 0.016 73.684);
 	--color-amber-100: oklch(95.4% 0.038 75.164);
 	--color-amber-200: oklch(90.1% 0.076 70.697);
