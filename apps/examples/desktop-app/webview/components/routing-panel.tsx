@@ -44,7 +44,7 @@ export function SpendMeter({
 		dailyLimitUsd !== null && ratio >= 1
 			? "text-destructive"
 			: ratio >= 0.8
-				? "text-orange-600 dark:text-orange-400"
+				? "text-[var(--ra-risk)]"
 				: "text-muted-foreground";
 	const lifetimeSource =
 		spend && spend.lifetimeEstimatedUsd > 0 ? " (part estimated)" : "";

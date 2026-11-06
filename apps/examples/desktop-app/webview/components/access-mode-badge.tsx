@@ -51,7 +51,7 @@ export function AccessModeBadge({ onOpen }: { onOpen: () => void }) {
 		>
 			<span
 				aria-hidden="true"
-				className={`size-1.5 shrink-0 rounded-full ${full ? "bg-orange-500" : "bg-muted-foreground/60"}`}
+				className={`size-1.5 shrink-0 rounded-full ${full ? "bg-[var(--ra-risk)]" : "bg-muted-foreground/60"}`}
 			/>
 			<span className="truncate">{full ? "Full access" : "Guarded"}</span>
 		</button>

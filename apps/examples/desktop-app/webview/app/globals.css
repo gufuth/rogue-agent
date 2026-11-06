@@ -145,6 +145,14 @@
 	--brand-lilac: #2f6fb5;
 	--brand-magenta: #3f86d4;
 	--brand-periwinkle: #2d79c9;
+	/* One risk colour (burnt rust): risk or loss only. Full access dot, errors,
+	 * spend near the limit, destructive confirms. Never decoration; blue stays
+	 * for normal actions. The mascot error cue keeps its own locked orange. */
+	--ra-risk: #d26707;
+	--error-solid: var(--ra-risk);
+	--error-contrast: #0f1115;
+	--destructive: var(--ra-risk);
+	--destructive-foreground: #0f1115;
 }
 
 
