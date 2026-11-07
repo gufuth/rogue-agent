@@ -50,11 +50,13 @@ export function summarizeProject(
 /**
  * The day's spend under a project name. It is an estimate (sessions that
  * started today, from the history loaded so far), so it says "about".
+ * Always shown, so a missing line never has to be explained: no spend
+ * today (or nothing known) reads "$0.00 today".
  */
 export function formatTodaySpend(usd: number): string {
-	if (!(usd > 0)) return "";
+	if (!(usd > 0)) return "$0.00 today";
 	return `about ${usd < 0.01 ? "<$0.01" : `$${usd.toFixed(2)}`} today`;
 }
 
 export const TODAY_SPEND_HINT =
-	"Estimated from sessions that started today on this computer.";
+	"Estimated from sessions that started today on this computer. Sessions that started yesterday count toward yesterday.";

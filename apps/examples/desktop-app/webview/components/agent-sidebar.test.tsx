@@ -15,6 +15,7 @@ import type {
 	UseSessionHistoryResult,
 } from "@/hooks/use-session-history";
 import {
+	PINNED_PROJECTS_STORAGE_KEY,
 	PROJECT_ORDER_STORAGE_KEY,
 	SIDEBAR_VIEW_STORAGE_KEY,
 } from "@/lib/project-list";
@@ -1478,10 +1479,15 @@ describe("AgentSidebar project list", () => {
 		extra: {
 			onOpenProjectTool?: ReturnType<typeof vi.fn>;
 			unread?: string[];
+			/** Keep the saved order and pins, as after an app restart. */
+			keepStored?: boolean;
 		} = {},
 	) {
 		window.localStorage.removeItem(SIDEBAR_VIEW_STORAGE_KEY);
-		window.localStorage.removeItem(PROJECT_ORDER_STORAGE_KEY);
+		if (!extra.keepStored) {
+			window.localStorage.removeItem(PROJECT_ORDER_STORAGE_KEY);
+			window.localStorage.removeItem(PINNED_PROJECTS_STORAGE_KEY);
+		}
 		const history = makeSessionHistory(threads, vi.fn());
 		(history as { unreadSessionIds: Set<string> }).unreadSessionIds = new Set(
 			extra.unread ?? [],
@@ -1657,5 +1663,55 @@ describe("AgentSidebar project list", () => {
 		expect(
 			JSON.parse(window.localStorage.getItem(PROJECT_ORDER_STORAGE_KEY) ?? "[]"),
 		).toEqual(["/projects/gamma", "/projects/alpha", "/projects/beta"]);
+	});
+	it("keeps a dragged order and pinned-first after the sidebar is rebuilt", async () => {
+		const at = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+		const threads = [
+			{ ...makeThread("alpha", 1), startedAt: at(1) },
+			{ ...makeThread("beta", 1), startedAt: at(2) },
+			{ ...makeThread("gamma", 1), startedAt: at(3) },
+		];
+		window.localStorage.setItem(
+			PINNED_PROJECTS_STORAGE_KEY,
+			JSON.stringify(["/projects/beta"]),
+		);
+		window.localStorage.setItem(
+			PROJECT_ORDER_STORAGE_KEY,
+			JSON.stringify(["/projects/gamma", "/projects/alpha", "/projects/beta"]),
+		);
+		await renderProjects(threads, { keepStored: true });
+		expect(projectRowNames()).toEqual(["beta", "gamma", "alpha"]);
+		// Rebuild from scratch, as a reload or restart does, with newer activity on alpha.
+		await act(async () => root.unmount());
+		root = createRoot(container);
+		await renderProjects(
+			[{ ...threads[0], startedAt: new Date().toISOString() }, threads[1], threads[2]],
+			{ keepStored: true },
+		);
+		expect(projectRowNames()).toEqual(["beta", "gamma", "alpha"]);
+	});
+
+	it("lights the dot for a run that finished while it was not open", async () => {
+		const finished = { ...makeThread("alpha", 1), status: "completed" };
+		const stillRunning = { ...makeThread("beta", 1), status: "running" };
+		await renderProjects([finished, stillRunning], {
+			unread: [finished.id, stillRunning.id],
+		});
+		const alpha = container.querySelector('[data-project-row="alpha"]');
+		expect(alpha?.querySelector('[aria-label="1 waiting on you"]')).not.toBeNull();
+		expect(alpha?.textContent).toContain("Needs you");
+		const beta = container.querySelector('[data-project-row="beta"]');
+		expect(beta?.querySelector('[aria-label$="waiting on you"]')).toBeNull();
+		expect(beta?.textContent).toContain("Working");
+	});
+
+	it("always shows today's spend, $0.00 when nothing started today", async () => {
+		const yesterday = new Date(Date.now() - 36 * 3600_000).toISOString();
+		await renderProjects([
+			{ ...makeThread("alpha", 1), startedAt: yesterday, totalCostUsd: 0.4 },
+		]);
+		expect(
+			container.querySelector('[data-project-row="alpha"]')?.textContent,
+		).toContain("$0.00 today");
 	});
 });
