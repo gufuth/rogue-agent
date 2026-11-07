@@ -62,6 +62,15 @@ afterEach(() => {
 });
 
 describe("desktop notifications", () => {
+	it("is on by default for finished runs, approvals, questions and errors", async () => {
+		const { readDesktopNotificationSettings } = await importFresh();
+		const settings = readDesktopNotificationSettings();
+		expect(settings.taskCompletion.enabled).toBe(true);
+		expect(settings.approvalNeeded.enabled).toBe(true);
+		expect(settings.questionAsked.enabled).toBe(true);
+		expect(settings.sessionError.enabled).toBe(true);
+	});
+
 	it("does not deduplicate completion notifications across hosts", async () => {
 		const { watchDesktopNotifications } = await importFresh();
 		const stop = watchDesktopNotifications();
