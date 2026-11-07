@@ -17,13 +17,11 @@ const VALID_FLAGS = [...BOOLEAN_FLAGS, ...VALUE_FLAGS];
 
 const APP_NAME = "Rogue Agent";
 const APP_ROOT = path.resolve(import.meta.dir, "..");
-const BUNDLE_ROOT = path.join(
-	APP_ROOT,
-	"src-tauri",
-	"target",
-	"release",
-	"bundle",
-);
+// A build that sets CARGO_TARGET_DIR writes bundles there, not under src-tauri.
+const CARGO_TARGET_DIR = process.env.CARGO_TARGET_DIR
+	? path.resolve(process.env.CARGO_TARGET_DIR)
+	: path.join(APP_ROOT, "src-tauri", "target");
+const BUNDLE_ROOT = path.join(CARGO_TARGET_DIR, "release", "bundle");
 const PACKAGE_ROOT = path.join(APP_ROOT, "dist", "desktop");
 
 process.chdir(APP_ROOT);
