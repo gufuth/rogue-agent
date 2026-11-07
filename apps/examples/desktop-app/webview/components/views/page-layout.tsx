@@ -17,7 +17,9 @@ export function PageFrame({
 		<ScrollArea className="h-full">
 			<div
 				className={cn(
-					"px-18 py-10 max-[1200px]:px-8 max-[720px]:px-4 max-[720px]:py-5",
+					// --page-px / --page-pt let PageHeader bleed its command strip to the
+					// frame edge and stay pinned while the page scrolls.
+					"px-(--page-px) py-(--page-pt) [--page-px:calc(var(--spacing)*18)] [--page-pt:calc(var(--spacing)*10)] max-[1200px]:[--page-px:calc(var(--spacing)*8)] max-[720px]:[--page-px:calc(var(--spacing)*4)] max-[720px]:[--page-pt:calc(var(--spacing)*5)]",
 					className,
 				)}
 			>
@@ -45,32 +47,36 @@ export function PageHeader({
 	title,
 }: PageHeaderProps) {
 	return (
-		<section
-			className={cn(
-				"mb-8 flex items-start justify-between gap-6 max-[860px]:flex-col max-[860px]:items-stretch",
-				className,
-			)}
-		>
-			<div className="min-w-0">
-				<div className="flex min-w-0 items-center gap-3">
-					{Icon ? <Icon className="size-8 shrink-0 text-primary" /> : null}
-					<h1 className="truncate text-3xl font-semibold  text-foreground">
+		<>
+			<section
+				className={cn(
+					// Fixed command strip: title left, primary actions right, pinned to the
+					// top of the scrolling page with a firm bottom edge.
+					"sticky top-0 z-20 mt-[calc(var(--page-pt,0px)*-1)] mx-[calc(var(--page-px,0px)*-1)] flex min-h-12 items-center justify-between gap-4 border-b border-border bg-card px-[var(--page-px,0px)] py-2 shadow-sm max-[860px]:flex-wrap",
+					description ? "mb-4" : "mb-8",
+					className,
+				)}
+				data-slot="page-command-bar"
+			>
+				<div className="flex min-w-0 items-center gap-2.5">
+					{Icon ? <Icon className="size-5 shrink-0 text-primary" /> : null}
+					<h1 className="truncate text-lg font-semibold text-foreground">
 						{title}
 					</h1>
 					{meta}
 				</div>
-				{description ? (
-					<p className="mt-3 max-w-2xl text-base text-muted-foreground">
-						{description}
-					</p>
+				{actions ? (
+					<div className="flex shrink-0 flex-wrap items-center justify-end gap-2 max-[860px]:justify-start">
+						{actions}
+					</div>
 				) : null}
-			</div>
-			{actions ? (
-				<div className="flex shrink-0 flex-wrap items-center justify-end gap-2 max-[860px]:justify-start">
-					{actions}
-				</div>
+			</section>
+			{description ? (
+				<p className="mb-8 max-w-2xl text-base text-muted-foreground">
+					{description}
+				</p>
 			) : null}
-		</section>
+		</>
 	);
 }
 

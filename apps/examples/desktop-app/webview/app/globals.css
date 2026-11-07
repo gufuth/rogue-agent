@@ -82,7 +82,13 @@
 
 .dark {
 	--neutral-1: #0f1115;
-	--neutral-4: #2a2d33;
+	/* Anchored surfaces: panels sit one clear step off the #0f1115 window, with a
+	 * firmer edge (neutral-4 border, neutral-5 input edge). Muted text stays AA
+	 * on these (checked by lib/contrast.test.ts). */
+	--neutral-2: #1b1e24;
+	--neutral-3: #252931;
+	--neutral-4: #363b44;
+	--neutral-5: #434953;
 	--accent-1: #0e141c;
 	--accent-2: #111c2a;
 	--accent-3: #132a45;
@@ -139,6 +145,14 @@
 	--brand-lilac: #2f6fb5;
 	--brand-magenta: #3f86d4;
 	--brand-periwinkle: #2d79c9;
+	/* One risk colour (burnt rust): risk or loss only. Full access dot, errors,
+	 * spend near the limit, destructive confirms. Never decoration; blue stays
+	 * for normal actions. The mascot error cue keeps its own locked orange. */
+	--ra-risk: #d26707;
+	--error-solid: var(--ra-risk);
+	--error-contrast: #0f1115;
+	--destructive: var(--ra-risk);
+	--destructive-foreground: #0f1115;
 }
 
 
@@ -149,6 +163,9 @@
  * Agent palette has no gold and no purple.
  */
 @theme {
+	/* One subtle shadow plus a 1px top highlight so panels read as raised. */
+	--shadow-xs: 0 1px 1px rgb(0 0 0 / 0.35);
+	--shadow-sm: 0 1px 2px rgb(0 0 0 / 0.5), 0 1px 0 rgb(255 255 255 / 0.04) inset;
 	--color-amber-50: oklch(98% 0.016 73.684);
 	--color-amber-100: oklch(95.4% 0.038 75.164);
 	--color-amber-200: oklch(90.1% 0.076 70.697);
@@ -416,6 +433,43 @@ html[data-windows-custom-titlebar] [data-slot="toast-viewport"] {
 .dark .text-muted-foreground\/50,
 .dark .text-muted-foreground\/40 {
 	color: color-mix(in srgb, var(--muted-foreground) 70%, transparent);
+}
+
+/*
+ * Firmer switches: a bigger, squarer track with a visible edge, a thumb with
+ * a real drop shadow, and pressed travel. Geometry vars feed the shared
+ * @cline/ui switch rules, so the thumb math stays correct.
+ */
+.cline-ui-switch {
+	--cline-ui-switch-width: 2.6rem;
+	--cline-ui-switch-height: 1.4rem;
+	--cline-ui-switch-padding: 0.18rem;
+}
+.dark .cline-ui-switch {
+	--cline-ui-switch-off-background: #2b3038;
+	--cline-ui-switch-off-hover-background: #343a43;
+	--cline-ui-switch-off-active-background: #20242a;
+	--cline-ui-switch-off-border: #5b626d;
+}
+.cline-ui-switch__track {
+	border-radius: 0.3rem;
+	box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.5);
+	transition: background-color 100ms ease-out;
+}
+.cline-ui-switch__thumb {
+	border-radius: 0.2rem;
+	box-shadow:
+		0 0 0 1px rgb(0 0 0 / 0.35),
+		0 1px 3px rgb(0 0 0 / 0.55);
+}
+.cline-ui-switch__input:enabled:active + .cline-ui-switch__track {
+	box-shadow: inset 0 2px 3px rgb(0 0 0 / 0.6);
+}
+
+/* Welcome spacing only: a tighter gap between the headline row and the chip
+ * row. The mascot size, art and copy are untouched. */
+.ra-welcome-hero[data-welcome-hero] {
+	row-gap: 12px;
 }
 
 /*
