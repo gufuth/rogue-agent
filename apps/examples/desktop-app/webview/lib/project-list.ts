@@ -8,6 +8,7 @@ import { parseTimestamp } from "@/hooks/use-session-history";
 
 export const PINNED_PROJECTS_STORAGE_KEY = "rogue.sidebar.pinnedProjects.v1";
 export const SIDEBAR_VIEW_STORAGE_KEY = "rogue.sidebar.view.v1";
+export const PROJECT_ORDER_STORAGE_KEY = "rogue.sidebar.projectOrder.v1";
 
 export type SidebarViewMode = "project" | "time";
 
@@ -25,22 +26,51 @@ function latestStart(group: OrderableGroup): number {
 	return latest;
 }
 
-/** Pinned projects first (in the order they were pinned), then the rest by most recent session. */
+/**
+ * The saved project order, kept stable: projects already placed keep their
+ * place (even while they have no sessions loaded), and projects seen for the
+ * first time go to the end, newest first. Activity never reshuffles the list.
+ */
+export function reconcileProjectOrder(
+	groups: readonly OrderableGroup[],
+	savedOrder: readonly string[],
+): string[] {
+	const known = new Set(savedOrder);
+	const fresh = groups
+		.filter((group) => !known.has(group.id))
+		.sort((a, b) => latestStart(b) - latestStart(a))
+		.map((group) => group.id);
+	return fresh.length > 0 ? [...savedOrder, ...fresh] : [...savedOrder];
+}
+
+/** Pinned projects first, then the rest; both in the user's saved order. */
 export function orderProjectGroups<T extends OrderableGroup>(
 	groups: readonly T[],
 	pinnedIds: readonly string[],
+	savedOrder: readonly string[] = [],
 ): T[] {
-	const pinRank = new Map(pinnedIds.map((id, index) => [id, index]));
+	const order = reconcileProjectOrder(groups, savedOrder);
+	const rank = new Map(order.map((id, index) => [id, index]));
+	const pinned = new Set(pinnedIds);
 	return [...groups].sort((a, b) => {
-		const pa = pinRank.get(a.id);
-		const pb = pinRank.get(b.id);
-		if (pa !== undefined || pb !== undefined) {
-			if (pa === undefined) return 1;
-			if (pb === undefined) return -1;
-			return pa - pb;
-		}
-		return latestStart(b) - latestStart(a);
+		const pa = pinned.has(a.id);
+		const pb = pinned.has(b.id);
+		if (pa !== pb) return pa ? -1 : 1;
+		return (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0);
 	});
+}
+
+/** Drag result: put `movedId` just before `targetId` (or last when target is missing). */
+export function moveProject(
+	order: readonly string[],
+	movedId: string,
+	targetId: string | null,
+): string[] {
+	if (movedId === targetId) return [...order];
+	const rest = order.filter((id) => id !== movedId);
+	const at = targetId === null ? -1 : rest.indexOf(targetId);
+	if (at < 0) return [...rest, movedId];
+	return [...rest.slice(0, at), movedId, ...rest.slice(at)];
 }
 
 export function togglePinnedProject(
@@ -84,6 +114,30 @@ export function loadPinnedProjects(): string[] {
 	}
 }
 
+function loadIdList(key: string): string[] {
+	try {
+		const raw = storage()?.getItem(key);
+		const parsed: unknown = raw ? JSON.parse(raw) : [];
+		return Array.isArray(parsed)
+			? parsed.filter((id): id is string => typeof id === "string" && id !== "")
+			: [];
+	} catch {
+		return [];
+	}
+}
+
+export function loadProjectOrder(): string[] {
+	return loadIdList(PROJECT_ORDER_STORAGE_KEY);
+}
+
+export function saveProjectOrder(ids: readonly string[]): void {
+	try {
+		storage()?.setItem(PROJECT_ORDER_STORAGE_KEY, JSON.stringify(ids));
+	} catch {
+		// Blocked storage: the order lasts for this run only.
+	}
+}
+
 export function savePinnedProjects(ids: readonly string[]): void {
 	try {
 		storage()?.setItem(PINNED_PROJECTS_STORAGE_KEY, JSON.stringify(ids));
@@ -109,4 +163,55 @@ export function saveSidebarViewMode(mode: SidebarViewMode): void {
 	} catch {
 		// Same as above: remembered for this run only.
 	}
+}
+
+type GroupableThread = {
+	id: string;
+	status: string;
+	startedAt?: string;
+};
+
+export type ProjectSessionGroups<T> = {
+	/** Failed, or finished and not opened yet. */
+	needsYou: T[];
+	working: T[];
+	/** Everything else that started in the last 7 days. */
+	doneThisWeek: T[];
+	/** Everything else, older. Collapsed by default. */
+	older: T[];
+};
+
+const WORKING_STATUSES = new Set(["running", "provisioning", "starting"]);
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** A session with no start time stays in view rather than hiding under Older. */
+function isWithinWeek(startedAt: string | undefined, now: number): boolean {
+	const started = parseTimestamp(startedAt);
+	return !(started > 0) || now - started <= WEEK_MS;
+}
+
+/** Splits a project's sessions by what they need from you. Order inside a group is kept. */
+export function groupProjectSessions<T extends GroupableThread>(
+	threads: readonly T[],
+	unreadSessionIds: ReadonlySet<string>,
+	now: number = Date.now(),
+): ProjectSessionGroups<T> {
+	const groups: ProjectSessionGroups<T> = {
+		needsYou: [],
+		working: [],
+		doneThisWeek: [],
+		older: [],
+	};
+	for (const thread of threads) {
+		if (WORKING_STATUSES.has(thread.status)) {
+			groups.working.push(thread);
+		} else if (thread.status === "failed" || unreadSessionIds.has(thread.id)) {
+			groups.needsYou.push(thread);
+		} else if (isWithinWeek(thread.startedAt, now)) {
+			groups.doneThisWeek.push(thread);
+		} else {
+			groups.older.push(thread);
+		}
+	}
+	return groups;
 }

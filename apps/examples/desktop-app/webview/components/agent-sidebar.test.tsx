@@ -14,7 +14,10 @@ import type {
 	SessionThread,
 	UseSessionHistoryResult,
 } from "@/hooks/use-session-history";
-import { SIDEBAR_VIEW_STORAGE_KEY } from "@/lib/project-list";
+import {
+	PROJECT_ORDER_STORAGE_KEY,
+	SIDEBAR_VIEW_STORAGE_KEY,
+} from "@/lib/project-list";
 import { TASK_WORKTREE_DELETE_WARNING } from "@/lib/work-in-selection";
 import { registerTaskWorktreeRoot } from "@/lib/workspace-paths";
 
@@ -1478,6 +1481,7 @@ describe("AgentSidebar project list", () => {
 		} = {},
 	) {
 		window.localStorage.removeItem(SIDEBAR_VIEW_STORAGE_KEY);
+		window.localStorage.removeItem(PROJECT_ORDER_STORAGE_KEY);
 		const history = makeSessionHistory(threads, vi.fn());
 		(history as { unreadSessionIds: Set<string> }).unreadSessionIds = new Set(
 			extra.unread ?? [],
@@ -1599,5 +1603,59 @@ describe("AgentSidebar project list", () => {
 		expect(
 			container.querySelector('[data-testid="sidebar-app-name"]')?.textContent,
 		).toBe("Rogue Agent");
+	});
+	it("splits a project's sessions into Needs you, Working, Done this week and a closed Older group", async () => {
+		const day = 24 * 60 * 60 * 1000;
+		const at = (msAgo: number) => new Date(Date.now() - msAgo).toISOString();
+		await renderProjects(
+			[
+				{ ...makeThread("alpha", 1), status: "failed", startedAt: at(1000) },
+				{ ...makeThread("alpha", 2), status: "running", startedAt: at(2000) },
+				{ ...makeThread("alpha", 3), startedAt: at(2 * day) },
+				{ ...makeThread("alpha", 4), startedAt: at(30 * day) },
+			],
+		);
+		const alpha = container.querySelector('[data-project-row="alpha"]');
+		const text = alpha?.textContent ?? "";
+		expect(text.indexOf("Needs you")).toBeLessThan(text.indexOf("Working"));
+		expect(text.indexOf("Working")).toBeLessThan(text.indexOf("Done this week"));
+		expect(text).toContain("Older (1)");
+		expect(text).not.toContain("alpha session 4");
+		const older = [...(alpha?.querySelectorAll("button") ?? [])].find((b) =>
+			b.textContent?.startsWith("Older"),
+		);
+		await act(async () => older?.click());
+		expect(alpha?.textContent).toContain("alpha session 4");
+	});
+
+	it("keeps the dragged order and saves it", async () => {
+		const at = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+		await renderProjects([
+			{ ...makeThread("alpha", 1), startedAt: at(1) },
+			{ ...makeThread("beta", 1), startedAt: at(2) },
+			{ ...makeThread("gamma", 1), startedAt: at(3) },
+		]);
+		expect(projectRowNames()).toEqual(["alpha", "beta", "gamma"]);
+		const handle = container.querySelector<HTMLElement>(
+			'[data-project-row="gamma"] button[draggable="true"]',
+		);
+		const target = container.querySelector<HTMLElement>(
+			'[data-project-row="alpha"]',
+		);
+		const dataTransfer = { setData: vi.fn(), effectAllowed: "" };
+		await act(async () => {
+			const start = new Event("dragstart", { bubbles: true });
+			Object.assign(start, { dataTransfer });
+			handle?.dispatchEvent(start);
+		});
+		await act(async () => {
+			const drop = new Event("drop", { bubbles: true, cancelable: true });
+			Object.assign(drop, { dataTransfer });
+			target?.dispatchEvent(drop);
+		});
+		expect(projectRowNames()).toEqual(["gamma", "alpha", "beta"]);
+		expect(
+			JSON.parse(window.localStorage.getItem(PROJECT_ORDER_STORAGE_KEY) ?? "[]"),
+		).toEqual(["/projects/gamma", "/projects/alpha", "/projects/beta"]);
 	});
 });

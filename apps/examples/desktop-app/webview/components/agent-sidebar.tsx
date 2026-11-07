@@ -113,11 +113,16 @@ import {
 import { desktopClient } from "@/lib/desktop-client";
 import { needsYouEntries } from "@/lib/needs-you";
 import {
+	groupProjectSessions,
 	loadPinnedProjects,
+	loadProjectOrder,
 	loadSidebarViewMode,
+	moveProject,
 	orderProjectGroups,
 	projectHasFolder,
+	reconcileProjectOrder,
 	savePinnedProjects,
+	saveProjectOrder,
 	saveSidebarViewMode,
 	togglePinnedProject,
 } from "@/lib/project-list";
@@ -366,6 +371,33 @@ export function AgentSidebar({
 			return next;
 		});
 	}, []);
+	// Stable, user-dragged project order; activity never reshuffles it.
+	const [projectOrder, setProjectOrder] = useState<string[]>(loadProjectOrder);
+	const [draggedProjectId, setDraggedProjectId] = useState<string | null>(null);
+	const dropProjectBefore = useCallback(
+		(targetId: string | null) => {
+			const moved = draggedProjectId;
+			setDraggedProjectId(null);
+			if (!moved) return;
+			setProjectOrder((current) => {
+				const next = moveProject(current, moved, targetId);
+				saveProjectOrder(next);
+				return next;
+			});
+		},
+		[draggedProjectId],
+	);
+	const [openOlderProjects, setOpenOlderProjects] = useState<Set<string>>(
+		() => new Set(),
+	);
+	const toggleOlderProject = useCallback((projectId: string) => {
+		setOpenOlderProjects((current) => {
+			const next = new Set(current);
+			if (next.has(projectId)) next.delete(projectId);
+			else next.add(projectId);
+			return next;
+		});
+	}, []);
 	const [showMoreCount, setShowMoreCount] = useState(
 		INITIAL_VISIBLE_THREAD_COUNT,
 	);
@@ -609,9 +641,18 @@ export function AgentSidebar({
 					...filteredThreads.filter((t) => !t.pinned),
 				]),
 				pinnedProjects,
+				projectOrder,
 			),
-		[filteredThreads, pinnedProjects],
+		[filteredThreads, pinnedProjects, projectOrder],
 	);
+	// New projects join the end of the saved order once, then stay put.
+	useEffect(() => {
+		const next = reconcileProjectOrder(projectGroups, projectOrder);
+		if (next.length !== projectOrder.length) {
+			saveProjectOrder(next);
+			setProjectOrder(next);
+		}
+	}, [projectGroups, projectOrder]);
 	const needsYou = useMemo(
 		() => needsYouEntries(filteredThreads, unreadSessionIds),
 		[filteredThreads, unreadSessionIds],
@@ -1230,21 +1271,34 @@ export function AgentSidebar({
 													const visibleCount =
 														projectVisibleCounts[project.id] ??
 														INITIAL_VISIBLE_THREAD_COUNT;
-													const projectRows = groupScheduledThreads(
+													const sessionGroups = groupProjectSessions(
 														project.threads,
+														unreadSessionIds,
 													);
 													const summary = summarizeProject(
 														project.threads,
 														unreadSessionIds,
 													);
+													const doneRows = groupScheduledThreads(
+														sessionGroups.doneThisWeek,
+													);
+													const onlyDone =
+														sessionGroups.needsYou.length === 0 &&
+														sessionGroups.working.length === 0 &&
+														sessionGroups.older.length === 0;
+													const olderOpen = openOlderProjects.has(project.id);
 													return (
 														<ProjectSection
 															active={activeProjectId === project.id}
 															collapsed={collapsedProjects.has(project.id)}
+															dragging={draggedProjectId === project.id}
 															hasFolder={projectHasFolder(project)}
 															key={project.id}
 															label={project.label}
 															needsYou={summary.needsYou}
+															onDragStart={() => setDraggedProjectId(project.id)}
+															onDragEnd={() => setDraggedProjectId(null)}
+															onDropBefore={() => dropProjectBefore(project.id)}
 															onOpenTool={(tool) =>
 																onOpenProjectTool?.(
 																	tool,
@@ -1263,8 +1317,23 @@ export function AgentSidebar({
 															spend={formatTodaySpend(summary.todaySpendUsd)}
 															onToggle={() => toggleProject(project.id)}
 														>
-															{projectRows.slice(0, visibleCount).map(listRow)}
-															{projectRows.length > visibleCount ? (
+															{sessionGroups.needsYou.length > 0 ? (
+																<SessionGroupLabel label="Needs you" />
+															) : null}
+															{groupScheduledThreads(sessionGroups.needsYou).map(
+																listRow,
+															)}
+															{sessionGroups.working.length > 0 ? (
+																<SessionGroupLabel label="Working" />
+															) : null}
+															{groupScheduledThreads(sessionGroups.working).map(
+																listRow,
+															)}
+															{doneRows.length > 0 && !onlyDone ? (
+																<SessionGroupLabel label="Done this week" />
+															) : null}
+															{doneRows.slice(0, visibleCount).map(listRow)}
+															{doneRows.length > visibleCount ? (
 																<Button
 																	className="max-w-full pl-2!"
 																	onClick={() => showMoreForProject(project.id)}
@@ -1277,6 +1346,19 @@ export function AgentSidebar({
 																	<ChevronDown className="size-3" />
 																</Button>
 															) : null}
+															{sessionGroups.older.length > 0 ? (
+																<SessionGroupLabel
+																	count={sessionGroups.older.length}
+																	label="Older"
+																	onToggle={() => toggleOlderProject(project.id)}
+																	open={olderOpen}
+																/>
+															) : null}
+															{olderOpen
+																? groupScheduledThreads(sessionGroups.older).map(
+																		listRow,
+																	)
+																: null}
 														</ProjectSection>
 													);
 												})
@@ -1490,10 +1572,54 @@ function CategorySection({
 	);
 }
 
+function SessionGroupLabel({
+	label,
+	count,
+	open,
+	onToggle,
+}: {
+	label: string;
+	count?: number;
+	open?: boolean;
+	onToggle?: () => void;
+}) {
+	const text = (
+		<span className="truncate">
+			{label}
+			{count !== undefined ? ` (${count})` : ""}
+		</span>
+	);
+	if (!onToggle) {
+		return (
+			<div className="px-2 pt-1.5 pb-0.5 text-[11px] leading-4 text-muted-foreground/80">
+				{text}
+			</div>
+		);
+	}
+	return (
+		<button
+			aria-expanded={open}
+			className="flex min-w-0 items-center gap-1 rounded-md px-2 pt-1.5 pb-0.5 text-left text-[11px] leading-4 text-muted-foreground/80 hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+			onClick={onToggle}
+			type="button"
+		>
+			{text}
+			<ChevronDown
+				aria-hidden="true"
+				className={cn("size-3 shrink-0 transition-transform", !open && "-rotate-90")}
+			/>
+		</button>
+	);
+}
+
 function ProjectSection({
 	label,
 	active = false,
 	collapsed,
+	dragging = false,
+	onDragStart,
+	onDragEnd,
+	onDropBefore,
 	hasFolder = true,
 	needsYou = 0,
 	pinned = false,
@@ -1517,9 +1643,15 @@ function ProjectSection({
 	onOpenTool: (tool: ProjectTool) => void;
 	onTogglePin: () => void;
 	onToggle: () => void;
+	/** Drag a project row onto another to put it just above that one. */
+	dragging?: boolean;
+	onDragStart?: () => void;
+	onDragEnd?: () => void;
+	onDropBefore?: () => void;
 	children: ReactNode;
 }) {
 	const [menuOpen, setMenuOpen] = useState(false);
+	const [dropTarget, setDropTarget] = useState(false);
 	const menuItems = (
 		Item: typeof DropdownMenuItem | typeof ContextMenuItem,
 		Separator: typeof DropdownMenuSeparator | typeof ContextMenuSeparator,
@@ -1555,12 +1687,37 @@ function ProjectSection({
 		</>
 	);
 	return (
-		<div className="mb-1.5 min-w-0" data-project-row={label}>
+		<div
+			className={cn(
+				"mb-1.5 min-w-0 rounded-md",
+				dragging && "opacity-50",
+				dropTarget && "shadow-[inset_0_2px_0_0_var(--sidebar-ring)]",
+			)}
+			data-project-row={label}
+			onDragLeave={() => setDropTarget(false)}
+			onDragOver={(event) => {
+				if (!onDropBefore) return;
+				event.preventDefault();
+				setDropTarget(true);
+			}}
+			onDrop={(event) => {
+				event.preventDefault();
+				setDropTarget(false);
+				onDropBefore?.();
+			}}
+		>
 			<ContextMenu>
 				<ContextMenuTrigger asChild>
 					<div className="group/project relative min-w-0">
 						<button
 							aria-expanded={!collapsed}
+							draggable={Boolean(onDragStart)}
+							onDragEnd={onDragEnd}
+							onDragStart={(event) => {
+								event.dataTransfer.effectAllowed = "move";
+								event.dataTransfer.setData("text/plain", label);
+								onDragStart?.();
+							}}
 							className="flex w-full min-w-0 items-start gap-1.5 rounded-md py-1.5 pr-8 pl-1 text-left text-sidebar-foreground hover:bg-surface-hover-lighter focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
 							onClick={onToggle}
 							title={label}
