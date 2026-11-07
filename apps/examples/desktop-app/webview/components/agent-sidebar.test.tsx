@@ -14,6 +14,7 @@ import type {
 	SessionThread,
 	UseSessionHistoryResult,
 } from "@/hooks/use-session-history";
+import { SIDEBAR_VIEW_STORAGE_KEY } from "@/lib/project-list";
 import { TASK_WORKTREE_DELETE_WARNING } from "@/lib/work-in-selection";
 import { registerTaskWorktreeRoot } from "@/lib/workspace-paths";
 
@@ -151,6 +152,10 @@ beforeEach(() => {
 		});
 	}
 	window.localStorage.clear();
+	// Projects are the default view now. The older tests below were written
+	// against the time list, so they start there on purpose; the project
+	// view tests clear this key first.
+	window.localStorage.setItem(SIDEBAR_VIEW_STORAGE_KEY, "time");
 	invoke.mockReset();
 	invoke.mockRejectedValue(new Error("No Cline account auth token found"));
 	desktopMocks.subscribe.mockReset();
@@ -877,7 +882,7 @@ describe("AgentSidebar session organization", () => {
 		);
 	});
 
-	it("defaults to a time-sorted list and groups by project after switching sort", async () => {
+	it("shows a remembered time list and groups by project after switching sort", async () => {
 		const threads = [
 			...Array.from({ length: 35 }, (_, index) =>
 				makeThread("alpha", index + 1),
@@ -1459,5 +1464,140 @@ describe("AgentSidebar session organization", () => {
 		expect(
 			container.querySelector('[aria-label="Settings"]')?.textContent,
 		).toContain("Settings");
+	});
+});
+
+describe("AgentSidebar project list", () => {
+	const today = new Date().toISOString();
+
+	async function renderProjects(
+		threads: SessionThread[],
+		extra: {
+			onOpenProjectTool?: ReturnType<typeof vi.fn>;
+			unread?: string[];
+		} = {},
+	) {
+		window.localStorage.removeItem(SIDEBAR_VIEW_STORAGE_KEY);
+		const history = makeSessionHistory(threads, vi.fn());
+		(history as { unreadSessionIds: Set<string> }).unreadSessionIds = new Set(
+			extra.unread ?? [],
+		);
+		await act(async () => {
+			root.render(
+				<SidebarProvider>
+					<AgentSidebar
+						activeSessionId={null}
+						onHome={vi.fn()}
+						onOpenProjectTool={extra.onOpenProjectTool}
+						onSettingsSectionChange={vi.fn()}
+						sessionHistory={history}
+						setView={vi.fn()}
+						settingsSection="General"
+						view="chat"
+					/>
+				</SidebarProvider>,
+			);
+		});
+	}
+
+	function projectRowNames(): string[] {
+		return [...container.querySelectorAll<HTMLElement>("[data-project-row]")].map(
+			(row) => row.dataset.projectRow ?? "",
+		);
+	}
+
+	it("opens on project rows with a needs-you dot and today's spend, and no separate Needs you list", async () => {
+		const failed = {
+			...makeThread("alpha", 1),
+			status: "failed",
+			startedAt: today,
+			totalCostUsd: 0.42,
+		};
+		await renderProjects([failed, makeThread("beta", 1)]);
+
+		expect(
+			container.querySelector('[aria-label="Sort sessions: Project"]'),
+		).not.toBeNull();
+		expect(projectRowNames()).toEqual(["alpha", "beta"]);
+		const alpha = container.querySelector('[data-project-row="alpha"]');
+		expect(alpha?.querySelector('[aria-label="1 waiting on you"]')).not.toBeNull();
+		expect(alpha?.textContent).toContain("about $0.42 today");
+		const beta = container.querySelector('[data-project-row="beta"]');
+		expect(beta?.querySelector('[role="img"]')).toBeNull();
+		// The per-project dot replaces the flat "Needs you" section here.
+		expect(
+			[...container.querySelectorAll("button")].some(
+				(b) => b.textContent?.startsWith("Needs you"),
+			),
+		).toBe(false);
+		// Sessions stay nested under their project.
+		expect(sessionIsVisible("alpha session 1")).toBe(true);
+	});
+
+	it("pins a project to the top from its menu and remembers it", async () => {
+		const older = { ...makeThread("older", 1), startedAt: "2026-01-01T00:00:00Z" };
+		const newer = { ...makeThread("newer", 1), startedAt: "2026-06-01T00:00:00Z" };
+		await renderProjects([newer, older]);
+		expect(projectRowNames()).toEqual(["newer", "older"]);
+
+		await click(
+			container.querySelector('[aria-label="older options"]') as Element,
+		);
+		const pin = await vi.waitFor(() => {
+			const item = [
+				...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+			].find((candidate) => candidate.textContent === "Pin project");
+			expect(item).toBeDefined();
+			return item as HTMLElement;
+		});
+		await click(pin);
+
+		await vi.waitFor(() =>
+			expect(projectRowNames()).toEqual(["older", "newer"]),
+		);
+		expect(
+			container
+				.querySelector('[data-project-row="older"]')
+				?.querySelector('[aria-label="Pinned project"]'),
+		).not.toBeNull();
+		expect(
+			JSON.parse(
+				window.localStorage.getItem("rogue.sidebar.pinnedProjects.v1") ?? "[]",
+			),
+		).toHaveLength(1);
+	});
+
+	it("opens project notes for the row's own folder, and app-wide tools without one", async () => {
+		const onOpenProjectTool = vi.fn();
+		await renderProjects([makeThread("alpha", 1)], { onOpenProjectTool });
+
+		const openMenuItem = async (label: string) => {
+			await click(
+				container.querySelector('[aria-label="alpha options"]') as Element,
+			);
+			const item = await vi.waitFor(() => {
+				const found = [
+					...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+				].find((candidate) => candidate.textContent === label);
+				expect(found).toBeDefined();
+				return found as HTMLElement;
+			});
+			await click(item);
+		};
+
+		await openMenuItem("Project notes");
+		expect(onOpenProjectTool).toHaveBeenLastCalledWith("notes", {
+			workspacePath: "/projects/alpha",
+			label: "alpha",
+		});
+		await openMenuItem("Trust");
+		expect(onOpenProjectTool).toHaveBeenLastCalledWith("trust", undefined);
+	});
+
+	it("spells out the app name beside a bigger logo", async () => {
+		await renderProjects([]);
+		expect(
+			container.querySelector('[data-testid="sidebar-app-name"]')?.textContent,
+		).toBe("Rogue Agent");
 	});
 });

@@ -32,6 +32,12 @@ export function buildPaletteActions(input: {
 		},
 		{ id: "view:sessions", label: "All sessions", group: "Go to", keywords: "history" },
 	];
+	actions.push(
+		{ id: "tool:notes", label: "Project notes", group: "Do", keywords: "agents.md memory learned rules" },
+		{ id: "tool:recipes", label: "My recipes", group: "Do", keywords: "saved prompts snippets" },
+		{ id: "tool:trust", label: "How much to trust the agent", group: "Do", keywords: "approve ask guarded full access permissions" },
+		{ id: "tool:privacy", label: "What leaves this machine", group: "Do", keywords: "privacy data telemetry sent" },
+	);
 	for (const s of input.specialists ?? []) {
 		actions.push({
 			id: `specialist:${s.id}`,

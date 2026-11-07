@@ -854,4 +854,15 @@ describe("WelcomeWorkspaceControls worktree toggle", () => {
 		expect(worktreeSwitch()).toBeNull();
 		expect(container.textContent).not.toContain("Worktree");
 	});
+
+	it("says why a plain folder cannot run in its own copy", async () => {
+		await renderBranchChipControls({
+			currentBranch: "no-git",
+			workIn: "local",
+			onWorkInChange: vi.fn(),
+		});
+		expect(
+			container.querySelector('[data-testid="own-copy-needs-git"]')?.textContent,
+		).toContain("Not a git folder");
+	});
 });

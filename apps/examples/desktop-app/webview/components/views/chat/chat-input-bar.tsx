@@ -80,6 +80,7 @@ import type { ProviderModel } from "@/lib/provider-schema";
 import { startStreamingTranscription } from "@/lib/streaming-transcription";
 import { cn } from "@/lib/utils";
 import { PullRequestBar } from "./pull-request-bar";
+import { RulesLoadedChip } from "./rules-loaded-chip";
 import { TokenUsageRing } from "./token-usage-ring";
 import { WorkspaceSelector as WorkspaceSelectorImpl } from "./workspace-selector";
 
@@ -1630,6 +1631,7 @@ function ChatInputBarImpl({
 									/>
 								)}
 							</div>
+							<RulesLoadedChip />
 							<TokenUsageRing
 								usage={{
 									contextWindow: modelContextWindow,

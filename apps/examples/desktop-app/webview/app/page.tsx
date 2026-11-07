@@ -19,7 +19,10 @@ import {
 	useState,
 } from "react";
 import { AgentHeader } from "@/components/agent-header";
-import { AgentSidebar } from "@/components/agent-sidebar";
+import {
+	AgentSidebar,
+	type ProjectToolTarget,
+} from "@/components/agent-sidebar";
 import { HubUpdateRequiredDialog } from "@/components/hub-update-required-dialog";
 import {
 	ContinueWithAnotherModel,
@@ -29,6 +32,7 @@ import {
 	SpendMeter,
 } from "@/components/routing-panel";
 import { ActionPalette } from "@/components/action-palette";
+import { ProjectTools, type ProjectTool } from "@/components/project-tools";
 import { SessionCommandBar } from "@/components/session-command-bar";
 import {
 	AlertDialog,
@@ -857,13 +861,28 @@ export default function Home() {
 			}),
 		[specialistsState],
 	);
+	const [projectTool, setProjectTool] = useState<ProjectTool | null>(null);
+	// Set when a tool is opened from a sidebar project row; the palette opens
+	// tools for the folder the chat has open, so it clears this.
+	const [projectToolTarget, setProjectToolTarget] =
+		useState<ProjectToolTarget | null>(null);
+	const handleOpenProjectTool = useCallback(
+		(tool: ProjectTool, project?: ProjectToolTarget) => {
+			setProjectToolTarget(project ?? null);
+			setProjectTool(tool);
+		},
+		[],
+	);
 	const handlePaletteAction = useCallback(
 		(id: string) => {
 			if (id === "new-task") handleNewThread();
 			else if (id === "search-history") setCommandBarOpen(true);
 			else if (id === "view:chat") handleViewChange("chat");
 			else if (id === "view:sessions") handleViewChange("sessions");
-			else if (id.startsWith("specialist:")) {
+			else if (id.startsWith("tool:")) {
+				setProjectToolTarget(null);
+				setProjectTool(id.slice("tool:".length) as ProjectTool);
+			} else if (id.startsWith("specialist:")) {
 				const key = id.slice("specialist:".length);
 				specialistsStore.set({
 					...specialistsStore.get(),
@@ -1038,6 +1057,7 @@ export default function Home() {
 								onHome={handleHome}
 								onNavigateBack={handleNavigateBack}
 								onNavigateForward={handleNavigateForward}
+								onOpenProjectTool={handleOpenProjectTool}
 								onOpenSearch={handleOpenCommandBar}
 								onSettingsSectionChange={handleSettingsSectionChange}
 								sessionHistory={sessionHistory}
@@ -1190,6 +1210,12 @@ export default function Home() {
 				onOpenChange={setPaletteOpen}
 				onRun={handlePaletteAction}
 				open={paletteOpen && !showOnboarding}
+			/>
+			<ProjectTools
+				onClose={() => setProjectTool(null)}
+				projectLabel={projectToolTarget?.label}
+				tool={projectTool}
+				workspacePath={projectToolTarget?.workspacePath}
 			/>
 			<SessionCommandBar
 				onOpenChange={setCommandBarOpen}
