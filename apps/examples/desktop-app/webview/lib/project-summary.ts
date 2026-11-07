@@ -8,7 +8,11 @@ type SummaryThread = {
 };
 
 export type ProjectSummary = {
-	/** Sessions in the project that finished or failed and have not been opened. */
+	/**
+	 * Sessions in the project that wait on a person: failed runs, and finished
+	 * runs nobody has opened. Same rule as the "Needs you" list, so a running
+	 * session never lights the dot.
+	 */
 	needsYou: number;
 	/** Money spent today by sessions that started today. */
 	todaySpendUsd: number;
@@ -29,7 +33,10 @@ export function summarizeProject(
 	let needsYou = 0;
 	let todaySpendUsd = 0;
 	for (const thread of threads) {
-		if (unreadSessionIds.has(thread.id) || thread.status === "failed") {
+		if (
+			thread.status === "failed" ||
+			(unreadSessionIds.has(thread.id) && thread.status !== "running")
+		) {
 			needsYou += 1;
 		}
 		const started = parseTimestamp(thread.startedAt);
@@ -40,7 +47,14 @@ export function summarizeProject(
 	return { needsYou, todaySpendUsd };
 }
 
+/**
+ * The day's spend under a project name. It is an estimate (sessions that
+ * started today, from the history loaded so far), so it says "about".
+ */
 export function formatTodaySpend(usd: number): string {
 	if (!(usd > 0)) return "";
-	return `${usd < 0.01 ? "<$0.01" : `$${usd.toFixed(2)}`} today`;
+	return `about ${usd < 0.01 ? "<$0.01" : `$${usd.toFixed(2)}`} today`;
 }
+
+export const TODAY_SPEND_HINT =
+	"Estimated from sessions that started today on this computer.";

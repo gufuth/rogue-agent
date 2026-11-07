@@ -19,7 +19,10 @@ import {
 	useState,
 } from "react";
 import { AgentHeader } from "@/components/agent-header";
-import { AgentSidebar } from "@/components/agent-sidebar";
+import {
+	AgentSidebar,
+	type ProjectToolTarget,
+} from "@/components/agent-sidebar";
 import { HubUpdateRequiredDialog } from "@/components/hub-update-required-dialog";
 import {
 	ContinueWithAnotherModel,
@@ -859,6 +862,17 @@ export default function Home() {
 		[specialistsState],
 	);
 	const [projectTool, setProjectTool] = useState<ProjectTool | null>(null);
+	// Set when a tool is opened from a sidebar project row; the palette opens
+	// tools for the folder the chat has open, so it clears this.
+	const [projectToolTarget, setProjectToolTarget] =
+		useState<ProjectToolTarget | null>(null);
+	const handleOpenProjectTool = useCallback(
+		(tool: ProjectTool, project?: ProjectToolTarget) => {
+			setProjectToolTarget(project ?? null);
+			setProjectTool(tool);
+		},
+		[],
+	);
 	const handlePaletteAction = useCallback(
 		(id: string) => {
 			if (id === "new-task") handleNewThread();
@@ -866,6 +880,7 @@ export default function Home() {
 			else if (id === "view:chat") handleViewChange("chat");
 			else if (id === "view:sessions") handleViewChange("sessions");
 			else if (id.startsWith("tool:")) {
+				setProjectToolTarget(null);
 				setProjectTool(id.slice("tool:".length) as ProjectTool);
 			} else if (id.startsWith("specialist:")) {
 				const key = id.slice("specialist:".length);
@@ -1042,6 +1057,7 @@ export default function Home() {
 								onHome={handleHome}
 								onNavigateBack={handleNavigateBack}
 								onNavigateForward={handleNavigateForward}
+								onOpenProjectTool={handleOpenProjectTool}
 								onOpenSearch={handleOpenCommandBar}
 								onSettingsSectionChange={handleSettingsSectionChange}
 								sessionHistory={sessionHistory}
@@ -1195,7 +1211,12 @@ export default function Home() {
 				onRun={handlePaletteAction}
 				open={paletteOpen && !showOnboarding}
 			/>
-			<ProjectTools onClose={() => setProjectTool(null)} tool={projectTool} />
+			<ProjectTools
+				onClose={() => setProjectTool(null)}
+				projectLabel={projectToolTarget?.label}
+				tool={projectTool}
+				workspacePath={projectToolTarget?.workspacePath}
+			/>
 			<SessionCommandBar
 				onOpenChange={setCommandBarOpen}
 				onOpenSession={handleOpenSessionById}

@@ -14,6 +14,7 @@ const ALL_SETTINGS_SECTIONS = [
 	"Schedules",
 	"Import",
 	"Remote",
+	"Privacy",
 	"Account",
 	"About",
 ] as const;

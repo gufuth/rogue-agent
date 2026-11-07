@@ -19,6 +19,15 @@ describe("summarizeProject", () => {
 		expect(out.needsYou).toBe(2);
 	});
 
+	it("does not count a running session even when it is unread", () => {
+		const out = summarizeProject(
+			[{ id: "a", status: "running", startedAt: today }],
+			new Set(["a"]),
+			NOW,
+		);
+		expect(out.needsYou).toBe(0);
+	});
+
 	it("adds up only today's spend", () => {
 		const out = summarizeProject(
 			[
@@ -37,8 +46,8 @@ describe("formatTodaySpend", () => {
 	it("says nothing when nothing was spent", () => {
 		expect(formatTodaySpend(0)).toBe("");
 	});
-	it("formats dollars and tiny amounts", () => {
-		expect(formatTodaySpend(0.754)).toBe("$0.75 today");
-		expect(formatTodaySpend(0.004)).toBe("<$0.01 today");
+	it("formats dollars and tiny amounts as an estimate", () => {
+		expect(formatTodaySpend(0.754)).toBe("about $0.75 today");
+		expect(formatTodaySpend(0.004)).toBe("about <$0.01 today");
 	});
 });

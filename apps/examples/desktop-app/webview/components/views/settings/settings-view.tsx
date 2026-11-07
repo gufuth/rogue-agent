@@ -88,6 +88,7 @@ import type { SettingsSection } from "./sections";
 import { toSettingsPatch } from "./settings-patch";
 import { VoiceInputContent } from "./voice-input-view";
 import { AccessSettings } from "./access-settings";
+import { PrivacyContent } from "./privacy-view";
 import { SpecialistsSettings } from "./specialists-settings";
 import { ToolOutputSettings } from "./tool-output-settings";
 import { WebSearchSettings } from "./web-search-settings";
@@ -647,6 +648,8 @@ export function SettingsView({
 			<RemoteEnvironmentsContent />
 		) : activeNav === "Account" ? (
 			<AccountView />
+		) : activeNav === "Privacy" ? (
+			<PrivacyContent />
 		) : activeNav === "About" ? (
 			<AboutContent />
 		) : activeNav === "General" ? (

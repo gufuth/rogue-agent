@@ -43,7 +43,16 @@ export const PROJECT_TOOL_TITLES: Record<ProjectTool, string> = {
 
 type Notes = { yours: string; learned: string; path: string; exists: boolean };
 
-function NotesPanel() {
+/**
+ * Opened from a project row, the notes belong to that row's folder, not to
+ * whichever folder the chat has open. No path means "the open folder".
+ */
+export function notesArgs(workspacePath?: string): { workspacePath?: string } {
+	const path = workspacePath?.trim();
+	return path ? { workspacePath: path } : {};
+}
+
+function NotesPanel({ workspacePath }: { workspacePath?: string }) {
 	const [notes, setNotes] = useState<Notes | null>(null);
 	const [yours, setYours] = useState("");
 	const [learned, setLearned] = useState("");
@@ -51,18 +60,19 @@ function NotesPanel() {
 
 	useEffect(() => {
 		desktopClient
-			.invoke<Notes>("read_project_notes", {})
+			.invoke<Notes>("read_project_notes", notesArgs(workspacePath))
 			.then((value) => {
 				setNotes(value);
 				setYours(value.yours);
 				setLearned(value.learned);
 			})
 			.catch((e) => setError(e instanceof Error ? e.message : String(e)));
-	}, []);
+	}, [workspacePath]);
 
 	const save = useCallback(async () => {
 		try {
 			const saved = await desktopClient.invoke<Notes>("write_project_notes", {
+				...notesArgs(workspacePath),
 				yours,
 				learned,
 			});
@@ -71,7 +81,7 @@ function NotesPanel() {
 		} catch (e) {
 			setError(e instanceof Error ? e.message : String(e));
 		}
-	}, [yours, learned]);
+	}, [yours, learned, workspacePath]);
 
 	if (error) return <p className="text-sm text-destructive">{error}</p>;
 	if (!notes) return <p className="text-sm text-muted-foreground">Loading...</p>;
@@ -189,7 +199,7 @@ function RecipesPanel({ onUse }: { onUse: (prompt: string) => void }) {
 	);
 }
 
-function PrivacyPanel() {
+export function PrivacyPanel() {
 	const [telemetryAvailable, setTelemetryAvailable] = useState(false);
 	useEffect(() => {
 		desktopClient
@@ -259,9 +269,15 @@ function TrustPanel() {
 export function ProjectTools({
 	tool,
 	onClose,
+	workspacePath,
+	projectLabel,
 }: {
 	tool: ProjectTool | null;
 	onClose: () => void;
+	/** The project folder the tool was opened for (Notes only). */
+	workspacePath?: string;
+	/** Folder name shown in the Notes title. */
+	projectLabel?: string;
 }) {
 	const copyRecipe = (prompt: string) => {
 		void navigator.clipboard
@@ -270,16 +286,22 @@ export function ProjectTools({
 				toast({ title: "Recipe copied", description: "Paste it into the message box." }),
 			);
 	};
+	const title =
+		tool === "notes" && projectLabel
+			? `${PROJECT_TOOL_TITLES.notes}: ${projectLabel}`
+			: tool
+				? PROJECT_TOOL_TITLES[tool]
+				: "";
 	return (
 		<Dialog onOpenChange={(open) => !open && onClose()} open={tool !== null}>
 			<DialogContent className="max-w-lg">
 				<DialogHeader>
-					<DialogTitle>{tool ? PROJECT_TOOL_TITLES[tool] : ""}</DialogTitle>
-					<DialogDescription className="sr-only">
-						{tool ? PROJECT_TOOL_TITLES[tool] : ""}
-					</DialogDescription>
+					<DialogTitle className="truncate">{title}</DialogTitle>
+					<DialogDescription className="sr-only">{title}</DialogDescription>
 				</DialogHeader>
-				{tool === "notes" ? <NotesPanel /> : null}
+				{tool === "notes" ? (
+					<NotesPanel key={workspacePath ?? ""} workspacePath={workspacePath} />
+				) : null}
 				{tool === "recipes" ? <RecipesPanel onUse={copyRecipe} /> : null}
 				{tool === "privacy" ? <PrivacyPanel /> : null}
 				{tool === "trust" ? <TrustPanel /> : null}

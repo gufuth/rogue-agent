@@ -22,19 +22,25 @@ import {
 	Info,
 	Loader2,
 	Mic,
+	MoreHorizontal,
 	Network,
+	NotebookPen,
 	PanelLeftOpen,
 	Pencil,
 	Pin,
+	PinOff,
 	Plug,
 	Plus,
 	Radio,
 	Route,
 	Search,
 	Settings,
+	ShieldCheck,
 	SlidersHorizontal,
 	Store,
 	Trash2,
+	UtensilsCrossed,
+	Gauge,
 } from "lucide-react";
 import {
 	type ReactNode,
@@ -45,6 +51,7 @@ import {
 	useState,
 } from "react";
 import { AppUpdateIndicator } from "@/components/app-update-indicator";
+import type { ProjectTool } from "@/components/project-tools";
 import { RogueMarkTile } from "@/components/rogue-mark-tile";
 import {
 	AlertDialog,
@@ -62,11 +69,14 @@ import {
 	ContextMenu,
 	ContextMenuContent,
 	ContextMenuItem,
+	ContextMenuLabel,
+	ContextMenuSeparator,
 	ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
+	DropdownMenuItem,
 	DropdownMenuLabel,
 	DropdownMenuRadioGroup,
 	DropdownMenuRadioItem,
@@ -102,7 +112,20 @@ import {
 } from "@/lib/app-channel";
 import { desktopClient } from "@/lib/desktop-client";
 import { needsYouEntries } from "@/lib/needs-you";
-import { formatTodaySpend, summarizeProject } from "@/lib/project-summary";
+import {
+	loadPinnedProjects,
+	loadSidebarViewMode,
+	orderProjectGroups,
+	projectHasFolder,
+	savePinnedProjects,
+	saveSidebarViewMode,
+	togglePinnedProject,
+} from "@/lib/project-list";
+import {
+	formatTodaySpend,
+	summarizeProject,
+	TODAY_SPEND_HINT,
+} from "@/lib/project-summary";
 import {
 	ALL_SESSION_SOURCES,
 	filterSessionsBySource,
@@ -129,6 +152,8 @@ type AppView = "chat" | "sessions" | "settings";
 const filterOptions = ["All", "Running", "Needs you", "Finished"] as const;
 type FilterOption = (typeof filterOptions)[number];
 type SidebarSortMode = "time" | "project";
+/** What a project row hands up when one of its menu entries is chosen. */
+export type ProjectToolTarget = { workspacePath: string; label: string };
 type SessionCategory = "needs-you" | "pinned" | "scheduled" | "tasks";
 type DesktopProcessContext = {
 	appVersion?: unknown;
@@ -164,6 +189,7 @@ const SETTINGS_SECTION_ICONS = {
 	Schedules: Clock3,
 	Import: Import,
 	Remote: Network,
+	Privacy: ShieldCheck,
 	Account: CircleUserRound,
 	About: Info,
 	Customize: Blocks,
@@ -273,6 +299,7 @@ export function AgentSidebar({
 	onHome,
 	onNavigateBack,
 	onNavigateForward,
+	onOpenProjectTool,
 	onOpenSearch,
 	onSettingsSectionChange,
 	setView,
@@ -288,6 +315,11 @@ export function AgentSidebar({
 	onHome: () => void;
 	onNavigateBack?: () => void;
 	onNavigateForward?: () => void;
+	/**
+	 * Opens a project tool (notes, recipes, trust, privacy). Notes carry the
+	 * row's folder; the others apply to every project.
+	 */
+	onOpenProjectTool?: (tool: ProjectTool, project?: ProjectToolTarget) => void;
 	/** Opens the global session search command bar (also bound to Cmd/Ctrl+P). */
 	onOpenSearch?: () => void;
 	onSettingsSectionChange: (section: SettingsSection) => void;
@@ -324,7 +356,16 @@ export function AgentSidebar({
 	const activeThread = activeSessionId ?? "";
 	const [filter, setFilter] = useState<FilterOption>("All");
 	const [sourceFilter, setSourceFilter] = useState(ALL_SESSION_SOURCES);
-	const [sortMode, setSortMode] = useState<SidebarSortMode>("time");
+	// Projects are the default view; the choice is remembered on this computer.
+	const [sortMode, setSortMode] = useState<SidebarSortMode>(loadSidebarViewMode);
+	const [pinnedProjects, setPinnedProjects] = useState<string[]>(loadPinnedProjects);
+	const togglePinnedProjectId = useCallback((projectId: string) => {
+		setPinnedProjects((current) => {
+			const next = togglePinnedProject(current, projectId);
+			savePinnedProjects(next);
+			return next;
+		});
+	}, []);
 	const [showMoreCount, setShowMoreCount] = useState(
 		INITIAL_VISIBLE_THREAD_COUNT,
 	);
@@ -562,16 +603,26 @@ export function AgentSidebar({
 	// then the rest by recency.
 	const projectGroups = useMemo(
 		() =>
-			groupThreadsByProject([
-				...filteredThreads.filter((t) => t.pinned),
-				...filteredThreads.filter((t) => !t.pinned),
-			]),
-		[filteredThreads],
+			orderProjectGroups(
+				groupThreadsByProject([
+					...filteredThreads.filter((t) => t.pinned),
+					...filteredThreads.filter((t) => !t.pinned),
+				]),
+				pinnedProjects,
+			),
+		[filteredThreads, pinnedProjects],
 	);
 	const needsYou = useMemo(
 		() => needsYouEntries(filteredThreads, unreadSessionIds),
 		[filteredThreads, unreadSessionIds],
 	);
+	const activeProjectId = useMemo(() => {
+		const thread = threads.find((t) => t.id === activeThread);
+		if (!thread) return null;
+		return (
+			groupThreadsByProject([thread])[0]?.id ?? null
+		);
+	}, [activeThread, threads]);
 	const toggleSection = useCallback((section: SessionCategory) => {
 		setCollapsedSections((current) => {
 			const next = new Set(current);
@@ -695,13 +746,17 @@ export function AgentSidebar({
 			aria-label={`Sort sessions: ${sortMode === "time" ? "Time" : "Project"}`}
 			className="m-0! inline-flex size-8 items-center justify-center rounded-md p-0! text-muted-foreground hover:bg-surface-hover hover:text-sidebar-foreground"
 			onClick={() =>
-				setSortMode((current) => (current === "time" ? "project" : "time"))
+				setSortMode((current) => {
+					const next = current === "time" ? "project" : "time";
+					saveSidebarViewMode(next);
+					return next;
+				})
 			}
 			size="icon"
 			title={
 				sortMode === "time"
-					? "Sorted by time — click to group by project"
-					: "Grouped by project — click to sort by time"
+					? "Showing a time list. Click to show projects."
+					: "Showing projects. Click to show a time list."
 			}
 			variant="ghost"
 		>
@@ -839,7 +894,7 @@ export function AgentSidebar({
 
 				<div
 					className={cn(
-						"flex h-10 shrink-0 items-center justify-between px-2",
+						"flex h-12 shrink-0 items-center justify-between px-2",
 						isCollapsed && "px-1.5",
 					)}
 				>
@@ -857,14 +912,22 @@ export function AgentSidebar({
 								<button
 									aria-label="Rogue Agent home"
 									className={cn(
-										"flex size-8 shrink-0 items-center justify-center rounded-md text-sidebar-foreground hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
-										isCollapsed && "size-9",
+										"flex h-11 min-w-0 shrink items-center gap-2.5 rounded-md pr-2 pl-1 text-sidebar-foreground hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+										isCollapsed && "size-9 justify-center p-0",
 									)}
 									onClick={openHome}
 									title="Home"
 									type="button"
 								>
-									<RogueMarkTile className="size-7" />
+									<RogueMarkTile className={isCollapsed ? "size-8" : "size-9"} />
+									{!isCollapsed ? (
+										<span
+											className="truncate text-base font-medium"
+											data-testid="sidebar-app-name"
+										>
+											Rogue Agent
+										</span>
+									) : null}
 								</button>
 							</HoverCardTrigger>
 							<HoverCardContent
@@ -1088,7 +1151,7 @@ export function AgentSidebar({
 										</div>
 									) : (
 										<>
-											{needsYou.length > 0 ? (
+											{sortMode === "time" && needsYou.length > 0 ? (
 												<CategorySection
 													collapsed={collapsedSections.has("needs-you")}
 													count={needsYou.length}
@@ -1176,10 +1239,27 @@ export function AgentSidebar({
 													);
 													return (
 														<ProjectSection
+															active={activeProjectId === project.id}
 															collapsed={collapsedProjects.has(project.id)}
+															hasFolder={projectHasFolder(project)}
 															key={project.id}
 															label={project.label}
 															needsYou={summary.needsYou}
+															onOpenTool={(tool) =>
+																onOpenProjectTool?.(
+																	tool,
+																	tool === "notes"
+																		? {
+																				workspacePath: project.workspacePath,
+																				label: project.label,
+																			}
+																		: undefined,
+																)
+															}
+															onTogglePin={() =>
+																togglePinnedProjectId(project.id)
+															}
+															pinned={pinnedProjects.includes(project.id)}
 															spend={formatTodaySpend(summary.todaySpendUsd)}
 															onToggle={() => toggleProject(project.id)}
 														>
@@ -1412,52 +1492,146 @@ function CategorySection({
 
 function ProjectSection({
 	label,
+	active = false,
 	collapsed,
+	hasFolder = true,
 	needsYou = 0,
+	pinned = false,
 	spend = "",
+	onOpenTool,
+	onTogglePin,
 	onToggle,
 	children,
 }: {
 	label: string;
+	/** Holds the open session: its menu button stays visible. */
+	active?: boolean;
 	collapsed: boolean;
+	/** False for Chat and "Other": no folder, so no project notes. */
+	hasFolder?: boolean;
 	/** Sessions in this project waiting on you. */
 	needsYou?: number;
-	/** Plain "$0.43 today" text, empty when nothing was spent. */
+	pinned?: boolean;
+	/** Plain "about $0.43 today" text, empty when nothing was spent. */
 	spend?: string;
+	onOpenTool: (tool: ProjectTool) => void;
+	onTogglePin: () => void;
 	onToggle: () => void;
 	children: ReactNode;
 }) {
+	const [menuOpen, setMenuOpen] = useState(false);
+	const menuItems = (
+		Item: typeof DropdownMenuItem | typeof ContextMenuItem,
+		Separator: typeof DropdownMenuSeparator | typeof ContextMenuSeparator,
+		Label: typeof DropdownMenuLabel | typeof ContextMenuLabel,
+	) => (
+		<>
+			{hasFolder ? (
+				<Item onSelect={() => onOpenTool("notes")}>
+					<NotebookPen className="size-4" />
+					Project notes
+				</Item>
+			) : null}
+			<Item onSelect={onTogglePin}>
+				{pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
+				{pinned ? "Unpin project" : "Pin project"}
+			</Item>
+			<Separator />
+			<Label className="text-xs font-normal text-muted-foreground">
+				All projects
+			</Label>
+			<Item onSelect={() => onOpenTool("recipes")}>
+				<UtensilsCrossed className="size-4" />
+				Recipes
+			</Item>
+			<Item onSelect={() => onOpenTool("trust")}>
+				<Gauge className="size-4" />
+				Trust
+			</Item>
+			<Item onSelect={() => onOpenTool("privacy")}>
+				<ShieldCheck className="size-4" />
+				Privacy
+			</Item>
+		</>
+	);
 	return (
-		<div className="mb-1 min-w-0">
-			<button
-				aria-expanded={!collapsed}
-				className="flex h-8 w-full min-w-0 items-center gap-1.5 rounded-md px-1 text-left text-sm font-medium text-sidebar-foreground hover:bg-surface-hover-lighter focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
-				onClick={onToggle}
-				title={label}
-				type="button"
-			>
-				<ChevronDown
-					className={cn(
-						"size-3.5 shrink-0 transition-transform",
-						collapsed && "-rotate-90",
-					)}
-				/>
-				<span className="block min-w-0 flex-1 truncate">{label}</span>
-				{needsYou > 0 ? (
-					<span
-						aria-label={`${needsYou} waiting on you`}
-						className="size-1.5 shrink-0 rounded-full bg-primary"
-						role="img"
-						title={`${needsYou} waiting on you`}
-					/>
-				) : null}
-				{spend ? (
-					<span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
-						{spend}
-					</span>
-				) : null}
-			</button>
-			{!collapsed ? <div className="pl-3">{children}</div> : null}
+		<div className="mb-1.5 min-w-0" data-project-row={label}>
+			<ContextMenu>
+				<ContextMenuTrigger asChild>
+					<div className="group/project relative min-w-0">
+						<button
+							aria-expanded={!collapsed}
+							className="flex w-full min-w-0 items-start gap-1.5 rounded-md py-1.5 pr-8 pl-1 text-left text-sidebar-foreground hover:bg-surface-hover-lighter focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+							onClick={onToggle}
+							title={label}
+							type="button"
+						>
+							<ChevronDown
+								aria-hidden="true"
+								className={cn(
+									"mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform",
+									collapsed && "-rotate-90",
+								)}
+							/>
+							<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+								<span className="flex min-w-0 items-center gap-1.5">
+									{pinned ? (
+										<Pin
+											aria-label="Pinned project"
+											className="size-3 shrink-0 fill-current text-muted-foreground"
+										/>
+									) : null}
+									<span className="block min-w-0 truncate text-sm font-medium leading-5">
+										{label}
+									</span>
+									{needsYou > 0 ? (
+										<span
+											aria-label={`${needsYou} waiting on you`}
+											className="size-1.5 shrink-0 rounded-full bg-blue-500"
+											role="img"
+											title={`${needsYou} waiting on you`}
+										/>
+									) : null}
+								</span>
+								{spend ? (
+									<span
+										className="block truncate text-[11px] leading-4 font-normal tabular-nums text-muted-foreground"
+										title={TODAY_SPEND_HINT}
+									>
+										{spend}
+									</span>
+								) : null}
+							</span>
+						</button>
+						<DropdownMenu onOpenChange={setMenuOpen}>
+							<DropdownMenuTrigger asChild>
+								<Button
+									aria-label={`${label} options`}
+									className={cn(
+										"absolute top-1 right-0.5 size-7 justify-center px-0 text-muted-foreground hover:text-sidebar-foreground focus-visible:opacity-100 group-hover/project:opacity-100",
+										active || menuOpen ? "opacity-100" : "opacity-0",
+									)}
+									size="icon"
+									title="Project notes, pin, recipes, trust, privacy"
+									type="button"
+									variant="ghost"
+								>
+									<MoreHorizontal className="size-4" />
+								</Button>
+							</DropdownMenuTrigger>
+							<DropdownMenuContent align="start" className="w-52" side="right">
+								{menuItems(DropdownMenuItem, DropdownMenuSeparator, DropdownMenuLabel)}
+							</DropdownMenuContent>
+						</DropdownMenu>
+					</div>
+				</ContextMenuTrigger>
+				<ContextMenuContent className="w-52">
+					{menuItems(ContextMenuItem, ContextMenuSeparator, ContextMenuLabel)}
+				</ContextMenuContent>
+			</ContextMenu>
+			{!collapsed ? (
+				<div className="flex min-w-0 flex-col gap-0.5 pt-0.5 pl-4">{children}</div>
+			) : null}
 		</div>
 	);
 }
@@ -1623,7 +1797,13 @@ function ThreadItem({
 							}
 							unread={unread}
 							label={rowText}
-							timestamp={thread.time}
+							timestamp={
+								thread.time ? (
+									<span className="text-xs text-muted-foreground/80">
+										{thread.time}
+									</span>
+								) : undefined
+							}
 							onSelect={onClick}
 							leading={
 								<>
