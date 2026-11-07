@@ -43,8 +43,9 @@ describe("summarizeProject", () => {
 });
 
 describe("formatTodaySpend", () => {
-	it("says nothing when nothing was spent", () => {
-		expect(formatTodaySpend(0)).toBe("");
+	it("shows $0.00 when nothing was spent or the amount is unknown", () => {
+		expect(formatTodaySpend(0)).toBe("$0.00 today");
+		expect(formatTodaySpend(Number.NaN)).toBe("$0.00 today");
 	});
 	it("formats dollars and tiny amounts as an estimate", () => {
 		expect(formatTodaySpend(0.754)).toBe("about $0.75 today");
