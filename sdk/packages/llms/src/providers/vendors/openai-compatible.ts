@@ -224,6 +224,15 @@ export function createSuccessDataResponseFetch(
 	return responseEnvelopeFetch;
 }
 
+// Rogue Agent: when a request carries tools, ask OpenRouter to route only to
+// providers that support them (otherwise tool calls silently break).
+export function withToolCapableOpenRouterProviders(
+	body: Record<string, unknown>,
+): Record<string, unknown> {
+	if (!Array.isArray(body.tools) || body.tools.length === 0) return body;
+	return withOpenRouterProviderPreferences(body, { requireParameters: true });
+}
+
 export async function createOpenAICompatibleProviderModule(
 	config: GatewayResolvedProviderConfig,
 	context: GatewayProviderContext,
@@ -255,7 +264,7 @@ export async function createOpenAICompatibleProviderModule(
 							withMaxCompletionTokensForReasoningModels(body),
 							config.options?.openRouterRouting,
 						)
-				: withMaxCompletionTokensForReasoningModels,
+				: context.provider.id === "openrouter" ? (body: Record<string, unknown>) => withToolCapableOpenRouterProviders(withMaxCompletionTokensForReasoningModels(body)) : withMaxCompletionTokensForReasoningModels,
 	} as never);
 	const useOpenRouterImageTransport =
 		context.provider.metadata?.imageTransport === "openrouter" &&

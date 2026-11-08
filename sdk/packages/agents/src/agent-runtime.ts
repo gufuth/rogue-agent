@@ -53,6 +53,11 @@ import {
 import { nanoid } from "nanoid";
 import { findPlainTextToolCallInParts } from "./plain-text-tool-call";
 import {
+	findUnbackedActionClaim,
+	UNBACKED_ACTION_CLAIM_NOTICE,
+	UNBACKED_ACTION_CLAIM_NUDGE,
+} from "./unbacked-action-claim";
+import {
 	REASONING_RUNAWAY_MS,
 	REASONING_RUNAWAY_TOKEN_THRESHOLD,
 	type ReasoningRunawayReport,
@@ -630,6 +635,8 @@ export class AgentRuntime {
 	private maxTokensRecoveryAttempted = false;
 	/** Rogue Agent: one corrective nudge per run for a tool call written as text. */
 	private plainTextToolCallNudged = false;
+	private unbackedClaimNudged = false;
+	private toolCallsThisRun = 0;
 	private initialization?: Promise<void>;
 	private abortController?: AbortController;
 	private modelSteerController?: AbortController;
@@ -843,6 +850,8 @@ export class AgentRuntime {
 		this.maxTokensRecoveryCount = 0;
 		this.maxTokensRecoveryAttempted = false;
 		this.plainTextToolCallNudged = false;
+		this.unbackedClaimNudged = false;
+		this.toolCallsThisRun = 0;
 
 		try {
 			await this.callBeforeRunHooks();
@@ -979,6 +988,7 @@ export class AgentRuntime {
 				if (toolCalls.length > 0) {
 					this.maxTokensRecoveryCount = 0;
 				}
+				this.toolCallsThisRun += toolCalls.length;
 				this.state.pendingToolCalls = toolCalls.map((part) => part.toolCallId);
 
 				if (toolCalls.length === 0) {
@@ -994,6 +1004,9 @@ export class AgentRuntime {
 							finishReason,
 						)
 					) {
+						continue;
+					}
+					if (await this.recoverFromUnbackedActionClaim(finalAssistantMessage, finishReason)) {
 						continue;
 					}
 					const completionReminderMessages =
@@ -1272,6 +1285,40 @@ export class AgentRuntime {
 			// Rogue Agent build 24: saved with the nudge so a reopened chat can
 			// show the status line again (the notice itself is live only).
 			reason: "plain_text_tool_call",
+		});
+		return true;
+	}
+
+	/**
+	 * Rogue Agent: the model claims it changed something but the run has made
+	 * no tool call at all. Say so and nudge once per run. Never executes anything.
+	 */
+	private async recoverFromUnbackedActionClaim(
+		message: AgentMessage,
+		finishReason: AgentModelFinishReason,
+	): Promise<boolean> {
+		if (this.unbackedClaimNudged || this.toolCallsThisRun > 0) return false;
+		if (finishReason !== "stop") return false;
+		if (this.tools.size === 0) return false;
+		const text = message.content
+			.map((part) => (part.type === "text" ? part.text : ""))
+			.join("");
+		if (!findUnbackedActionClaim(text)) return false;
+		this.unbackedClaimNudged = true;
+		await this.emit({
+			type: "status-notice",
+			snapshot: this.snapshot(),
+			message: UNBACKED_ACTION_CLAIM_NOTICE,
+			metadata: {
+				kind: "unbacked_action_claim",
+				reason: "unbacked_action_claim",
+				phase: "started",
+				iteration: this.state.iteration,
+			},
+		});
+		await this.addUserReminderMessage(UNBACKED_ACTION_CLAIM_NUDGE, {
+			displayRole: "system",
+			reason: "unbacked_action_claim",
 		});
 		return true;
 	}
