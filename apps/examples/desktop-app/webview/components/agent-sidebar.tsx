@@ -1744,7 +1744,7 @@ function ProjectSection({
 									{needsYou > 0 ? (
 										<span
 											aria-label={`${needsYou} waiting on you`}
-											className="size-1.5 shrink-0 rounded-full bg-teal-500"
+											className="size-1.5 shrink-0 rounded-full bg-(--ra-needs-you)"
 											role="img"
 											title={`${needsYou} waiting on you`}
 										/>
@@ -1813,7 +1813,7 @@ function ScheduleGroupRow({
 	const statusDotClass = running
 		? "bg-pink-500"
 		: unread
-			? "bg-teal-500"
+			? "bg-(--ra-needs-you)"
 			: "";
 	const runCount = group.threads.length;
 	return (
