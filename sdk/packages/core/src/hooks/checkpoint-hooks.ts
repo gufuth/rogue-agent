@@ -10,6 +10,8 @@ import { countUserRunMessages } from "../session/user-run-messages";
 const execFile = promisify(execFileCallback);
 const CHECKPOINT_STASH_MESSAGE_PREFIX = "cline checkpoint session=";
 const LS_FILES_MAX_BUFFER = 1024 * 1024 * 64;
+/** Above this many untracked files the checkpoint skips the untracked snapshot. */
+export const MAX_UNTRACKED_SNAPSHOT_FILES = 5000;
 /**
  * Scratch dirs whose mtime is older than this are reaped opportunistically.
  * Each snapshot rewrites the index (and so touches the dir), so any live
@@ -257,6 +259,12 @@ async function createUntrackedParentCommit(
 	);
 	const untrackedFiles = listing.stdout.split("\0").filter(Boolean);
 	if (untrackedFiles.length === 0) {
+		return undefined;
+	}
+	// Hashing tens of thousands of untracked files (build output, a nested
+	// scratch folder) takes minutes and blocks the first model call of the turn.
+	// Past the cap, snapshot tracked changes only and leave untracked files out.
+	if (untrackedFiles.length > MAX_UNTRACKED_SNAPSHOT_FILES) {
 		return undefined;
 	}
 	// 0700: the index and pathspec enumerate workspace paths — private to the

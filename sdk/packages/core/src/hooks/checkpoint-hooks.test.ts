@@ -10,6 +10,7 @@ import {
 	type CheckpointEntry,
 	type CheckpointMetadata,
 	checkpointScratchDir,
+	MAX_UNTRACKED_SNAPSHOT_FILES,
 	createCheckpointHooks,
 	deleteCheckpointRefs,
 } from "./checkpoint-hooks";
@@ -167,6 +168,43 @@ describe("createCheckpointHooks", () => {
 			await rm(cwd, { recursive: true, force: true });
 		}
 	});
+
+	it("skips the untracked snapshot when a folder holds more than the cap, so the first message is not blocked", async () => {
+		const cwd = await createGitRepo();
+		let metadata: Record<string, unknown> | undefined;
+		try {
+			const hooks = createCheckpointHooks({
+				cwd,
+				sessionId: "sess_many_untracked",
+				readSessionMetadata: async () => metadata,
+				writeSessionMetadata: async (next) => {
+					metadata = next;
+				},
+			});
+
+			await mkdir(join(cwd, "bulk"));
+			const total = MAX_UNTRACKED_SNAPSHOT_FILES + 1;
+			for (let start = 0; start < total; start += 500) {
+				await Promise.all(
+					Array.from({ length: Math.min(500, total - start) }, (_, i) =>
+						writeFile(join(cwd, "bulk", `f${start + i}.txt`), "x\n", "utf8"),
+					),
+				);
+			}
+			// A tracked edit still gets a real snapshot.
+			await writeFile(join(cwd, "note.txt"), "edited\n", "utf8");
+			await runCheckpointHooks(hooks);
+
+			const checkpoint = metadata?.checkpoint as CheckpointMetadata;
+			expect(checkpoint.latest.kind).toBe("stash");
+			const ref = checkpoint.latest.ref;
+			// No third parent: the bulk untracked files were left out.
+			await expect(runGit(cwd, "cat-file", "-t", `${ref}^3`)).rejects.toThrow();
+			expect(await runGit(cwd, "show", `${ref}:note.txt`)).toBe("edited");
+		} finally {
+			await rm(cwd, { recursive: true, force: true });
+		}
+	}, 60_000);
 
 	it("creates a checkpoint when the host seeds the prompt before the run starts", async () => {
 		// Regression test for the VS Code host: it persists the run's prompt
