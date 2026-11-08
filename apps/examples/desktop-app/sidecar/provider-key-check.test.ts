@@ -26,6 +26,18 @@ describe("checkProviderKey", () => {
 		});
 	});
 
+	it("warns when the key has no spending limit", async () => {
+		const result = await checkProviderKey(
+			"openrouter",
+			"some-key",
+			reply(200, { data: { limit: null, limit_remaining: null } }),
+		);
+		expect(result).toMatchObject({ checked: true, ok: true });
+		expect((result as { message: string }).message).toContain(
+			"no spending limit",
+		);
+	});
+
 	it("gives a plain error for a refused key", async () => {
 		const result = await checkProviderKey("openrouter", "bad", reply(401));
 		expect(result).toMatchObject({

@@ -56,10 +56,13 @@ export async function checkProviderKey(
 			let remaining = "";
 			try {
 				const body = (await response.json()) as {
-					data?: { limit_remaining?: unknown };
+					data?: { limit_remaining?: unknown; limit?: unknown };
 				};
 				const left = body?.data?.limit_remaining;
-				if (typeof left === "number" && Number.isFinite(left)) {
+				if (body?.data && body.data.limit === null) {
+						remaining =
+							" This key has no spending limit. Set a daily limit on it at openrouter.ai/settings/keys so a runaway task cannot spend freely.";
+					} else if (typeof left === "number" && Number.isFinite(left)) {
 					remaining = ` This key has $${left.toFixed(2)} of its limit left.`;
 				}
 			} catch {

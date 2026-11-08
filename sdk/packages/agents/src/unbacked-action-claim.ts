@@ -12,11 +12,20 @@ const CLAIM = new RegExp(
 	"i",
 );
 
+const PAST_OR_QUESTION =
+	/\?|\b(earlier|previously|before|already|yesterday|last (?:time|session|week)|if i|when i|as i|you asked|would have|could have)\b/i;
+
 export function findUnbackedActionClaim(text: string): string | undefined {
 	// Ignore quoted/code content: a claim must be in plain prose.
 	const prose = text.replace(/```[\s\S]*?```/g, " ").replace(/`[^`]*`/g, " ");
-	const match = CLAIM.exec(prose);
-	return match ? match[0].trim() : undefined;
+	// Sentence by sentence, so a past-tense recap ("earlier I created...") or a
+	// question is never taken for a claim about the current task.
+	for (const sentence of prose.split(/(?<=[.!?\n])\s+/)) {
+		if (PAST_OR_QUESTION.test(sentence)) continue;
+		const match = CLAIM.exec(sentence);
+		if (match) return match[0].trim();
+	}
+	return undefined;
 }
 
 export const UNBACKED_ACTION_CLAIM_NOTICE =
