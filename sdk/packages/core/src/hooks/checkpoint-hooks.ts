@@ -251,6 +251,7 @@ function runGitWithIndexStdin(
 async function createUntrackedParentCommit(
 	cwd: string,
 	scratchDir: string,
+	onSkipped?: (untrackedCount: number) => void,
 ): Promise<string | undefined> {
 	const listing = await execFile(
 		"git",
@@ -265,6 +266,7 @@ async function createUntrackedParentCommit(
 	// scratch folder) takes minutes and blocks the first model call of the turn.
 	// Past the cap, snapshot tracked changes only and leave untracked files out.
 	if (untrackedFiles.length > MAX_UNTRACKED_SNAPSHOT_FILES) {
+		onSkipped?.(untrackedFiles.length);
 		return undefined;
 	}
 	// 0700: the index and pathspec enumerate workspace paths — private to the
@@ -358,9 +360,14 @@ async function createWorktreeStashCommit(
 	cwd: string,
 	scratchDir: string,
 	message: string,
+	onUntrackedSkipped?: (untrackedCount: number) => void,
 ): Promise<string | undefined> {
 	const stashRef = (await runGit(cwd, ["stash", "create", message])).stdout;
-	const untrackedParent = await createUntrackedParentCommit(cwd, scratchDir);
+	const untrackedParent = await createUntrackedParentCommit(
+		cwd,
+		scratchDir,
+		onUntrackedSkipped,
+	);
 
 	if (stashRef) {
 		if (!untrackedParent) {
@@ -607,6 +614,11 @@ export function createCheckpointHooks(
 					options.cwd,
 					checkpointScratchDir(options.cwd, options.sessionId),
 					message,
+					(count) =>
+						warn(
+							options.logger,
+							`Checkpoint left out ${count} untracked files (cap ${MAX_UNTRACKED_SNAPSHOT_FILES}); rewinding will not restore untracked files this turn`,
+						),
 				)) ?? "";
 		} catch (error) {
 			warn(
