@@ -6,6 +6,16 @@ describe("unbacked action claim", () => {
 		expect(findUnbackedActionClaim("Done. I've created the file for you.")).toBeTruthy();
 		expect(findUnbackedActionClaim("I have deleted the old folder.")).toBeTruthy();
 		expect(findUnbackedActionClaim("I just ran the tests.")).toBeTruthy();
+		expect(findUnbackedActionClaim("I fixed the bug in cart.js.")).toBeTruthy();
+		expect(findUnbackedActionClaim("I installed the dependency.")).toBeTruthy();
+	});
+
+	it("ignores normal-chat wording about the reply itself", () => {
+		expect(findUnbackedActionClaim("I created a checklist below.")).toBeUndefined();
+		expect(findUnbackedActionClaim("I wrote you a short poem.")).toBeUndefined();
+		expect(findUnbackedActionClaim("I ran the numbers and it comes to 42.")).toBeUndefined();
+		expect(findUnbackedActionClaim("I've updated the draft. Here's the new version.")).toBeUndefined();
+		expect(findUnbackedActionClaim("I added a summary at the top.")).toBeUndefined();
 	});
 
 	it("ignores plans, questions and code", () => {
