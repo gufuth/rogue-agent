@@ -335,6 +335,28 @@ function selectNestedExecutable(
 	return requested;
 }
 
+/**
+ * Windows PowerShell 5.1 rebuilds a native command line and does not honour
+ * backslash-escaped quotes, so `cmd /c "rmdir /s /q \"C:\x\""` reaches cmd with
+ * a stray `\` as a second argument, which is the root of the current drive
+ * (cline/cline#14864 deleted a 1.5 TB drive this way). The pattern is refused
+ * before anything runs; PowerShell 7 rejects it on its own, so it is not blocked
+ * there. Narrow on purpose: only `cmd ... /c|/k "<text>\"` under 5.1.
+ */
+const CMD_BACKSLASH_QUOTE =
+	/\bcmd(?:\.exe)?\b[^\r\n|;&]*?\/[ck]\s+"[^"\r\n]*\\"/i;
+
+export function assertNoCmdQuoteHazard(
+	script: string,
+	executable: string,
+): void {
+	if (getPowerShellEdition(executable) !== "windows") return;
+	if (!CMD_BACKSLASH_QUOTE.test(script)) return;
+	throw new Error(
+		'Refused: `cmd /c "...\\"..."` with backslash-escaped quotes can run against the drive root in Windows PowerShell. Nothing was run. Use a PowerShell command instead, for example Remove-Item -LiteralPath "C:\\path" -Recurse, or write the path without \\" escapes.',
+	);
+}
+
 export function getShellInvocation(
 	shell: string,
 	command: string,
@@ -362,7 +384,8 @@ export function getShellInvocation(
 					script: nested.script,
 				};
 			}
-			// PowerShell's command-line parser decodes -Command through the active
+			assertNoCmdQuoteHazard(selected.script, selected.executable);
+				// PowerShell's command-line parser decodes -Command through the active
 			// Windows code page. Keep the command line ASCII-only, send the command
 			// through UTF-8 stdin, and make redirected output UTF-8. Stdin also avoids
 			// reducing Windows' process command-line limit with base64 expansion.
