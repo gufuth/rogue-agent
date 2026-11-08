@@ -22,7 +22,7 @@
  * near-black foreground (4.77:1). Numbers are asserted in lib/palette.test.ts.
  */
 :root {
-	--ra-needs-you: #7c4dde;
+	--ra-needs-you: #0f9d8e;
 	--accent-1: #fbfdff;
 	--accent-2: #f4f9ff;
 	--accent-3: #e8f2fd;
@@ -151,7 +151,7 @@
 	 * for normal actions. The mascot error cue keeps its own locked orange. */
 	--ra-risk: #d26707;
 	/* One job: something is waiting on you (project dot, finished-not-opened). */
-	--ra-needs-you: #a78bfa;
+	--ra-needs-you: #2dd4bf;
 	--error-solid: var(--ra-risk);
 	--error-contrast: #0f1115;
 	--destructive: var(--ra-risk);

@@ -157,7 +157,7 @@ describe("Rogue Agent blue palette (T28)", () => {
 				const h = hue(`#${v.slice(1, 7)}`);
 				const [r, g, b] = rgb(`#${v.slice(1, 7)}`);
 				const saturated = Math.max(r, g, b) - Math.min(r, g, b) > 40;
-				if (!saturated || k === "ra-needs-you") continue; // Ian chose violet for "waiting on you" (7 Nov 2026)
+				if (!saturated || k === "ra-needs-you") continue; // Ian ruled out blue, orange (risk) and violet; teal for "waiting on you" (7 Nov 2026)
 				expect(h >= 255 && h <= 345, `${k} ${v} hue ${h}`).toBe(false); // violet to magenta
 				expect(h >= 45 && h <= 70, `${k} ${v} hue ${h}`).toBe(false); // amber to gold
 			}
