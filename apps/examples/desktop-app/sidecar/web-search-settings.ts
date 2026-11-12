@@ -34,7 +34,7 @@ export function getWebSearchSettingsView(
 			provider:
 				envProvider === "duckduckgo" ||
 				envProvider === "brave-api" ||
-				envProvider === "searxng",
+				envProvider === "searxng" || envProvider === "openrouter",
 			searxngUrl: Boolean(env.ROGUE_SEARXNG_URL?.trim()),
 			key: Boolean(env.ROGUE_BRAVE_SEARCH_API_KEY?.trim()),
 		},
@@ -58,9 +58,10 @@ export function setWebSearchSettings(
 	if (
 		provider !== "duckduckgo" &&
 		provider !== "brave-api" &&
-		provider !== "searxng"
+		provider !== "searxng" &&
+			provider !== "openrouter"
 	) {
-		throw new Error("Choose one of the three search options.");
+		throw new Error("Choose one of the search options.");
 	}
 	const clear = args?.clearBraveKey;
 	if (clear !== undefined && typeof clear !== "boolean") {

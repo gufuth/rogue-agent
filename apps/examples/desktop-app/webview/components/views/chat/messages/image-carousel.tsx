@@ -59,7 +59,7 @@ export function MessageImageCarousel({
 					>
 						<ChevronRight className="size-4" />
 					</button>
-					<div className="absolute bottom-1 left-1/2 -translate-x-1/2 rounded-full bg-background/85 px-2 py-0.5 text-[11px] text-foreground shadow-sm backdrop-blur-sm">
+					<div className="absolute bottom-1 left-1/2 -translate-x-1/2 rounded-full bg-background/85 px-2 py-0.5 text-[calc(11rem/15)] text-foreground shadow-sm backdrop-blur-sm">
 						{safeIndex + 1} / {images.length}
 					</div>
 				</>

@@ -1,4 +1,8 @@
-import type { AppUpdateStatus } from "@/hooks/use-app-update";
+import {
+	isUpdateCheckOff,
+	UPDATES_OFF_MESSAGE,
+	type AppUpdateStatus,
+} from "@/hooks/use-app-update";
 
 export type HubUpdateRestartDecision =
 	| { action: "restart" }
@@ -71,6 +75,9 @@ export function resolveHubUpdateRestartDecision(
 ): HubUpdateRestartDecision {
 	if (status?.state === "ready") {
 		return { action: "restart" };
+	}
+	if (isUpdateCheckOff()) {
+		return { action: "stay", hint: UPDATES_OFF_MESSAGE };
 	}
 	if (status?.state === "error") {
 		return {

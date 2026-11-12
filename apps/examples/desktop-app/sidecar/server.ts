@@ -7,6 +7,7 @@ import {
 	cancelSidecarToolApprovalsForOwner,
 	encodeSidecarEvent,
 	sendEvent,
+	setClientGoneHandler,
 	syncSidecarApprovalReadiness,
 } from "./context";
 import { abandonComposioConnectsForOwner } from "./composio";
@@ -233,14 +234,16 @@ export function createFetchHandler(
 
 		if (
 			url.pathname === "/transport" &&
+			// Wave 11: every command-capable connection carries the per-launch
+			// secret. A client without it is refused, with or without an origin.
+			hasValidApprovalToken(url, approvalToken) &&
 			isTrustedRequestOrigin(req) &&
 			server.upgrade(req, {
 				data: {
-					// Originless clients remain supported for local integrations, but only
-					// the browser-hosted desktop UI may receive or resolve approvals.
-					canApproveTools:
-						Boolean(readOrigin(req)) &&
-						hasValidApprovalToken(url, approvalToken),
+					// A secret-holding client with no origin (a local integration) may
+					// connect, but only the browser-hosted desktop UI may receive or
+					// resolve approvals.
+					canApproveTools: Boolean(readOrigin(req)),
 				},
 			})
 		) {
@@ -331,7 +334,7 @@ export function createFetchHandler(
 		}
 
 		if (url.pathname === "/shutdown" && req.method === "POST") {
-			if (!isTrustedRequestOrigin(req)) {
+			if (!isTrustedRequestOrigin(req) || !hasValidApprovalToken(url, approvalToken)) {
 				return new Response(JSON.stringify({ ok: false }), {
 					status: 403,
 					headers: jsonHeaders(req),
@@ -354,6 +357,56 @@ export function createFetchHandler(
 	};
 }
 
+/**
+ * Wave 14: sends a reply and never throws. A reply that cannot be delivered
+ * means the window is gone: the client is dropped, the helper keeps running.
+ */
+function replyTo(
+	ctx: SidecarContext,
+	ws: SidecarWebSocketClient,
+	text: string,
+): void {
+	try {
+		ws.send(text);
+	} catch {
+		ctx.wsClients?.delete(ws);
+		cleanupClient(ctx, ws);
+	}
+}
+
+// Wave 15 (A4): one cleanup for a window that went away, whether the socket
+// closed, a reply could not be sent or a broadcast could not reach it. It runs
+// once per window, so the three paths can all report the same loss.
+const cleanedClients = new WeakSet<object>();
+function cleanupClient(ctx: SidecarContext, ws: SidecarWebSocketClient): void {
+	if (cleanedClients.has(ws)) return;
+	cleanedClients.add(ws);
+	ctx.wsClients?.delete(ws);
+	// Each step stands alone: one that fails must not stop the others, and a
+	// cleanup failure must never turn into a failed reply.
+	const steps: Array<() => unknown> = [
+		() => cancelSidecarToolApprovalsForOwner(ctx, ws),
+		() => void syncSidecarApprovalReadiness(ctx).catch(() => {}),
+		// Browser OAuth flows are interactive: if the connection that started
+		// one goes away (webview reload, transport drop), cancel its callback
+		// wait so the sidecar cannot retain an abandoned authorization attempt.
+		() => cancelProviderOAuthLoginsForOwner(ws),
+		() => cancelMcpOAuthAuthorizationsForOwner(ws),
+		// Composio connects finish in the external browser; abandon (revoke
+		// + tombstone) any this connection started so a flow completed after
+		// the webview is gone cannot materialize connector tools.
+		() => abandonComposioConnectsForOwner(ws),
+	];
+	for (const step of steps) {
+		try {
+			step();
+		} catch {
+			// Keep going; the remaining cleanup still has to run.
+		}
+	}
+}
+setClientGoneHandler(cleanupClient);
+
 export function createWebSocketHandler(ctx: SidecarContext) {
 	return {
 		maxPayloadLength: MAX_DESKTOP_TRANSPORT_PAYLOAD_BYTES,
@@ -367,17 +420,34 @@ export function createWebSocketHandler(ctx: SidecarContext) {
 			// Replay a pending mismatch so webviews that connect (or reload)
 			// after detection still prompt the user to update and restart.
 			if (ctx.hubBuildMismatch) {
-				ws.send(encodeSidecarEvent("hub_build_mismatch", ctx.hubBuildMismatch));
+				replyTo(ctx, ws, encodeSidecarEvent("hub_build_mismatch", ctx.hubBuildMismatch));
 			}
 		},
 		async message(ws: SidecarWebSocketClient, raw: string) {
 			let request: DesktopTransportRequest;
+			let parsed: unknown;
 			try {
-				request = JSON.parse(String(raw)) as DesktopTransportRequest;
+				parsed = JSON.parse(String(raw));
 			} catch {
-				ws.send(
+				parsed = undefined;
+			}
+			// Check the envelope before anything reads it: a message that is not
+			// an object with a text id and a text command is refused, and the
+			// refusal never touches the fields that failed the check.
+			const envelope =
+				parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+					? (parsed as Record<string, unknown>)
+					: null;
+			if (
+				!envelope ||
+				typeof envelope.id !== "string" ||
+				typeof envelope.command !== "string"
+			) {
+				replyTo(
+					ctx,
+					ws,
 					jsonResponse(
-						"",
+						typeof envelope?.id === "string" ? envelope.id : "",
 						false,
 						undefined,
 						"invalid desktop transport payload",
@@ -385,32 +455,22 @@ export function createWebSocketHandler(ctx: SidecarContext) {
 				);
 				return;
 			}
+			request = envelope as unknown as DesktopTransportRequest;
 			try {
 				const result = await handleCommand(ctx, request.command, request.args, {
 					connection: ws,
 				});
-				ws.send(jsonResponse(request.id, true, result));
+				replyTo(ctx, ws, jsonResponse(request.id, true, result));
 			} catch (error) {
 				const message = error instanceof Error ? error.message : String(error);
 				captureDesktopError(ctx, "command.execute", error, {
 					command: request.command,
 				});
-				ws.send(jsonResponse(request.id, false, undefined, message));
+				replyTo(ctx, ws, jsonResponse(request.id, false, undefined, message));
 			}
 		},
 		close(ws: SidecarWebSocketClient) {
-			ctx.wsClients.delete(ws);
-			cancelSidecarToolApprovalsForOwner(ctx, ws);
-			void syncSidecarApprovalReadiness(ctx).catch(() => {});
-			// Browser OAuth flows are interactive: if the connection that started
-			// one goes away (webview reload, transport drop), cancel its callback
-			// wait so the sidecar cannot retain an abandoned authorization attempt.
-			cancelProviderOAuthLoginsForOwner(ws);
-			cancelMcpOAuthAuthorizationsForOwner(ws);
-			// Composio connects finish in the external browser; abandon (revoke
-			// + tombstone) any this connection started so a flow completed after
-			// the webview is gone cannot materialize connector tools.
-			abandonComposioConnectsForOwner(ws);
+			cleanupClient(ctx, ws);
 		},
 	};
 }

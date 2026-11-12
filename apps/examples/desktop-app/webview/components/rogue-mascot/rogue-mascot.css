@@ -204,9 +204,22 @@
 	font-style: italic;
 	opacity: 0.55;
 }
-.ra-welcome-hero > :last-child {
-	grid-column: 1 / -1;
-	grid-row: 2;
+/* Context row (workspace, branch, worktree) sits under the composer, quieter
+ * than the headline: smaller, dimmer, full strength on hover or focus. */
+.ra-welcome-context {
+	display: flex;
+	min-width: 0;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin-top: 10px;
+	font-size: 12px;
+	opacity: 0.6;
+	transition: opacity 120ms ease;
+}
+.ra-welcome-context:hover,
+.ra-welcome-context:focus-within {
+	opacity: 1;
 }
 /* A light theme needs a plate, or the dark art vanishes; it hugs the figure. */
 :root:not(.dark) .ra-welcome-hero > .ra-stage--hero {

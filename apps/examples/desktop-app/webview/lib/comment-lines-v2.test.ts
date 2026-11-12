@@ -71,7 +71,7 @@ describe("comment lines v2: classification", () => {
 
 describe("comment lines v2: result lines", () => {
 	it("earns a result line only when the command exited 0", () => {
-		expect(run("npm run build")?.factual).toBe("Build completed successfully.");
+		expect(run("npm run build")?.factual).toBe("Built the app successfully.");
 		expect(run("npm run build")?.phase).toBe("result");
 		expect(run("npm run build", bad)).toBeNull();
 		expect(run("npm run build", null)).toBeNull();
@@ -81,7 +81,7 @@ describe("comment lines v2: result lines", () => {
 	});
 	it("keeps the plain fact only when a lint pass printed warnings", () => {
 		const line = run("npm run lint", okWith("1 warning found"));
-		expect(line?.factual).toBe("Style check passed.");
+		expect(line?.factual).toBe("Tidiness check passed.");
 		expect(line?.quip).toBeNull();
 		expect(run("npm run lint")?.quip).not.toBeNull();
 	});

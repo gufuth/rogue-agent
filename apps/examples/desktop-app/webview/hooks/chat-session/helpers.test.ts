@@ -267,7 +267,7 @@ describe("resolveCredentialFailureAction", () => {
 });
 
 describe("inferHydratedChatStatus", () => {
-	it("treats an assistant-answered running record as completed", () => {
+	it("keeps an assistant-answered running record as running (wave 10: the record is the authority)", () => {
 		// The stale-record heuristic: a "running" record whose transcript
 		// ends on an assistant answer is read as a session that died without
 		// a status flip. (The stale-stream poll deliberately bypasses this
@@ -289,7 +289,7 @@ describe("inferHydratedChatStatus", () => {
 					createdAt: 2,
 				},
 			]),
-		).toBe("completed");
+		).toBe("running");
 	});
 
 	const stoppedTranscript = (error: string) => [

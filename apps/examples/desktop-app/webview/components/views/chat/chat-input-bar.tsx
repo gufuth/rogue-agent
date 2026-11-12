@@ -339,7 +339,11 @@ type ChatInputBarProps = {
 	) => void;
 	onListGitBranches: () => Promise<{ current: string; branches: string[] }>;
 	onSwitchGitBranch: (branch: string) => Promise<boolean>;
-	onSend: (prompt: string) => void;
+	/**
+	 * Returning a promise lets the box keep the text until the send is
+	 * accepted: `false` or an error leaves it where it is.
+	 */
+	onSend: (prompt: string) => void | boolean | Promise<boolean | void>;
 	onAbort: () => void;
 	promptsInQueue: PromptInQueue[];
 	attachments: Array<{ id: string; name: string; isImage: boolean }>;
@@ -431,8 +435,13 @@ function ChatInputBarImpl({
 	} | null>(null);
 	const transcriptionGenerationRef = useRef(0);
 	const transcriptionTargetIdentityRef = useRef("unconfigured");
+	// Counts every change to the box (typing, drafts handed back, clears), so a
+	// send that is accepted later can tell whether the person typed since.
+	const inputRevisionRef = useRef(0);
+	const pendingSendRef = useRef<string | null>(null);
 	const setPromptInput = useCallback(
 		(value: string) => {
+			inputRevisionRef.current += 1;
 			promptInputValueRef.current = value;
 			setPromptInputState(value);
 			onPromptInputChange(value);
@@ -590,8 +599,39 @@ function ChatInputBarImpl({
 			});
 			return;
 		}
-		setPromptInput("");
-		onSend(prompt);
+		if (pendingSendRef.current === prompt) return;
+		let result: ReturnType<typeof onSend>;
+		try {
+			result = onSend(prompt);
+		} catch {
+			toast({
+				title: "Your message was not sent",
+				description: "It is still in the box. Try again.",
+			});
+			return;
+		}
+		if (!(result instanceof Promise)) {
+			// Handled right away: the message is taken.
+			if (result !== false) setPromptInput("");
+			return;
+		}
+		// Wave 9: keep the text until the send is accepted.
+		const revisionAtSend = inputRevisionRef.current;
+		pendingSendRef.current = prompt;
+		result
+			.then((accepted) => {
+				if (accepted === false) return;
+				if (inputRevisionRef.current === revisionAtSend) setPromptInput("");
+			})
+			.catch(() => {
+				toast({
+					title: "Your message was not sent",
+					description: "It is still in the box. Try again.",
+				});
+			})
+			.finally(() => {
+				if (pendingSendRef.current === prompt) pendingSendRef.current = null;
+			});
 	}, [
 		needsCloudRepository,
 		needsCloudModel,
@@ -901,6 +941,9 @@ function ChatInputBarImpl({
 			setMentionFiles([]);
 			setMentionLoading(false);
 			setMentionSelectedIndex(0);
+			// Wave 10: a closed menu forgets which request it last made, so
+			// reopening the same mention shows its results again.
+			mentionLastRequestKeyRef.current = null;
 			return;
 		}
 
@@ -909,17 +952,19 @@ function ChatInputBarImpl({
 			workspaceRoot,
 			activeMention.query,
 		);
-		if (mentionLastRequestKeyRef.current === requestKey) {
-			return;
-		}
-		mentionLastRequestKeyRef.current = requestKey;
+		// Wave 10: the cache is consulted before the same-request guard.
 		const cached = mentionResultsCacheRef.current.get(requestKey);
 		if (cached) {
+			mentionLastRequestKeyRef.current = requestKey;
 			setMentionFiles(cached);
 			setMentionSelectedIndex(0);
 			setMentionLoading(false);
 			return;
 		}
+		if (mentionLastRequestKeyRef.current === requestKey) {
+			return;
+		}
+		mentionLastRequestKeyRef.current = requestKey;
 
 		let cancelled = false;
 		const timeoutId = window.setTimeout(async () => {
@@ -947,6 +992,10 @@ function ChatInputBarImpl({
 				if (cancelled) {
 					return;
 				}
+				// A failed request must not block the next attempt for this query.
+				if (mentionLastRequestKeyRef.current === requestKey) {
+					mentionLastRequestKeyRef.current = null;
+				}
 				if (mentionFiles.length === 0) {
 					setMentionFiles([]);
 				}
@@ -960,6 +1009,13 @@ function ChatInputBarImpl({
 		return () => {
 			cancelled = true;
 			window.clearTimeout(timeoutId);
+			// A cancelled request produced no result, so the next run for the
+			// same query must be allowed to ask again.
+			if (!mentionResultsCacheRef.current.has(requestKey)) {
+				if (mentionLastRequestKeyRef.current === requestKey) {
+					mentionLastRequestKeyRef.current = null;
+				}
+			}
 		};
 	}, [
 		activeMention,
@@ -1578,7 +1634,7 @@ function ChatInputBarImpl({
 					>
 						<SelectTrigger
 							aria-label="Thinking level"
-							className="gap-1.5 border-0 px-2 text-sm shadow-none data-[size=sm]:h-7 [&>svg:last-child]:hidden max-[560px]:size-7 max-[560px]:justify-center max-[560px]:p-0 bg-transparent! hover:bg-surface-hover!"
+							className="gap-1.5 border-0 px-2 text-sm shadow-none data-[size=sm]:h-7 [&>svg:last-child]:hidden @max-[560px]:size-7 @max-[560px]:justify-center @max-[560px]:p-0 bg-transparent! hover:bg-surface-hover!"
 							size="sm"
 							title={
 								cloudSettingsLocked
@@ -1589,7 +1645,7 @@ function ChatInputBarImpl({
 							}
 						>
 							<Brain className="size-3" />
-							<span className="max-[560px]:sr-only">
+							<span className="@max-[560px]:sr-only">
 								<SelectValue>{effortLabel}</SelectValue>
 							</span>
 						</SelectTrigger>
@@ -1605,7 +1661,7 @@ function ChatInputBarImpl({
 
 				{/* Reserve room for the model and thinking controls so a long
 				    branch name can't squeeze the model name out entirely. */}
-				<AgentComposerSettingsEnd className="max-w-[calc(100%-22rem)] max-[560px]:max-w-none">
+				<AgentComposerSettingsEnd className="max-w-[calc(100%-22rem)] @max-[560px]:max-w-none">
 					{variant === "conversation" ? (
 						<div className="flex min-w-0 items-center gap-0">
 							<div className="min-w-0 overflow-visible">
@@ -1631,7 +1687,7 @@ function ChatInputBarImpl({
 									/>
 								)}
 							</div>
-							<RulesLoadedChip />
+							<RulesLoadedChip workspaceRoot={workspaceRoot} />
 							<TokenUsageRing
 								usage={{
 									contextWindow: modelContextWindow,
@@ -2311,7 +2367,7 @@ const ModelSelector = memo(function ModelSelector({
 				</>
 			) : null}
 
-			<div className="flex min-w-0 items-center gap-0.5 max-[560px]:hidden">
+			<div className="flex min-w-0 items-center gap-0.5 @max-[560px]:hidden">
 				{/* Wide enough for the longest built-in provider names ("Rogue Agent
 				    Usage-Billing", "OpenAI ChatGPT Subscription") untruncated. */}
 				<div className="shrink-0">{renderProviderSelect("max-w-56")}</div>

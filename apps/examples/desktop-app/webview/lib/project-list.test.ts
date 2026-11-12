@@ -161,9 +161,9 @@ describe("groupProjectSessions", () => {
 			new Set(["unread", "unreadRunning"]),
 			now,
 		);
-		expect(groups.needsYou.map((x) => x.id)).toEqual(["fail", "unread"]);
+		expect(groups.needsYou.map((x) => x.id)).toEqual(["fail"]);
 		expect(groups.working.map((x) => x.id)).toEqual(["run", "unreadRunning"]);
-		expect(groups.doneThisWeek.map((x) => x.id)).toEqual(["done"]);
+		expect(groups.doneThisWeek.map((x) => x.id)).toEqual(["unread", "done"]);
 		expect(groups.older.map((x) => x.id)).toEqual(["old"]);
 	});
 });

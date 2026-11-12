@@ -9,7 +9,7 @@ import {
 	Plus,
 	Trash2,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
@@ -47,9 +47,16 @@ interface NewProviderForm {
 	apiKey: string;
 	baseUrl: string;
 	modelsSourceUrl: string;
-	headers: Record<string, string>;
+	/** Wave 10: rows carry their own id, so typing a name never re-keys the row. */
+	headers: HeaderRow[];
 	timeoutMs: string;
 	capabilities: Capability[];
+}
+
+interface HeaderRow {
+	id: number;
+	name: string;
+	value: string;
 }
 
 export function AddProviderContent({
@@ -72,10 +79,13 @@ export function AddProviderContent({
 		apiKey: "",
 		baseUrl: "",
 		modelsSourceUrl: "",
-		headers: {},
+		headers: [],
 		timeoutMs: "",
 		capabilities: ["streaming", "tools"],
 	});
+	const nextHeaderId = useRef(1);
+	const uid = useId();
+	const fieldId = (name: string) => `${uid}-${name}`;
 	const [showApiKey, setShowApiKey] = useState(false);
 	const [showAdvanced, setShowAdvanced] = useState(false);
 	const [saving, setSaving] = useState(false);
@@ -88,6 +98,16 @@ export function AddProviderContent({
 
 	const duplicateProviderId =
 		existingProviderIds.includes(normalizedProviderId);
+	const duplicateHeaderName = useMemo(() => {
+		const seen = new Set<string>();
+		for (const row of form.headers) {
+			const name = row.name.trim().toLowerCase();
+			if (!name) continue;
+			if (seen.has(name)) return true;
+			seen.add(name);
+		}
+		return false;
+	}, [form.headers]);
 	const hasManualModels = form.models.length > 0;
 	const hasModelsSource = form.modelsSourceUrl.trim().length > 0;
 	const canSave =
@@ -95,7 +115,8 @@ export function AddProviderContent({
 		form.name.trim().length > 0 &&
 		form.baseUrl.trim().length > 0 &&
 		(hasManualModels || hasModelsSource) &&
-		!duplicateProviderId;
+		!duplicateProviderId &&
+		!duplicateHeaderName;
 
 	const updateModels = (nextModels: string[]) => {
 		setForm((prev) => {
@@ -119,32 +140,27 @@ export function AddProviderContent({
 	};
 
 	const addHeader = () => {
-		setForm((prev) => ({ ...prev, headers: { ...prev.headers, "": "" } }));
-	};
-
-	const updateHeaderKey = (oldKey: string, newKey: string, idx: number) => {
-		const entries = Object.entries(form.headers);
-		const next: Record<string, string> = {};
-		entries.forEach(([key, value], index) => {
-			next[index === idx ? newKey : key] = value;
-		});
-		if (oldKey !== newKey) {
-			delete next[oldKey];
-		}
-		setForm((prev) => ({ ...prev, headers: next }));
-	};
-
-	const updateHeaderValue = (key: string, value: string) => {
+		const id = nextHeaderId.current++;
 		setForm((prev) => ({
 			...prev,
-			headers: { ...prev.headers, [key]: value },
+			headers: [...prev.headers, { id, name: "", value: "" }],
 		}));
 	};
 
-	const removeHeader = (key: string) => {
-		const next = { ...form.headers };
-		delete next[key];
-		setForm((prev) => ({ ...prev, headers: next }));
+	const updateHeader = (id: number, patch: Partial<Omit<HeaderRow, "id">>) => {
+		setForm((prev) => ({
+			...prev,
+			headers: prev.headers.map((row) =>
+				row.id === id ? { ...row, ...patch } : row,
+			),
+		}));
+	};
+
+	const removeHeader = (id: number) => {
+		setForm((prev) => ({
+			...prev,
+			headers: prev.headers.filter((row) => row.id !== id),
+		}));
 	};
 
 	const handleSave = async () => {
@@ -160,9 +176,9 @@ export function AddProviderContent({
 				baseUrl: form.baseUrl.trim(),
 				apiKey: form.apiKey.trim() || undefined,
 				headers: Object.fromEntries(
-					Object.entries(form.headers)
-						.map(([key, value]) => [key.trim(), value])
-						.filter(([key]) => key.length > 0),
+					form.headers
+						.map((row) => [row.name.trim(), row.value] as const)
+						.filter(([name]) => name.length > 0),
 				),
 				timeoutMs:
 					form.timeoutMs.trim().length > 0
@@ -191,7 +207,7 @@ export function AddProviderContent({
 				</h3>
 				<div className="grid grid-cols-1 gap-4 md:grid-cols-2">
 					<div>
-						<Label className="mb-2 block text-xs font-medium text-muted-foreground">
+						<Label className="mb-2 block text-xs font-medium text-muted-foreground" htmlFor={fieldId("id")}>
 							Provider ID
 						</Label>
 						<input
@@ -200,20 +216,23 @@ export function AddProviderContent({
 							onChange={(e) =>
 								setForm((prev) => ({ ...prev, providerId: e.target.value }))
 							}
-							placeholder="my-provider"
+							id={fieldId("id")}
+				aria-describedby={`${fieldId("id-help")}${duplicateProviderId ? ` ${fieldId("id-error")}` : ""}`}
+				aria-invalid={duplicateProviderId || undefined}
+				placeholder="my-provider"
 							className="w-full rounded-lg border border-border bg-input px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 outline-none focus:ring-1 focus:ring-ring"
 						/>
-						<p className="mt-1.5 text-xs text-muted-foreground">
-							Lowercase ID used in provider registry.
+						<p className="mt-1.5 text-xs text-muted-foreground" id={fieldId("id-help")}>
+								Lowercase ID used in provider registry.
 						</p>
 						{duplicateProviderId ? (
-							<p className="mt-1 text-xs text-destructive">
-								This provider ID already exists.
+							<p className="mt-1 text-xs text-destructive" id={fieldId("id-error")} role="alert">
+									This provider ID already exists.
 							</p>
 						) : null}
 					</div>
 					<div>
-						<Label className="mb-2 block text-xs font-medium text-muted-foreground">
+						<Label className="mb-2 block text-xs font-medium text-muted-foreground" htmlFor={fieldId("name")}>
 							Provider Name
 						</Label>
 						<input
@@ -222,7 +241,7 @@ export function AddProviderContent({
 							onChange={(e) =>
 								setForm((prev) => ({ ...prev, name: e.target.value }))
 							}
-							placeholder="My Provider"
+							id={fieldId("name")} placeholder="My Provider"
 							className="w-full rounded-lg border border-border bg-input px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 outline-none focus:ring-1 focus:ring-ring"
 						/>
 					</div>
@@ -230,7 +249,7 @@ export function AddProviderContent({
 			</div>
 
 			<div className="rounded-lg border border-border p-5">
-				<Label className="mb-2 block text-xs font-medium text-muted-foreground">
+				<Label className="mb-2 block text-xs font-medium text-muted-foreground" htmlFor={fieldId("base-url")}>
 					Base URL
 				</Label>
 				<input
@@ -239,13 +258,13 @@ export function AddProviderContent({
 					onChange={(e) =>
 						setForm((prev) => ({ ...prev, baseUrl: e.target.value }))
 					}
-					placeholder="https://api.example.com/v1"
+					id={fieldId("base-url")} placeholder="https://api.example.com/v1"
 					className="w-full rounded-lg border border-border bg-input px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 outline-none focus:ring-1 focus:ring-ring"
 				/>
 			</div>
 
 			<div className="rounded-lg border border-border p-5">
-				<Label className="mb-2 block text-xs font-medium text-muted-foreground">
+				<Label className="mb-2 block text-xs font-medium text-muted-foreground" htmlFor={fieldId("models-url")}>
 					Model Source URL (Optional)
 				</Label>
 				<input
@@ -257,7 +276,7 @@ export function AddProviderContent({
 							modelsSourceUrl: e.target.value,
 						}))
 					}
-					placeholder="https://api.example.com/v1/models"
+					id={fieldId("models-url")} placeholder="https://api.example.com/v1/models"
 					className="w-full rounded-lg border border-border bg-input px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 outline-none focus:ring-1 focus:ring-ring"
 				/>
 				<p className="mt-1.5 text-xs text-muted-foreground">
@@ -270,7 +289,7 @@ export function AddProviderContent({
 				<Label className="mb-2 block text-xs font-medium text-muted-foreground">
 					Models
 				</Label>
-				<ModelIdInput models={form.models} onChange={updateModels} />
+				<ModelIdInput ariaLabel="Model IDs" models={form.models} onChange={updateModels} />
 				<p className="mt-1.5 text-xs text-muted-foreground">
 					Add at least one model or set a Model Source URL.
 				</p>
@@ -278,11 +297,10 @@ export function AddProviderContent({
 
 			{form.models.length > 1 ? (
 				<div className="rounded-lg border border-border p-5">
-					<Label className="mb-2 block text-xs font-medium text-muted-foreground">
+					<Label className="mb-2 block text-xs font-medium text-muted-foreground" htmlFor={fieldId("default-model")}>
 						Default Model
 					</Label>
-					<select
-						value={form.defaultModel}
+					<select id={fieldId("default-model")} value={form.defaultModel}
 						onChange={(e) =>
 							setForm((prev) => ({ ...prev, defaultModel: e.target.value }))
 						}
@@ -298,7 +316,7 @@ export function AddProviderContent({
 			) : null}
 
 			<div className="rounded-lg border border-border p-5">
-				<Label className="mb-2 block text-xs font-medium text-muted-foreground">
+				<Label className="mb-2 block text-xs font-medium text-muted-foreground" htmlFor={fieldId("api-key")}>
 					API Key (Optional)
 				</Label>
 				<div className="relative">
@@ -308,7 +326,7 @@ export function AddProviderContent({
 						onChange={(e) =>
 							setForm((prev) => ({ ...prev, apiKey: e.target.value }))
 						}
-						placeholder="sk-..."
+						id={fieldId("api-key")} placeholder="sk-..."
 						className="w-full rounded-lg border border-border bg-input px-3 py-2 pr-20 font-mono text-sm text-foreground placeholder:text-muted-foreground/50 outline-none focus:ring-1 focus:ring-ring"
 					/>
 					<div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1">
@@ -343,8 +361,9 @@ export function AddProviderContent({
 				<div className="flex flex-wrap gap-2">
 					{CAPABILITY_OPTIONS.map((cap) => (
 						<Button
-							key={cap}
-							onClick={() => toggleCapability(cap)}
+							aria-pressed={form.capabilities.includes(cap)}
+								key={cap}
+								onClick={() => toggleCapability(cap)}
 							className={cn(
 								"rounded-lg border px-3 py-1.5 text-xs font-medium transition-all",
 								form.capabilities.includes(cap)
@@ -360,7 +379,8 @@ export function AddProviderContent({
 
 			<div className="rounded-lg border border-border overflow-hidden">
 				<Button
-					onClick={() => setShowAdvanced(!showAdvanced)}
+					aria-expanded={showAdvanced}
+						onClick={() => setShowAdvanced(!showAdvanced)}
 					className="flex w-full items-center justify-between px-5 py-4 text-sm font-medium transition-colors text-foreground/40"
 					variant="ghost"
 				>
@@ -376,7 +396,7 @@ export function AddProviderContent({
 				{showAdvanced ? (
 					<div className="border-t border-border px-5 py-5 flex flex-col gap-5">
 						<div>
-							<Label className="mb-2 block text-xs font-medium text-muted-foreground">
+							<Label className="mb-2 block text-xs font-medium text-muted-foreground" htmlFor={fieldId("timeout")}>
 								Timeout (ms)
 							</Label>
 							<input
@@ -388,7 +408,7 @@ export function AddProviderContent({
 										timeoutMs: e.target.value,
 									}))
 								}
-								placeholder="30000"
+								id={fieldId("timeout")} placeholder="30000"
 								className="w-full rounded-lg border border-border bg-input px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 outline-none focus:ring-1 focus:ring-ring"
 							/>
 						</div>
@@ -398,26 +418,28 @@ export function AddProviderContent({
 								Custom Headers
 							</Label>
 							<div className="flex flex-col gap-2">
-								{Object.entries(form.headers).map(([key, value], idx) => (
-									<div key={key} className="flex items-center gap-2">
+								{form.headers.map((row) => (
+									<div key={row.id} className="flex items-center gap-2">
 										<input
 											type="text"
-											value={key}
+											value={row.name}
 											onChange={(e) =>
-												updateHeaderKey(key, e.target.value, idx)
+												updateHeader(row.id, { name: e.target.value })
 											}
-											placeholder="Header name"
+											aria-label={`Header ${form.headers.indexOf(row) + 1} name`} placeholder="Header name"
 											className="flex-1 rounded-lg border border-border bg-input px-3 py-2 font-mono text-xs text-foreground placeholder:text-muted-foreground/50 outline-none focus:ring-1 focus:ring-ring"
 										/>
 										<input
 											type="text"
-											value={value}
-											onChange={(e) => updateHeaderValue(key, e.target.value)}
-											placeholder="Value"
+											value={row.value}
+											onChange={(e) =>
+												updateHeader(row.id, { value: e.target.value })
+											}
+											aria-label={`Header ${form.headers.indexOf(row) + 1} value`} placeholder="Value"
 											className="flex-1 rounded-lg border border-border bg-input px-3 py-2 font-mono text-xs text-foreground placeholder:text-muted-foreground/50 outline-none focus:ring-1 focus:ring-ring"
 										/>
 										<Button
-											onClick={() => removeHeader(key)}
+											onClick={() => removeHeader(row.id)}
 											className="rounded-md p-2 text-muted-foreground hover:text-destructive transition-colors"
 											aria-label="Remove header"
 										>
@@ -432,6 +454,11 @@ export function AddProviderContent({
 									<Plus className="h-3 w-3" />
 									Add Header
 								</Button>
+								{duplicateHeaderName ? (
+									<p className="text-xs text-destructive">
+										Header names must be different.
+									</p>
+								) : null}
 							</div>
 						</div>
 					</div>

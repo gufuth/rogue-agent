@@ -91,6 +91,8 @@ import { AccessSettings } from "./access-settings";
 import { PrivacyContent } from "./privacy-view";
 import { SpecialistsSettings } from "./specialists-settings";
 import { ToolOutputSettings } from "./tool-output-settings";
+import { BrowserSettings } from "./browser-settings";
+import { MemorySettings } from "./memory-settings";
 import { WebSearchSettings } from "./web-search-settings";
 
 // Nav categories live in ./sections so the always-mounted sidebar can import
@@ -526,6 +528,9 @@ export function SettingsView({
 				capabilities: payload.capabilities,
 			});
 			invalidateProviderCatalogCache();
+			// Wave 10: this view keeps its own copy of the list. Drop it too, or
+			// the reload below returns the old list and hides the new provider.
+			providerCatalogCache = null;
 			await loadProviderCatalog();
 			setAddingProvider(false);
 			setSelectedProviderId(payload.providerId);
@@ -648,6 +653,8 @@ export function SettingsView({
 			<RemoteEnvironmentsContent />
 		) : activeNav === "Account" ? (
 			<AccountView />
+		) : activeNav === "Memory" ? (
+			<MemorySettings />
 		) : activeNav === "Privacy" ? (
 			<PrivacyContent />
 		) : activeNav === "About" ? (
@@ -1003,6 +1010,7 @@ function GeneralSettingsContent({
 				<ToolOutputSettings />
 				<SpecialistsSettings />
 				<WebSearchSettings />
+				<BrowserSettings />
 				<div className="flex py-4 items-center justify-between gap-5 border-b max-[720px]:flex-col max-[720px]:items-stretch max-[720px]:py-4">
 					<div className="flex flex-col gap-1">
 						<p className="text-base font-semibold text-foreground">

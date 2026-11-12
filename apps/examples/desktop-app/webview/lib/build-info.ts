@@ -1,7 +1,6 @@
 /**
- * Build identifier shown in About. The package version (0.0.48) is inherited
- * from the upstream project and does not change between Rogue Agent builds,
- * so it says nothing about which installer is running. The build number is
+ * Build identifier shown in About. The product version (1.0.0 and up) changes
+ * only for a release, so it does not say which installer is running. The build number is
  * bumped by hand for each installer; the commit is baked in at build time by
  * next.config.mjs (empty when git is unavailable).
  */

@@ -4,6 +4,8 @@ import type { ChatMessage } from "@/lib/chat-schema";
 import {
 	buildToolPresentation,
 	extractSubmitSummaryText,
+	fileChangeLine,
+	readNamesLabel,
 	formatToolValue,
 	interruptedLabelParts,
 	parseToolPayload,
@@ -206,5 +208,81 @@ describe("buildGroupedToolLabel over presentations", () => {
 		expect(
 			buildGroupedToolLabel([toGroupInput(reads), toGroupInput(running)]),
 		).toBe("Read 2 files · Running 1 command");
+	});
+});
+
+describe("fileChangeLine", () => {
+	const file = (extra: Record<string, unknown>) => ({
+		type: "file" as const,
+		path: "C:/proj/src/index.html",
+		displayPath: "src/index.html",
+		...extra,
+	}) as never;
+
+	it("says one line for a created file", () => {
+		const line = fileChangeLine({
+			items: [file({ newText: "a\nb\nc\n", additions: 3, deletions: 0 })],
+		});
+		expect(line?.text).toBe("Created index.html (+3)");
+		expect(line?.path).toBe("src/index.html");
+	});
+
+	it("says one line for an edit with the counts", () => {
+		const line = fileChangeLine({
+			items: [file({ oldText: "x", newText: "y", additions: 12, deletions: 3 })],
+		});
+		expect(line?.text).toBe("Edited index.html (+12 -3)");
+	});
+
+	it("drops the minus part when nothing was removed", () => {
+		const line = fileChangeLine({
+			items: [file({ oldText: "x", newText: "y", additions: 4, deletions: 0 })],
+		});
+		expect(line?.text).toBe("Edited index.html (+4)");
+	});
+
+	it("names a Windows path by its file name only", () => {
+		const line = fileChangeLine({
+			items: [
+				file({
+					path: "C:\\proj\\src\\app.js",
+					displayPath: "C:\\proj\\src\\app.js",
+					oldText: "x",
+					newText: "y",
+					additions: 1,
+					deletions: 1,
+				}),
+			],
+		});
+		expect(line?.text).toBe("Edited app.js (+1 -1)");
+	});
+
+	it("sums several files and ignores reads", () => {
+		expect(
+			fileChangeLine({
+				items: [
+					file({ additions: 5, deletions: 1, hunks: [{ oldText: "a", newText: "b" }] }),
+					file({ displayPath: "b.ts", additions: 2, deletions: 0, hunks: [{ oldText: "", newText: "c" }] }),
+				],
+			})?.text,
+		).toBe("Changed 2 files (+7 -1)");
+		expect(fileChangeLine({ items: [file({})] })).toBeNull();
+		expect(fileChangeLine({ items: [{ type: "command", command: "ls" }] })).toBeNull();
+	});
+});
+
+describe("readNamesLabel", () => {
+	const read = (...names: string[]) =>
+		({
+			kind: "read" as const,
+			items: names.map((n) => ({ type: "file" as const, path: `C:\\proj\\${n}`, displayPath: n })),
+		}) as never;
+	it("names the files instead of counting them", () => {
+		expect(readNamesLabel(read("budget.xlsx"))).toBe("Read: budget.xlsx");
+		expect(readNamesLabel(read("a.ts", "b.ts", "c.ts", "d.ts", "e.ts"))).toBe("Read: a.ts, b.ts, c.ts and 2 more");
+	});
+	it("says nothing for a call that is not a read or names no files", () => {
+		expect(readNamesLabel({ kind: "command", items: [] } as never)).toBeNull();
+		expect(readNamesLabel(read())).toBeNull();
 	});
 });

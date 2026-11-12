@@ -8,7 +8,7 @@ import { AboutContent } from "./about-view";
 
 vi.mock("@/lib/desktop-client", () => ({
 	desktopClient: {
-		invoke: vi.fn(async () => ({ appVersion: "0.0.48" })),
+		invoke: vi.fn(async () => ({ appVersion: "1.0.0" })),
 		subscribe: vi.fn(() => () => {}),
 	},
 }));
@@ -29,11 +29,14 @@ afterEach(async () => {
 });
 
 describe("AboutContent", () => {
-	it("shows a build identifier instead of the inherited version", async () => {
+	// Wave 15 (adapted): the old test said the inherited 0.0.48 must never show.
+	// The product now has its own version (1.0.0), shown beside the build.
+	it("shows a build identifier and the product version, never the inherited one", async () => {
 		await act(async () => root.render(<AboutContent />));
 		const text = container.textContent ?? "";
 		expect(container.querySelector('[data-testid="about-build"]')?.textContent)
 			.toContain(`Build ${ROGUE_BUILD_NUMBER}`);
+		expect(text).toContain("Version 1.0.0");
 		expect(text).not.toContain("0.0.48");
 	});
 	it("names Cline only in the licenses line", async () => {

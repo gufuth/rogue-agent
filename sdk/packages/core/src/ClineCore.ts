@@ -406,8 +406,24 @@ export class ClineCore {
 	 */
 	dispose: RuntimeHost["dispose"] = async (...args) => {
 		try {
-			await this.automationService?.dispose();
-			await this.host.dispose(...args);
+			// Wave 14: close both even if the first fails, then report the first error.
+			let firstError: unknown;
+			let failed = false;
+			try {
+				await this.automationService?.dispose();
+			} catch (error) {
+				failed = true;
+				firstError = error;
+			}
+			try {
+				await this.host.dispose(...args);
+			} catch (error) {
+				if (!failed) {
+					failed = true;
+					firstError = error;
+				}
+			}
+			if (failed) throw firstError;
 		} finally {
 			this.unsubscribeBootstrapCleanup();
 			const sessionIds = [...this.activeSessionBootstraps.keys()];

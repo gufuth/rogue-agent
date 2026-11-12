@@ -42,9 +42,35 @@ async function readDiscoveryPid(): Promise<number | undefined> {
 	return (await readDiscovery())?.pid;
 }
 
-async function hasLiveSessions(): Promise<boolean> {
+/**
+ * Wave 14: busy (true), idle (false) or unknown. The core check answers false
+ * for a hub it could not reach, so an idle answer is trusted only when the hub
+ * answers a plain request at all.
+ */
+export async function classifyHubActivity(
+	busy: boolean,
+	hubAnswers: () => Promise<boolean>,
+): Promise<boolean | "unknown"> {
+	if (busy) return true;
+	return (await hubAnswers().catch(() => false)) ? false : "unknown";
+}
+
+async function hubAnswersAtAll(url: string): Promise<boolean> {
+	try {
+		const http = url.replace(/^ws(s?):/i, "http$1:");
+		await fetch(http, { signal: AbortSignal.timeout(2_000) });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+async function hasLiveSessions(): Promise<boolean | "unknown"> {
 	const record = await readDiscovery();
-	return record?.url ? await hubHasLiveSessions(record) : false;
+	// A record without an address cannot be asked: unknown, not idle.
+	if (!record?.url) return "unknown";
+	const busy = await hubHasLiveSessions(record);
+	return await classifyHubActivity(busy, () => hubAnswersAtAll(record.url));
 }
 
 function stopHubWithCli(
@@ -92,6 +118,7 @@ export async function claimDesktopHub() {
 		selfPid: process.pid,
 		env: process.env,
 		readDiscoveryPid,
+		isPidAlive,
 	});
 }
 

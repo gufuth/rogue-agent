@@ -9,8 +9,9 @@
  * de-duplicates on that key, so a second window listening to the same events
  * books nothing extra.
  */
+import { mirrorSpendGuard } from "./spend-guard-mirror";
 import { desktopClient, isTauriAvailable } from "@/lib/desktop-client";
-import { routingSettingsStore } from "./settings-store";
+import { resendEngineRetryOnReconnect, routingSettingsStore } from "./settings-store";
 import { createSpendLedger, type SpendLedger } from "./spend-ledger";
 
 type Subscribe = (
@@ -156,10 +157,27 @@ export function watchDesktopSpendBooking(): () => void {
 	} catch {
 		storage = null;
 	}
-	return watchSpendBooking({
+	const ledger = createSpendLedger({ storage, shared: true });
+	// Wave 11: the helper checks the daily limit itself before compaction and
+	// team starts, so it is told the limit and today's spend.
+	const stopMirror = mirrorSpendGuard({
+		ledger,
+		settings: routingSettingsStore,
+		invoke: (command, args) => desktopClient.invoke(command, args),
+		// A restarted helper has no figure: send it again on every reconnect.
+		subscribeConnection: (handler) =>
+			desktopClient.subscribeTransportState((state) => handler(state === "connected")),
+	});
+	// Wave 17: the same for the "Automatic retry" switch.
+	const stopRetryResend = resendEngineRetryOnReconnect(
+		routingSettingsStore,
+		(handler) =>
+			desktopClient.subscribeTransportState((state) => handler(state === "connected")),
+	);
+	const stopBooking = watchSpendBooking({
 		subscribe: (eventName, handler) =>
 			desktopClient.subscribe(eventName, handler),
-		ledger: createSpendLedger({ storage }),
+		ledger,
 		cap: {
 			limitUsd: () => routingSettingsStore.get().dailySpendLimitUsd,
 			foregroundSessionId: () => foregroundSessionId,
@@ -175,4 +193,9 @@ export function watchDesktopSpendBooking(): () => void {
 			},
 		},
 	});
+	return () => {
+		stopMirror();
+		stopRetryResend();
+		stopBooking();
+	};
 }

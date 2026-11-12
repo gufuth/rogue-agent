@@ -18,6 +18,32 @@ export type DesktopThread = {
 	initialPromptDraft?: string;
 };
 
+/**
+ * The session a thread's pane should attach to when it mounts. A task started
+ * in this window has no history record of its own, so going away and back used
+ * to mount an empty pane and drop the running task. It reattaches by its bound
+ * session id instead. Only a thread that never started a session is a draft
+ * the pane may reset.
+ */
+export function paneSessionForThread(
+	thread: DesktopThread,
+	liveRecord: SessionHistoryItem | undefined,
+): SessionHistoryItem | undefined {
+	if (thread.historySession) return thread.historySession;
+	if (!thread.hasStarted || !thread.sessionId) return undefined;
+	if (liveRecord) return liveRecord;
+	return {
+		sessionId: thread.sessionId,
+		status: "running",
+		provider: "",
+		model: "",
+		cwd: "",
+		workspaceRoot: "",
+		environmentId: thread.environmentId,
+		startedAt: new Date(0).toISOString(),
+	};
+}
+
 export type DesktopAppLocation<SettingsSection extends string> = {
 	activeThreadId: string;
 	settingsSection: SettingsSection;

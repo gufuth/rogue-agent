@@ -136,8 +136,12 @@ export function getDesktopFeatureFlagsService(options?: {
 }): FeatureFlagsService {
 	if (!desktopFeatureFlagsService) {
 		const apiKey = process.env.TELEMETRY_SERVICE_API_KEY;
+		// The remote flag service is a network call out, so it follows the same
+		// opt-in as telemetry (observability.ts). Off by default.
+		const telemetryOptIn = process.env.ROGUE_AGENT_TELEMETRY === "1";
 		const provider =
 			apiKey &&
+			telemetryOptIn &&
 			process.env.IS_TEST !== "true" &&
 			process.env.E2E_TEST !== "true"
 				? new PostHogFeatureFlagsProvider({

@@ -1,5 +1,17 @@
 # Cline Desktop Changelog
 
+## 1.0.0
+
+- First numbered Rogue Agent release. The version is now 1.0.0 and shows on the About screen
+- A send that loses its connection is checked against the chat before it is called sent or lost
+- Stopping a task now also stops tools that were running side by side, and cancels a running /compact
+- Turning Full access off now reaches chats that are already open
+- The Routing "Automatic retry" switch now reaches the running engine
+- "Continue with another model" works after Stop, and a model takeover never moves into another chat
+- The session cost no longer shrinks in very long chats
+- Tool server header values are hidden on the tool server list
+- About has an "If something breaks" section
+
 ## 0.0.48
 
 - GPT-6 models (such as `gpt-6-sol` and `gpt-6.1-sol`) work on OpenAI and Azure OpenAI-compatible endpoints. Before, every request was rejected because Cline sent `max_tokens` instead of `max_completion_tokens`

@@ -16,6 +16,7 @@ import {
 	type McpOAuthProviderContext,
 } from "./oauth";
 import { augmentMcpTimeoutError, resolveMcpRequestTimeoutMs } from "./timeout";
+import { planStdioSpawn } from "./windows-launcher";
 import type {
 	McpServerClient,
 	McpServerClientFactory,
@@ -141,19 +142,36 @@ function encodeFramedMessage(message: Record<string, unknown>): Buffer {
 
 type StdioProtocolMode = "newline" | "framed";
 
-class FramedMessageParser {
-	private buffer = "";
-	private readonly decoder = new StringDecoder("utf8");
+/** Wave 14: most input held for one unfinished message from an MCP server. */
+export const MCP_MAX_MESSAGE_BYTES = 32 * 1024 * 1024;
+export const MCP_MAX_HEADER_BYTES = 16 * 1024;
+
+/**
+ * Parser for Content-Length framed stdio messages. Exported for tests.
+ *
+ * `Content-Length` counts UTF-8 bytes, not characters, so this works on raw
+ * bytes: buffer, find the ASCII header, slice exactly N bytes, and only then
+ * decode. Decoding first and slicing by string length stalls on (or eats part
+ * of the next frame after) any body with accents, CJK text or emoji.
+ */
+export class FramedMessageParser {
+	private buffer: Buffer = Buffer.alloc(0);
 
 	push(chunk: Buffer): string[] {
-		this.buffer += this.decoder.write(chunk);
+		this.buffer =
+			this.buffer.length === 0 ? chunk : Buffer.concat([this.buffer, chunk]);
 		const messages: string[] = [];
 		while (true) {
 			const separatorIndex = this.buffer.indexOf("\r\n\r\n");
 			if (separatorIndex < 0) {
+				if (this.buffer.length > MCP_MAX_HEADER_BYTES) {
+					throw new Error(
+						"Invalid MCP stdio frame: header is too large without an end.",
+					);
+				}
 				break;
 			}
-			const headerText = this.buffer.slice(0, separatorIndex);
+			const headerText = this.buffer.toString("latin1", 0, separatorIndex);
 			const contentLengthMatch = headerText.match(
 				/(?:^|\r\n)Content-Length:\s*(\d+)(?:\r\n|$)/i,
 			);
@@ -163,19 +181,24 @@ class FramedMessageParser {
 				);
 			}
 			const contentLength = Number.parseInt(contentLengthMatch[1], 10);
+			if (!(contentLength <= MCP_MAX_MESSAGE_BYTES)) {
+				throw new Error(
+					`Invalid MCP stdio frame: message of ${contentLengthMatch[1]} bytes is too large.`,
+				);
+			}
 			const bodyStart = separatorIndex + 4;
 			const bodyEnd = bodyStart + contentLength;
 			if (this.buffer.length < bodyEnd) {
 				break;
 			}
-			messages.push(this.buffer.slice(bodyStart, bodyEnd));
-			this.buffer = this.buffer.slice(bodyEnd);
+			messages.push(this.buffer.toString("utf8", bodyStart, bodyEnd));
+			this.buffer = this.buffer.subarray(bodyEnd);
 		}
 		return messages;
 	}
 }
 
-class NewlineMessageParser {
+export class NewlineMessageParser {
 	private buffer = "";
 	private readonly decoder = new StringDecoder("utf8");
 
@@ -186,6 +209,11 @@ class NewlineMessageParser {
 		while (true) {
 			const newlineIndex = this.buffer.indexOf("\n");
 			if (newlineIndex < 0) {
+				if (this.buffer.length > MCP_MAX_MESSAGE_BYTES) {
+					throw new Error(
+						"Invalid MCP stdio message: a line is too large without an end.",
+					);
+				}
 				break;
 			}
 			const line = this.buffer.slice(0, newlineIndex).trim();
@@ -415,19 +443,28 @@ class StdioMcpClient implements McpServerClient {
 		this.clearStdinFailureTimer();
 		this.protocolMode = protocolMode;
 
+		const childEnv = {
+			...process.env,
+			...(transport.env ?? {}),
+		};
+		// No shell: arguments reach the server as literal argv entries. Windows
+		// .cmd/.bat launchers go through a narrow, tested cmd.exe command line
+		// (see windows-launcher.ts) instead of `shell: true`.
+		const plan = planStdioSpawn(transport.command, transport.args ?? [], {
+			env: childEnv,
+		});
 		const platformOptions =
 			process.platform === "win32"
 				? {
 						windowsHide: true,
-						shell: true,
+						...(plan.windowsVerbatimArguments
+							? { windowsVerbatimArguments: true }
+							: {}),
 					}
 				: {};
-		const child = spawn(transport.command, transport.args ?? [], {
+		const child = spawn(plan.file, plan.args, {
 			cwd: transport.cwd,
-			env: {
-				...process.env,
-				...(transport.env ?? {}),
-			},
+			env: childEnv,
 			stdio: ["pipe", "pipe", "pipe"],
 			...platformOptions,
 		});
@@ -596,6 +633,16 @@ class StdioMcpClient implements McpServerClient {
 						const pending = this.takePending(id);
 						if (!pending) {
 							return;
+						}
+						// Wave 14: tell the server to stop working on it now, as the
+						// protocol says, instead of leaving the operation running.
+						try {
+							this.notify("notifications/cancelled", {
+								requestId: id,
+								reason: "The request was stopped.",
+							});
+						} catch {
+							// the server is already gone; nothing is left to cancel
 						}
 						const error =
 							signal.reason instanceof Error

@@ -11,6 +11,7 @@ import {
 	Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { describeHeadersForDisplay } from "./mcp-display";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -48,6 +49,12 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { desktopClient } from "@/lib/desktop-client";
+import {
+	parseArgsText,
+	parseHeadersText,
+	stringifyArgs,
+	stringifyHeaders,
+} from "@/lib/mcp-form-text";
 import { cn } from "@/lib/utils";
 import {
 	MarketplaceEntrySetupDetails,
@@ -129,43 +136,6 @@ type McpServerFormState = {
 	metadataText: string;
 };
 
-function splitCsv(text: string): string[] {
-	return text
-		.split(",")
-		.map((value) => value.trim())
-		.filter((value) => value.length > 0);
-}
-
-function parseKeyValuePairs(text: string): Record<string, string> | undefined {
-	const pairs = splitCsv(text);
-	if (pairs.length === 0) {
-		return undefined;
-	}
-	const out: Record<string, string> = {};
-	for (const pair of pairs) {
-		const idx = pair.indexOf("=");
-		if (idx <= 0) {
-			continue;
-		}
-		const key = pair.slice(0, idx).trim();
-		const value = pair.slice(idx + 1).trim();
-		if (!key) {
-			continue;
-		}
-		out[key] = value;
-	}
-	return Object.keys(out).length > 0 ? out : undefined;
-}
-
-function stringifyKeyValuePairs(input?: Record<string, string>): string {
-	if (!input) {
-		return "";
-	}
-	return Object.entries(input)
-		.map(([key, value]) => `${key}=${value}`)
-		.join(", ");
-}
-
 function stringifyRedactedKeyValuePairs(
 	input?: Record<string, string>,
 ): string {
@@ -196,11 +166,11 @@ function createServerFormState(existing?: McpServer): McpServerFormState {
 		previousName: existing?.name ?? "",
 		transportType: existing?.transportType ?? "stdio",
 		command: existing?.command ?? "",
-		argsText: existing?.args?.join(", ") ?? "",
+		argsText: stringifyArgs(existing?.args),
 		cwd: existing?.cwd ?? "",
 		envEntries: createEnvEntries(existing?.env),
 		url: existing?.url ?? "",
-		headersText: stringifyKeyValuePairs(existing?.headers),
+		headersText: stringifyHeaders(existing?.headers),
 		disabled: existing?.disabled ?? false,
 		metadataText:
 			existing?.metadata === undefined
@@ -437,7 +407,7 @@ export function McpServersContent({
 			if (!command) {
 				throw new Error("Command is required for local servers.");
 			}
-			const args = splitCsv(form.argsText);
+			const args = parseArgsText(form.argsText);
 			return {
 				name,
 				previousName: form.previousName.trim() || undefined,
@@ -454,12 +424,16 @@ export function McpServersContent({
 		if (!url) {
 			throw new Error("Server URL is required for remote servers.");
 		}
+		const parsedHeaders = parseHeadersText(form.headersText);
+		if (parsedHeaders.errors.length > 0) {
+			throw new Error(parsedHeaders.errors.join(" "));
+		}
 		return {
 			name,
 			previousName: form.previousName.trim() || undefined,
 			transportType: form.transportType,
 			url,
-			headers: parseKeyValuePairs(form.headersText),
+			headers: parsedHeaders.headers,
 			disabled: form.disabled,
 			metadata,
 		} satisfies McpServerUpsertInput;
@@ -628,7 +602,7 @@ export function McpServersContent({
 			{server.headers && Object.keys(server.headers).length > 0 && (
 				<p>
 					<span className="text-muted-foreground/70">Headers:</span>{" "}
-					{stringifyKeyValuePairs(server.headers)}
+					{describeHeadersForDisplay(server.headers)}
 				</p>
 			)}
 		</div>
@@ -983,7 +957,7 @@ export function McpServersContent({
 									/>
 								</div>
 								<div className="grid gap-2">
-									<Label htmlFor="mcp-args">Args</Label>
+									<Label htmlFor="mcp-args">Args (one per line)</Label>
 									<Textarea
 										id="mcp-args"
 										value={formState.argsText}
@@ -993,7 +967,7 @@ export function McpServersContent({
 												argsText: event.target.value,
 											}))
 										}
-										placeholder="-y, @modelcontextprotocol/server-github"
+										placeholder={"-y\n@modelcontextprotocol/server-github"}
 									/>
 								</div>
 								<div className="grid gap-2">
@@ -1061,7 +1035,7 @@ export function McpServersContent({
 									/>
 								</div>
 								<div className="grid gap-2">
-									<Label htmlFor="mcp-headers">Headers</Label>
+									<Label htmlFor="mcp-headers">Headers (one per line)</Label>
 									<Textarea
 										id="mcp-headers"
 										value={formState.headersText}
@@ -1071,7 +1045,7 @@ export function McpServersContent({
 												headersText: event.target.value,
 											}))
 										}
-										placeholder="Authorization=Bearer token"
+										placeholder={"Authorization=Bearer token"}
 									/>
 								</div>
 								<div className="grid gap-2">

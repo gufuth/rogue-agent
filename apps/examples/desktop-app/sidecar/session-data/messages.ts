@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, readFileSync, renameSync } from "node:fs";
+import { basename } from "node:path";
+import { writeFileAtomicSync } from "../atomic-write";
 import {
 	getUserRunSpan,
 	projectSessionMessagesForDisplay,
@@ -8,6 +9,7 @@ import {
 import {
 	isGeneratedMedia,
 	type MessageWithMetadata,
+	redactSecretText,
 	validateImageMedia,
 } from "@cline/shared";
 import {
@@ -166,24 +168,83 @@ function extractImageBlock(
 		: undefined;
 }
 
+export type PersistedChatInspection =
+	| { status: "missing" }
+	| { status: "ok"; messages: MessageWithMetadata[] }
+	| { status: "corrupt"; path: string; reason: string };
+
+/** Tells a chat with no saved history apart from one whose file is damaged. */
+export function inspectPersistedChatMessages(
+	sessionId: string,
+): PersistedChatInspection {
+	const path = sharedSessionMessagesPath(sessionId);
+	if (!existsSync(path)) {
+		return { status: "missing" };
+	}
+	try {
+		const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
+		// Wave 14: valid JSON with the wrong shape is damage, not an empty chat.
+		const list = Array.isArray(parsed)
+			? parsed
+			: parsed && typeof parsed === "object"
+				? (parsed as { messages?: unknown }).messages
+				: undefined;
+		if (!Array.isArray(list)) {
+			throw new Error("the saved history does not have a list of messages");
+		}
+		for (const [index, entry] of list.entries()) {
+			if (
+				!entry ||
+				typeof entry !== "object" ||
+				Array.isArray(entry) ||
+				typeof (entry as { role?: unknown }).role !== "string"
+			) {
+				throw new Error(`message ${index + 1} is not a chat message`);
+			}
+		}
+		return { status: "ok", messages: list as MessageWithMetadata[] };
+	} catch (error) {
+		return {
+			status: "corrupt",
+			path,
+			reason: error instanceof Error ? error.message : String(error),
+		};
+	}
+}
+
 export function readPersistedChatMessages(
 	sessionId: string,
 ): MessageWithMetadata[] | null {
-	const path = sharedSessionMessagesPath(sessionId);
-	if (!existsSync(path)) {
-		return null;
+	const result = inspectPersistedChatMessages(sessionId);
+	return result.status === "ok" ? result.messages : null;
+}
+
+export class HistoryUnreadableError extends Error {
+	constructor(
+		readonly keptCopy: string,
+		readonly reason: string,
+	) {
+		super(
+			`This chat's saved history is damaged and could not be read (${reason}). Nothing was deleted: a copy was kept as ${keptCopy}. Start a new chat, or send that file to whoever maintains the app.`,
+		);
+		this.name = "HistoryUnreadableError";
 	}
-	try {
-		const parsed = JSON.parse(readFileSync(path, "utf8")) as
-			| { messages?: MessageWithMetadata[] }
-			| MessageWithMetadata[];
-		if (Array.isArray(parsed)) {
-			return parsed;
-		}
-		return Array.isArray(parsed.messages) ? parsed.messages : [];
-	} catch {
-		return null;
-	}
+}
+
+/**
+ * Read a chat's saved history so the chat can be resumed. A missing history
+ * means a new chat (undefined). A damaged one is moved aside, never left in
+ * place for an empty chat to overwrite, and reported with a plain message.
+ */
+export function readChatHistoryForResume(
+	sessionId: string,
+): MessageWithMetadata[] | undefined {
+	const result = inspectPersistedChatMessages(sessionId);
+	if (result.status === "missing") return undefined;
+	if (result.status === "ok") return result.messages;
+	const kept = `${result.path}.corrupt-${Date.now().toString(36)}`;
+	renameSync(result.path, kept);
+	throw new HistoryUnreadableError(basename(kept), result.reason);
 }
 
 export function persistUsageInMessages(
@@ -743,17 +804,125 @@ export function readSessionMessagesSync(
 	return out;
 }
 
+/**
+ * Where the shared masking changed a text, as [start, end) pairs in the
+ * original. Found by lining the original up against the masked copy, so the
+ * list of key shapes stays in one place (the shared masking function).
+ */
+export function maskedRanges(original: string): Array<[number, number]> {
+	const masked = redactSecretText(original);
+	const ranges: Array<[number, number]> = [];
+	if (masked === original) return ranges;
+	let i = 0;
+	let j = 0;
+	while (i < original.length && j < masked.length) {
+		if (original[i] === masked[j]) {
+			i += 1;
+			j += 1;
+			continue;
+		}
+		if (!masked.startsWith("[REDACTED]", j)) break;
+		const after = masked.slice(j + "[REDACTED]".length);
+		const probe = after.slice(0, 12);
+		let end = original.length;
+		if (probe) {
+			const found = original.indexOf(probe, i + 1);
+			if (found >= 0) end = found;
+		}
+		ranges.push([i, end]);
+		i = end;
+		j += "[REDACTED]".length;
+	}
+	return ranges;
+}
+
+const NON_TEXT_KEYS = new Set([
+	"role",
+	"type",
+	"id",
+	"name",
+	"toolCallId",
+	"tool_use_id",
+	"toolUseId",
+	"model",
+	"provider",
+	"mediaType",
+	"ts",
+]);
+
+type TextSlot = {
+	holder: Record<string, unknown> | unknown[];
+	key: string | number;
+};
+
+/** Every free-text string in the messages, in reading order. */
+function collectTextSlots(
+	node: unknown,
+	out: TextSlot[],
+	seen: Set<object> = new Set(),
+): void {
+	if (!node || typeof node !== "object" || seen.has(node)) return;
+	seen.add(node);
+	const holder = node as Record<string, unknown> | unknown[];
+	const keys = Array.isArray(holder)
+		? holder.map((_, i) => i)
+		: Object.keys(holder);
+	for (const key of keys) {
+		if (typeof key === "string" && NON_TEXT_KEYS.has(key)) continue;
+		const value = (holder as Record<string | number, unknown>)[key];
+		if (typeof value === "string") out.push({ holder, key });
+		else collectTextSlots(value, out, seen);
+	}
+}
+
+/**
+ * Wave 14: mask the whole transcript, not one message at a time. The text of
+ * every message is read as one stream, so a key that was cut across two
+ * messages is still found and removed from both. Returns a masked copy.
+ */
+export function maskTranscriptSecrets(messages: unknown[]): unknown[] {
+	const copy = structuredClone(messages);
+	const slots: TextSlot[] = [];
+	collectTextSlots(copy, slots);
+	const texts = slots.map(
+		(slot) =>
+			(slot.holder as Record<string | number, unknown>)[slot.key] as string,
+	);
+	const ranges = maskedRanges(texts.join(""));
+	if (ranges.length === 0) return copy;
+	let offset = 0;
+	slots.forEach((slot, index) => {
+		const text = texts[index] as string;
+		const start = offset;
+		const end = offset + text.length;
+		offset = end;
+		let next = "";
+		let cursor = 0;
+		for (const [from, to] of ranges) {
+			if (to <= start || from >= end) continue;
+			const localFrom = Math.max(from, start) - start;
+			const localTo = Math.min(to, end) - start;
+			next += text.slice(cursor, localFrom);
+			// The mask goes in the piece where the key starts.
+			if (from >= start) next += "[REDACTED]";
+			cursor = localTo;
+		}
+		next += text.slice(cursor);
+		(slot.holder as Record<string | number, unknown>)[slot.key] = next;
+	});
+	return copy;
+}
+
 export function persistSessionMessages(
 	sessionId: string,
 	persistedMessages: unknown[],
 ) {
 	const writePath = sharedSessionMessagesWritePath(sessionId);
-	mkdirSync(dirname(writePath), { recursive: true });
-	writeFileSync(
+	writeFileAtomicSync(
 		writePath,
 		JSON.stringify(
 			{
-				messages: persistedMessages,
+				messages: maskTranscriptSecrets(persistedMessages),
 				ts: nowMs(),
 			},
 			null,

@@ -12,8 +12,27 @@ import {
 import type { RoutingEvent } from "@/lib/routing/types";
 import { formatRoutingEventCost } from "@/lib/routing/format-cost";
 
-const usd = (value: number) =>
-	`$${value.toFixed(Math.abs(value) < 1 ? 3 : 2)}`;
+import {
+	formatSpendToday,
+	formatSpendUsd as usd,
+} from "@/lib/routing/spend-today";
+
+/** Plain words for each routing event, used when it carries no notice of its own. */
+const ROUTING_EVENT_PLAIN: Record<RoutingEvent["type"], string> = {
+	"session-routed": "Picked a model for this chat.",
+	"error-classified": "The model hit a problem.",
+	"retry-offered": "Offered to try again.",
+	"retry-started": "Tried again.",
+	"model-unavailable": "The model was not available.",
+	"takeover-offered": "Offered to switch to another model.",
+	takeover: "Switched to another model.",
+	"model-switched": "Switched model.",
+	"takeover-blocked": "Could not switch models.",
+	"spend-limit-reached": "Stopped at the daily spend limit.",
+	cancelled: "Stopped.",
+	"provider-retried": "Resent the request after a hiccup.",
+	"provider-filtered": "The provider blocked the answer.",
+};
 
 /** Plain label for who started an event: "automatic" for app/SDK retries. */
 export function initiatorLabel(initiator: RoutingEvent["initiator"]): string {
@@ -31,11 +50,14 @@ export function SpendMeter({
 	dailyLimitUsd,
 	totalBudgetUsd,
 	onOpenSettings,
+	historyNotSaved = false,
 }: {
 	spend: SpendSnapshot | null;
 	dailyLimitUsd: number | null;
 	totalBudgetUsd: number | null;
 	onOpenSettings?: () => void;
+	/** The browser refused to store spend; the figure covers this session only. */
+	historyNotSaved?: boolean;
 }) {
 	const today = spend?.todayUsd ?? 0;
 	const source = spendSourceLabel(spend);
@@ -54,8 +76,11 @@ export function SpendMeter({
 			: "";
 	const label =
 		dailyLimitUsd === null
-			? `${usd(today)} today (no cap)`
-			: `${usd(today)} / ${usd(dailyLimitUsd)} today`;
+			? `${formatSpendToday(spend)} (no cap)`
+			: formatSpendToday(spend, dailyLimitUsd);
+	const unsavedNote = historyNotSaved
+		? " Spend history is not being saved, so this figure may reset when the app closes."
+		: "";
 	const tooltip =
 		source === "from OpenRouter"
 			? "Cost as reported by OpenRouter for each call."
@@ -64,15 +89,18 @@ export function SpendMeter({
 				: `Mostly as reported by OpenRouter; ${usd(spend?.todayEstimatedUsd ?? 0)} of it was estimated from model prices.`;
 	return (
 		<button
-			aria-label={`Spend ${label}, ${source}.${lifetime} Open routing settings.`}
+			aria-label={`Spend ${label}, ${source}.${lifetime}${unsavedNote} Open routing settings.`}
 			className={`shrink-0 rounded-md px-2 py-1 font-mono text-xs transition-colors hover:bg-surface-hover ${tone}`}
 			data-spend-source={source}
 			data-testid="spend-meter"
 			onClick={onOpenSettings}
-			title={`${tooltip}${lifetime}`}
+			title={`${tooltip}${lifetime}${unsavedNote}`}
 			type="button"
 		>
 			{label} <span className="opacity-70">{source}</span>
+			{historyNotSaved ? (
+				<span className="ml-1 text-[var(--ra-risk)]">not saved</span>
+			) : null}
 		</button>
 	);
 }
@@ -152,13 +180,13 @@ export function ContinueWithAnotherModel({
 	// the routing details instead of taking a row of its own (RoutingFooterRow).
 	return (
 		<Button
-			className="ml-auto h-7 shrink-0 px-2.5 text-xs"
+			className="ml-auto h-6 shrink-0 px-2 text-[12px] text-calm-t3 hover:text-calm-t1"
 			data-testid="continue-another-model"
 			onClick={onContinue}
 			size="sm"
 			title="Hands this task, with its history, to the next model. Use it if the answer was a refusal or went nowhere."
 			type="button"
-			variant="outline"
+			variant="ghost"
 		>
 			Continue with another model
 		</Button>
@@ -205,19 +233,25 @@ export function RoutingDiagnostics({
 	if (events.length === 0) return null;
 	return (
 		<details
-			className="min-w-0 flex-1 basis-60 py-1 text-xs text-muted-foreground"
+			className="min-w-0 flex-1 basis-60 py-0.5 text-[12px] text-calm-t3"
 			data-testid="routing-diagnostics"
 		>
-			<summary className="cursor-pointer select-none">
-				Routing details ({events.length}) - {currentProvider} / {currentModel}
+			<summary
+				className="cursor-pointer select-none"
+				title="What the app did on its own: retries, model switches and spend stops."
+			>
+				What the app did on its own ({events.length})
 			</summary>
-			<ul className="mt-1 space-y-1 font-mono">
+			<p className="mt-1">
+				Model in use: {currentProvider} / {currentModel}
+			</p>
+			<ul className="mt-1 space-y-1">
 				{events.map((event) => (
 					<li key={event.id}>
-						{new Date(event.at).toLocaleTimeString()} {event.type} (
-						{event.reason}, {initiatorLabel(event.initiator)})
+						{new Date(event.at).toLocaleTimeString()}{" "}
+						{event.notice ?? ROUTING_EVENT_PLAIN[event.type]}
 						{event.previous || event.next
-							? ` ${event.previous?.modelId ?? "-"} -> ${event.next?.modelId ?? "-"}`
+							? ` (${event.previous?.modelId ?? "none"} to ${event.next?.modelId ?? "none"})`
 							: ""}
 						{event.usage?.costUsd !== undefined
 							? ` ${formatRoutingEventCost(
@@ -229,9 +263,9 @@ export function RoutingDiagnostics({
 									)}`
 							: ""}
 						{event.error
-							? ` [${event.error.kind}${event.error.status ? ` ${event.error.status}` : ""}]`
+							? ` Problem: ${event.error.kind}${event.error.status ? ` (${event.error.status})` : ""}.`
 							: ""}
-						{event.notice ? ` - ${event.notice}` : ""}
+						{event.initiator === "auto" ? " The app did this itself." : ""}
 					</li>
 				))}
 			</ul>

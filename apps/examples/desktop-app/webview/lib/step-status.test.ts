@@ -7,7 +7,7 @@ describe("stepLabelForTool", () => {
 		["editor", "Editing files"],
 		["apply_patch", "Editing files"],
 		["run_commands", "Running a command"],
-		["search_codebase", "Searching the code"],
+		["search_codebase", "Searching the project's files"],
 		["search_web", "Searching the web"],
 		["fetch_web_content", "Fetching a web page"],
 		["RUN_COMMANDS", "Running a command"],

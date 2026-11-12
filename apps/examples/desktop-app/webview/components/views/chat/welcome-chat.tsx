@@ -31,6 +31,10 @@ import {
 import { desktopClient } from "@/lib/desktop-client";
 import { AGENDA_UI_ENABLED } from "@/lib/feature-flags";
 import { invalidateProviderCatalogCache } from "@/lib/provider-model-catalog";
+import {
+	WELCOME_HEADLINES,
+	welcomeHeadlineForOpening,
+} from "@/lib/welcome-headline";
 import { type WelcomeLine, welcomeLineForToday } from "@/lib/welcome-line";
 import type { WorkIn } from "@/lib/work-in-selection";
 import {
@@ -146,6 +150,11 @@ export function WelcomeScreen({
 	useEffect(() => {
 		setWelcomeLine(characterLines ? welcomeLineForToday() : null);
 	}, [characterLines]);
+	// The headline rotates on every opening, not once a day.
+	const [headline, setHeadline] = useState(WELCOME_HEADLINES[0]);
+	useEffect(() => {
+		if (active) setHeadline(welcomeHeadlineForOpening());
+	}, [active]);
 	const { user, activeOrganization, refreshAccount } = useAccount();
 	const cloudScope = user
 		? JSON.stringify([
@@ -408,6 +417,8 @@ export function WelcomeScreen({
 		AGENDA_UI_ENABLED && active && workspaceRoot.trim().length > 0,
 	);
 	const [runningTaskId, setRunningTaskId] = useState<string | null>(null);
+	// A task that could not start or open says so; it is never dropped silently.
+	const [taskActionError, setTaskActionError] = useState<string | null>(null);
 	const [reviewTask, setReviewTask] = useState<AgendaTaskRecord | null>(null);
 	const quickActionTasks = useMemo(
 		() => agenda.tasks.filter((task) => !isAgendaTaskExpired(task)).slice(0, 4),
@@ -427,12 +438,13 @@ export function WelcomeScreen({
 	);
 
 	const handleTaskAction = useCallback(
-		async (task: AgendaTaskRecord) => {
+		async (task: AgendaTaskRecord): Promise<boolean> => {
 			setRunningTaskId(task.taskId);
+			setTaskActionError(null);
 			try {
 				if (task.status === "in_progress" && task.lastSessionId) {
 					await onOpenSession?.(task.lastSessionId);
-					return;
+					return true;
 				}
 				let runnable = task;
 				if (runnable.status === "pending_approval") {
@@ -440,7 +452,7 @@ export function WelcomeScreen({
 				}
 				if (runnable.status === "in_progress" && runnable.lastSessionId) {
 					await onOpenSession?.(runnable.lastSessionId);
-					return;
+					return true;
 				}
 				if (runnable.status === "approved" || runnable.status === "failed") {
 					const started = await agenda.runTask(runnable);
@@ -448,8 +460,12 @@ export function WelcomeScreen({
 						await onOpenSession?.(started.lastSessionId);
 					}
 				}
-			} catch {
-				// useAgendaTasks renders the command failure with the quick actions.
+				return true;
+			} catch (error) {
+				setTaskActionError(
+					`Could not open "${task.title}": ${error instanceof Error ? error.message : String(error)}`,
+				);
+				return false;
 			} finally {
 				setRunningTaskId(null);
 			}
@@ -523,12 +539,7 @@ export function WelcomeScreen({
 							variant="hero"
 						/>
 						<div className="ra-welcome-hero__text">
-							<h1 className="ra-welcome-hero__title">
-								What should I take care of?
-							</h1>
-							<p className="ra-welcome-hero__sub" data-testid="welcome-sub">
-								Hand me the task. Go do something else.
-							</p>
+							<h1 className="ra-welcome-hero__title">{headline}</h1>
 							{welcomeLine ? (
 								<p
 									className="ra-welcome-hero__line"
@@ -536,41 +547,6 @@ export function WelcomeScreen({
 									data-welcome-line-id={welcomeLine.id}
 								>
 									{welcomeLine.text}
-								</p>
-							) : null}
-						</div>
-
-						<div className="flex min-w-0 flex-wrap items-center gap-2">
-							{environmentSelector}
-							<WelcomeWorkspaceControls
-								cloudBranch={cloudBranch}
-								cloudControlsHidden={showCloudOnboarding}
-								cloudEnabled={cloudAgentsEnabled}
-								currentBranch={gitBranch}
-								executionTarget={executionTarget}
-								onCloudBranchChange={onCloudBranchChange}
-								onListCloudBranches={listCloudBranches}
-								onListCloudRepositories={listCloudRepositories}
-								onListGitBranches={onListGitBranches}
-								onOpenExternalUrl={connectGitHub}
-								onPickWorkspaceDirectory={pickWorkspaceDirectory}
-								onRefreshWorkspaces={refreshWorkspaces}
-								onRepoUrlChange={onRepoUrlChange}
-								onSignIn={signIn}
-								onSelectChat={selectChat}
-								onSwitchGitBranch={onSwitchGitBranch}
-								onSwitchWorkspace={switchWorkspace}
-								repoUrl={repoUrl}
-								signedIn={signedIn}
-								signingIn={signingIn}
-								onWorkInChange={onWorkInChange}
-								workIn={workIn}
-								workspaceRoot={workspaceRoot}
-								workspaces={workspaces}
-							/>
-							{signInError ? (
-								<p className="mt-2 text-xs text-destructive">
-									Sign in failed: {signInError}
 								</p>
 							) : null}
 						</div>
@@ -599,6 +575,46 @@ export function WelcomeScreen({
 			}
 			welcomeFooter={
 				<>
+					{/* Where it runs, which folder and branch: still one click away, but
+					    a quiet row under the composer instead of a toolbar over the
+					    headline. */}
+					<div
+						className="ra-welcome-context cline-view-enter"
+						data-testid="welcome-context"
+					>
+						{environmentSelector}
+						<WelcomeWorkspaceControls
+							cloudBranch={cloudBranch}
+							cloudControlsHidden={showCloudOnboarding}
+							cloudEnabled={cloudAgentsEnabled}
+							currentBranch={gitBranch}
+							executionTarget={executionTarget}
+							onCloudBranchChange={onCloudBranchChange}
+							onListCloudBranches={listCloudBranches}
+							onListCloudRepositories={listCloudRepositories}
+							onListGitBranches={onListGitBranches}
+							onOpenExternalUrl={connectGitHub}
+							onPickWorkspaceDirectory={pickWorkspaceDirectory}
+							onRefreshWorkspaces={refreshWorkspaces}
+							onRepoUrlChange={onRepoUrlChange}
+							onSignIn={signIn}
+							onSelectChat={selectChat}
+							onSwitchGitBranch={onSwitchGitBranch}
+							onSwitchWorkspace={switchWorkspace}
+							repoUrl={repoUrl}
+							signedIn={signedIn}
+							signingIn={signingIn}
+							onWorkInChange={onWorkInChange}
+							workIn={workIn}
+							workspaceRoot={workspaceRoot}
+							workspaces={workspaces}
+						/>
+						{signInError ? (
+							<p className="mt-2 text-xs text-destructive">
+								Sign in failed: {signInError}
+							</p>
+						) : null}
+					</div>
 					{active && AGENDA_UI_ENABLED ? (
 						<>
 							<AgentQuickActions
@@ -620,6 +636,7 @@ export function WelcomeScreen({
 							<AgendaTaskReviewDialog
 								confirmLabel="Approve and start"
 								onConfirm={async (task) => {
+									// Close either way; a failure is written under the quick actions.
 									await handleTaskAction(task);
 									setReviewTask(null);
 								}}
@@ -630,6 +647,11 @@ export function WelcomeScreen({
 								pending={runningTaskId === reviewTask?.taskId}
 								task={reviewTask}
 							/>
+							{taskActionError ? (
+								<p className="mt-2 text-xs text-destructive" role="alert">
+									{taskActionError}
+								</p>
+							) : null}
 							{agenda.error ? (
 								<p className="mt-2 text-xs text-destructive" role="alert">
 									{agenda.error}

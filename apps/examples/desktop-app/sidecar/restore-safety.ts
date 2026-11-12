@@ -22,6 +22,8 @@ import {
 	readFileSync,
 	renameSync,
 	rmSync,
+	statSync,
+	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -44,6 +46,14 @@ export type RestoreJournalEntry = {
 	/** Commit holding the workspace files as they were just before the restore. */
 	snapshot: string;
 	ref: string;
+	/**
+	 * Tree holding the real git index (what was staged) just before the restore.
+	 * Kept apart from `snapshot`, which holds working-tree contents, so undo can
+	 * put the staged copy and the working copy back independently.
+	 */
+	indexTree?: string;
+	/** Commit that keeps `indexTree` from being garbage collected. */
+	indexRef?: string;
 	/** HEAD before the restore. */
 	headBefore: string;
 	/** HEAD once the restore finished (a files restore can move HEAD back). */
@@ -88,7 +98,13 @@ export async function snapshotWorkspace(
 	cwd: string,
 	id: string,
 	label: string,
-): Promise<{ commit: string; ref: string; head: string }> {
+): Promise<{
+	commit: string;
+	ref: string;
+	head: string;
+	indexTree?: string;
+	indexRef?: string;
+}> {
 	if ((await git(cwd, ["rev-parse", "--is-inside-work-tree"])) !== "true") {
 		throw new Error(`${cwd} is not a git repository`);
 	}
@@ -115,7 +131,31 @@ export async function snapshotWorkspace(
 		);
 		const ref = `refs/rogue/before-restore/${id}`;
 		await git(cwd, ["update-ref", ref, commit]);
-		return { commit, ref, head };
+		// The real index, read as it is (write-tree only writes objects and never
+		// touches the index file). It fails while a merge has unresolved paths;
+		// in that case no staged copy is saved and undo leaves the index alone.
+		let indexTree: string | undefined;
+		let indexRef: string | undefined;
+		try {
+			indexTree = await git(cwd, ["write-tree"]);
+			const indexCommit = await git(cwd, [
+				"-c",
+				"user.name=Rogue Agent",
+				"-c",
+				"user.email=rogue-agent@localhost",
+				"commit-tree",
+				indexTree,
+				...(head ? ["-p", head] : []),
+				"-m",
+				`${label} (staged copy)`,
+			]);
+			indexRef = `refs/rogue/before-restore/${id}-index`;
+			await git(cwd, ["update-ref", indexRef, indexCommit]);
+		} catch {
+			indexTree = undefined;
+			indexRef = undefined;
+		}
+		return { commit, ref, head, indexTree, indexRef };
 	} finally {
 		rmSync(indexFile, { force: true });
 	}
@@ -150,10 +190,72 @@ export function writeJournal(
 	renameSync(tmp, path);
 }
 
-function upsert(dataDir: string, entry: RestoreJournalEntry): void {
-	const entries = readJournal(dataDir).filter((item) => item.id !== entry.id);
-	entries.push(entry);
-	writeJournal(dataDir, entries);
+export function journalLockPath(dataDir: string): string {
+	return join(dataDir, "restore-journal.lock");
+}
+
+/** A lock older than this was left by a process that died holding it. */
+const JOURNAL_LOCK_STALE_MS = 15_000;
+
+function sleepSync(ms: number): void {
+	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Wave 14: a lock other app processes respect (a folder that only one process
+ * can create). The journal is read, changed and written back under it, so two
+ * restores in two processes cannot overwrite each other's entry. Returns the
+ * function that frees it.
+ */
+export function acquireJournalLock(
+	dataDir: string,
+	options: { waitMs?: number } = {},
+): () => void {
+	const path = journalLockPath(dataDir);
+	mkdirSync(dirname(path), { recursive: true });
+	const deadline = Date.now() + (options.waitMs ?? 5_000);
+	for (;;) {
+		try {
+			mkdirSync(path);
+			return () => {
+				try {
+					rmSync(path, { recursive: true, force: true });
+				} catch {
+					// a lock that cannot be removed goes stale by itself
+				}
+			};
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+		}
+		try {
+			if (Date.now() - statSync(path).mtimeMs > JOURNAL_LOCK_STALE_MS) {
+				rmSync(path, { recursive: true, force: true });
+				continue;
+			}
+		} catch {
+			// it was freed between the two calls: try again at once
+			continue;
+		}
+		if (Date.now() >= deadline) {
+			throw new Error("The restore journal is busy (another Rogue Agent is writing to it).");
+		}
+		sleepSync(20);
+	}
+}
+
+export function upsert(
+	dataDir: string,
+	entry: RestoreJournalEntry,
+	options: { waitMs?: number } = {},
+): void {
+	const release = acquireJournalLock(dataDir, options);
+	try {
+		const entries = readJournal(dataDir).filter((item) => item.id !== entry.id);
+		entries.push(entry);
+		writeJournal(dataDir, entries);
+	} finally {
+		release();
+	}
 }
 
 /** The newest entry for this workspace that can still be undone. */
@@ -173,6 +275,81 @@ export function latestUndoable(
 	// the undo can still be put right.
 	if (last.mode === "undo" && last.state === "finished") return undefined;
 	return last;
+}
+
+// ---- wave 18: leave files the restore had no reason to change exactly as they were ----
+
+type FileStamp = { size: number; mtimeMs: number };
+
+/** Size and modified time of every non-ignored file under `cwd`, before a restore. */
+async function stampFiles(cwd: string): Promise<Map<string, FileStamp>> {
+	const stamps = new Map<string, FileStamp>();
+	let listing = "";
+	try {
+		const { stdout } = await execFile(
+			"git",
+			["-C", cwd, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+			{ windowsHide: true, maxBuffer: 64 * 1024 * 1024, encoding: "utf8" },
+		);
+		listing = stdout;
+	} catch {
+		return stamps;
+	}
+	for (const rel of listing.split("\0")) {
+		if (!rel) continue;
+		try {
+			const info = statSync(join(cwd, rel));
+			if (info.isFile()) stamps.set(rel, { size: info.size, mtimeMs: info.mtimeMs });
+		} catch {
+			// gone already
+		}
+	}
+	return stamps;
+}
+
+const stripCarriageReturns = (bytes: Buffer): string =>
+	bytes.toString("latin1").replace(/\r\n/g, "\n");
+
+/**
+ * Git converts line endings when the restore writes files back (on Windows
+ * with core.autocrlf=true an LF file comes back as CRLF). A file whose only
+ * difference from its saved copy is the line endings was not really changed
+ * by the restore, so its saved bytes (and modified time) are put back.
+ */
+async function keepUnchangedFilesExact(
+	cwd: string,
+	snapshot: string,
+	before: Map<string, FileStamp>,
+): Promise<void> {
+	for (const [rel, stamp] of before) {
+		const path = join(cwd, rel);
+		let now: ReturnType<typeof statSync>;
+		try {
+			now = statSync(path);
+		} catch {
+			continue;
+		}
+		if (!now.isFile()) continue;
+		if (now.size === stamp.size && Math.abs(now.mtimeMs - stamp.mtimeMs) < 1) continue;
+		try {
+			const saved = (
+				await execFile("git", ["-C", cwd, "show", `${snapshot}:./${rel}`], {
+					windowsHide: true,
+					maxBuffer: 256 * 1024 * 1024,
+					encoding: "buffer",
+				})
+			).stdout as Buffer;
+			const current = readFileSync(path);
+			if (!saved.equals(current)) {
+				if (stripCarriageReturns(saved) !== stripCarriageReturns(current)) continue;
+				writeFileSync(path, saved);
+			}
+			const when = new Date(stamp.mtimeMs);
+			utimesSync(path, when, when);
+		} catch {
+			// not in the saved copy, or unreadable: leave it as the restore left it
+		}
+	}
 }
 
 /**
@@ -210,13 +387,17 @@ export async function withRestoreSafety<T>(
 		mode: input.mode,
 		snapshot: snap.commit,
 		ref: snap.ref,
+		indexTree: snap.indexTree,
+		indexRef: snap.indexRef,
 		headBefore: snap.head,
 		startedAt: new Date().toISOString(),
 		state: "started",
 	};
 	upsert(input.dataDir, entry);
+	const stampsBefore = await stampFiles(input.cwd);
 	try {
 		const result = await work();
+		await keepUnchangedFilesExact(input.cwd, snap.commit, stampsBefore);
 		entry.state = "finished";
 		entry.finishedAt = new Date().toISOString();
 		entry.headAfter = await optionalGit(input.cwd, ["rev-parse", "--verify", "HEAD"]);
@@ -275,6 +456,8 @@ export async function undoRestore(
 		mode: "undo",
 		snapshot: before.commit,
 		ref: before.ref,
+		indexTree: before.indexTree,
+		indexRef: before.indexRef,
 		headBefore: before.head,
 		startedAt: new Date().toISOString(),
 		state: "started",
@@ -290,9 +473,18 @@ export async function undoRestore(
 			currentHead,
 		]);
 	}
-	if (entry.headBefore) await git(cwd, ["reset", "--hard"]);
+	// Wave 9: only the workspace folder is put back. A whole-repo reset would
+	// also wipe unsaved work in sibling folders that the snapshot never covered.
+	if (entry.headBefore) {
+		await git(cwd, [...RAW_BYTES, "restore", "--source=HEAD", "--staged", "--worktree", "--", "."]);
+	}
 	await git(cwd, ["clean", "-fd"]);
 	await git(cwd, [...RAW_BYTES, "restore", `--source=${entry.snapshot}`, "--worktree", "--", "."]);
+	// Put the staged copy back as its own step. read-tree without -u rewrites
+	// only the index, so the working files restored above stay as they are.
+	if (entry.indexTree) {
+		await git(cwd, ["read-tree", entry.indexTree]);
+	}
 	entry.state = "undone";
 	upsert(dataDir, entry);
 	undoEntry.state = "finished";

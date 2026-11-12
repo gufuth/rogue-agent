@@ -43,6 +43,12 @@ type Persisted = SpendSnapshot & {
 	seenEstimated: Record<string, number>;
 	/** Keys of calls booked by `book`, newest last (bounded). */
 	booked: string[];
+	/**
+	 * Spend that `observe` counted from a running total and no call has been
+	 * booked against yet. A later `book` of the same call uses this up instead
+	 * of counting it a second time.
+	 */
+	observedOnly?: Record<string, number>;
 };
 
 /** How many booked call keys are kept for de-duplication. */
@@ -90,9 +96,21 @@ export function spendSourceLabel(
 	return estimated >= snapshot.todayUsd - 1e-12 ? "estimated" : "partly estimated";
 }
 
+/**
+ * The one in-memory record used by `shared` ledgers when there is no storage
+ * (or the store refuses). The routing engine, the meter and the background
+ * booker are separate consumers; without this each would count on its own.
+ */
+let sharedMemory: Persisted | null = null;
+export function resetSharedSpendMemoryForTests(): void {
+	sharedMemory = null;
+}
+
 export function createSpendLedger(options: {
 	storage: StorageLike | null;
 	now?: () => Date;
+	/** Keep the in-memory record in one place shared by every `shared` ledger. */
+	shared?: boolean;
 }) {
 	const now = options.now ?? (() => new Date());
 	const empty = (): Persisted => ({
@@ -105,10 +123,23 @@ export function createSpendLedger(options: {
 		seenEstimated: {},
 		booked: [],
 	});
-	// Used only when there is no storage (tests, or storage blocked).
-	let memory = empty();
+	// The copy used when there is no storage, and the source of truth once the
+	// store has refused a read or a write: reading a stale stored copy then
+	// would silently lose spend.
+	let ownMemory = empty();
+	const getMemory = (): Persisted =>
+		options.shared ? (sharedMemory ??= empty()) : ownMemory;
+	const setMemory = (state: Persisted) => {
+		if (options.shared) sharedMemory = state;
+		else ownMemory = state;
+	};
+	// No storage at all means nothing is saved, and the meter says so.
+	let saving = options.storage != null;
 	const load = (): Persisted => {
-		if (!options.storage) return memory;
+		if (!options.storage || !saving) {
+			// Take a copy so callers never edit the kept state half way.
+			return structuredClone(getMemory());
+		}
 		try {
 			const raw = options.storage.getItem(SPEND_LEDGER_SLOT);
 			if (!raw) return empty();
@@ -127,17 +158,28 @@ export function createSpendLedger(options: {
 				booked: Array.isArray(p.booked)
 					? p.booked.filter((k): k is string => typeof k === "string")
 					: [],
+				observedOnly: numberMap(p.observedOnly),
 			};
 		} catch {
-			return empty();
+			// The store could not be read (or held garbage). Keep counting from
+			// what this window knows instead of starting again from zero.
+			saving = false;
+			return structuredClone(getMemory());
 		}
 	};
 	const save = (state: Persisted) => {
-		memory = state;
+		setMemory(state);
 		try {
-			options.storage?.setItem(SPEND_LEDGER_SLOT, JSON.stringify(state));
+			if (options.storage) {
+				options.storage.setItem(SPEND_LEDGER_SLOT, JSON.stringify(state));
+				saving = true;
+			} else {
+				saving = false;
+			}
 		} catch {
-			// Best effort.
+			// The store refused the write. From here this window is the record,
+			// and the person is told spend history is not being saved.
+			saving = false;
 		}
 		for (const listener of changeListeners) {
 			try {
@@ -178,16 +220,26 @@ export function createSpendLedger(options: {
 			sessionId: string,
 			sessionTotalUsd: number,
 			sessionEstimatedUsd?: number,
+			// `live: false` means no run in this window produced the total (a
+			// reopened chat showing its saved history). Such a total has no date,
+			// so it is remembered as the starting point and never spent "today".
+			observeOptions?: { live?: boolean },
 		): SpendSnapshot {
 			const state = current();
 			const total = finite(sessionTotalUsd);
 			if (total === undefined) return toSnapshot(state);
+			const live = observeOptions?.live !== false;
 			let changed = false;
 			const last = state.seen[sessionId] ?? 0;
 			if (total > last + EPSILON_USD) {
 				const delta = total - last;
-				state.todayUsd += delta;
-				state.lifetimeUsd += delta;
+				if (live) {
+					state.todayUsd += delta;
+					state.lifetimeUsd += delta;
+					const observedOnly = state.observedOnly ?? {};
+					observedOnly[sessionId] = (observedOnly[sessionId] ?? 0) + delta;
+					state.observedOnly = observedOnly;
+				}
 				state.seen[sessionId] = total;
 				changed = true;
 			} else if (state.seen[sessionId] === undefined) {
@@ -199,8 +251,10 @@ export function createSpendLedger(options: {
 				const lastEstimated = state.seenEstimated[sessionId] ?? 0;
 				if (estimated > lastEstimated + EPSILON_USD) {
 					const delta = estimated - lastEstimated;
-					state.todayEstimatedUsd += delta;
-					state.lifetimeEstimatedUsd += delta;
+					if (live) {
+						state.todayEstimatedUsd += delta;
+						state.lifetimeEstimatedUsd += delta;
+					}
 					state.seenEstimated[sessionId] = estimated;
 					changed = true;
 				}
@@ -225,16 +279,26 @@ export function createSpendLedger(options: {
 				return toSnapshot(state);
 			}
 			if (state.booked.includes(callKey)) return toSnapshot(state);
-			state.todayUsd += cost;
-			state.lifetimeUsd += cost;
-			state.seen[sessionId] = (state.seen[sessionId] ?? 0) + cost;
+			// This call is the record. Whatever `observe` already counted for the
+			// session from a running total covers it first, so it is not added twice.
+			const observedOnly = state.observedOnly ?? {};
+			const alreadyCounted = Math.min(cost, observedOnly[sessionId] ?? 0);
+			if (alreadyCounted > 0) {
+				observedOnly[sessionId] = (observedOnly[sessionId] ?? 0) - alreadyCounted;
+				state.observedOnly = observedOnly;
+			}
+			const added = cost - alreadyCounted;
+			state.todayUsd += added;
+			state.lifetimeUsd += added;
+			state.seen[sessionId] = (state.seen[sessionId] ?? 0) + added;
 			const estimated = finite(estimatedUsd);
 			if (estimated !== undefined && estimated > 0) {
 				const part = Math.min(estimated, cost);
-				state.todayEstimatedUsd += part;
-				state.lifetimeEstimatedUsd += part;
+				const partAdded = cost > 0 ? part * (added / cost) : 0;
+				state.todayEstimatedUsd += partAdded;
+				state.lifetimeEstimatedUsd += partAdded;
 				state.seenEstimated[sessionId] =
-					(state.seenEstimated[sessionId] ?? 0) + part;
+					(state.seenEstimated[sessionId] ?? 0) + partAdded;
 			}
 			state.booked.push(callKey);
 			if (state.booked.length > BOOKED_KEYS_LIMIT) {
@@ -245,6 +309,10 @@ export function createSpendLedger(options: {
 		},
 		snapshot(): SpendSnapshot {
 			return toSnapshot(current());
+		},
+		/** False once the store has refused a read or write: history is not being saved. */
+		isSaving(): boolean {
+			return saving;
 		},
 	};
 }

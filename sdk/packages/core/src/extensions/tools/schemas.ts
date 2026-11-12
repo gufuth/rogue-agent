@@ -216,9 +216,10 @@ export const BrowserInputSchema = z.object({
 			"scroll",
 			"back",
 			"screenshot",
+			"find",
 			"close",
 		])
-		.describe("What to do in the browser"),
+		.describe("What to do in the browser. find searches the page for the word in text."),
 	url: z.string().max(2000).optional().describe("Address to open (action open)"),
 	ref: z
 		.number()
@@ -237,6 +238,12 @@ export const BrowserInputSchema = z.object({
 		.boolean()
 		.optional()
 		.describe("Show the browser window so the user can see or take over (sign-ins, CAPTCHAs)"),
+	mychrome: z
+		.boolean()
+		.optional()
+		.describe(
+			"Use the user's own Chrome, already signed in to their accounts, in a new tab. Needs the user to have turned on remote debugging in Chrome once.",
+		),
 });
 
 /**

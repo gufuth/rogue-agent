@@ -5,6 +5,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceProvider } from "@/contexts/workspace-context";
 import { usePromptDraft } from "@/hooks/use-prompt-draft";
+import { PENDING_SUBMISSION_LIMIT, savePendingSubmission } from "@/lib/pending-submission";
+import { resetGuardedStorageMemoryForTests } from "@/lib/guarded-storage";
+import { beginSend } from "@/lib/send-guard";
+import { runSend } from "@/lib/run-send";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ChatSessionStatus } from "@/lib/chat-schema";
 import {
 	MODEL_SELECTION_STORAGE_KEY,
@@ -3057,7 +3063,8 @@ describe("ChatInputBar token ring", () => {
 		expect(trigger?.getAttribute("aria-label")).toBe(
 			"Context window: 1,500 of 2,000 tokens used (75%)",
 		);
-		expect(trigger?.textContent).toBe("25% left");
+		// Wave 7: the "25% left" text moved to the pane as a plain word; only the ring stays.
+		expect(trigger?.textContent).toBe("");
 		const ring = trigger?.querySelector("svg");
 		expect(ring?.classList.contains("size-3.5")).toBe(true);
 		expect(ring?.getAttribute("height")).toBe("22");
@@ -3166,5 +3173,452 @@ describe("ChatInputBar token ring", () => {
 		);
 		const progressCircle = trigger?.querySelector("circle.stroke-red-500");
 		expect(progressCircle?.getAttribute("stroke-dashoffset")).toBe("0");
+	});
+});
+
+
+function PlainComposer({
+	onSend,
+}: {
+	onSend: (prompt: string) => void | boolean | Promise<boolean | void>;
+}) {
+	const drafts = new Map<string, string>();
+	const { promptDraft, handlePromptInputChange } = usePromptDraft(drafts, "plain");
+	return (
+		<WorkspaceProvider value={workspaceValue}>
+			<ChatInputBar
+				environmentId="local"
+				attachments={[]}
+				gitBranch="main"
+				mode="act"
+				model="test-model"
+				onAbort={vi.fn()}
+				onAttachFiles={vi.fn()}
+				onEditPromptInQueue={vi.fn()}
+				onListGitBranches={vi.fn(async () => ({ current: "main", branches: ["main"] }))}
+				onModeToggle={vi.fn()}
+				onModelChange={vi.fn()}
+				onPromptInputChange={handlePromptInputChange}
+				onProviderChange={vi.fn()}
+				onReasoningChange={vi.fn()}
+				onRemoveAttachment={vi.fn()}
+				onRemovePromptInQueue={vi.fn()}
+				onSend={onSend}
+				onSteerPromptInQueue={vi.fn()}
+				onSwitchGitBranch={vi.fn(async () => true)}
+				promptDraft={promptDraft}
+				promptsInQueue={[]}
+				provider="cline"
+				reasoningEffort="low"
+				status="idle"
+				summary={{ toolCalls: 0, tokensIn: 0, tokensOut: 0 }}
+				thinking
+			/>
+		</WorkspaceProvider>
+	);
+}
+
+describe("wave 9, item 8: the message stays in the box until the send is accepted", () => {
+	const box = () => container.querySelector("textarea") as HTMLTextAreaElement;
+	const sendButton = () =>
+		container.querySelector<HTMLButtonElement>('button[aria-label="Send message"]');
+	async function typeInto(value: string) {
+		await act(async () => {
+			const setValue = Object.getOwnPropertyDescriptor(
+				HTMLTextAreaElement.prototype,
+				"value",
+			)?.set;
+			setValue?.call(box(), value);
+			box().dispatchEvent(new Event("input", { bubbles: true }));
+		});
+	}
+
+	it("keeps the text while the send is pending, and clears it once accepted", async () => {
+		const response = deferred<boolean>();
+		await act(async () => {
+			root.render(<PlainComposer onSend={() => response.promise} />);
+		});
+		await typeInto("please fix the bug");
+		await act(async () => sendButton()?.click());
+		expect(box().value).toBe("please fix the bug");
+		await act(async () => response.resolve(true));
+		expect(box().value).toBe("");
+	});
+
+	it("keeps the text when the send is turned down", async () => {
+		await act(async () => {
+			root.render(<PlainComposer onSend={async () => false} />);
+		});
+		await typeInto("please fix the bug");
+		await act(async () => sendButton()?.click());
+		expect(box().value).toBe("please fix the bug");
+	});
+
+	it("keeps the text when the send fails with an error", async () => {
+		await act(async () => {
+			root.render(
+				<PlainComposer
+					onSend={async () => {
+						throw new Error("boom");
+					}}
+				/>,
+			);
+		});
+		await typeInto("please fix the bug");
+		await act(async () => sendButton()?.click());
+		expect(box().value).toBe("please fix the bug");
+	});
+
+	it("never wipes newer typing when an older send is accepted", async () => {
+		const response = deferred<boolean>();
+		await act(async () => {
+			root.render(<PlainComposer onSend={() => response.promise} />);
+		});
+		await typeInto("first message");
+		await act(async () => sendButton()?.click());
+		await typeInto("first message and something new");
+		await act(async () => response.resolve(true));
+		expect(box().value).toBe("first message and something new");
+	});
+
+	it("does not send the same message twice while the first is pending", async () => {
+		const response = deferred<boolean>();
+		const onSend = vi.fn(() => response.promise);
+		await act(async () => {
+			root.render(<PlainComposer onSend={onSend} />);
+		});
+		await typeInto("only once");
+		await act(async () => sendButton()?.click());
+		await act(async () => sendButton()?.click());
+		expect(onSend).toHaveBeenCalledTimes(1);
+	});
+});
+
+
+// Wave 20, item 2 (f22 live): the composer clears the box unless onSend answers
+// exactly `false`. The page's send used to give up with a bare `return`, so a
+// refused send emptied the box. This drives the REAL composer, the REAL draft
+// hook and the REAL start-of-send checks (`beginSend`, the same function the
+// page uses) the way the page's handleSend does.
+function SendingComposer({
+	guards,
+	accept = true,
+}: {
+	guards: {
+		cloudMissingRepo?: boolean;
+		spendBlocked?: boolean;
+	};
+	accept?: boolean;
+}) {
+	const drafts = new Map<string, string>();
+	const { promptDraft, handlePromptInputChange, clearPromptForSend } =
+		usePromptDraft(drafts, "wave20");
+	const handleSend = async (prompt: string) => {
+		const begun = beginSend({
+			trimmed: prompt.trim(),
+			attachmentCount: 0,
+			cloudMissingRepo: guards.cloudMissingRepo === true,
+			spendBlocked: () => guards.spendBlocked === true,
+			clearPromptForSend: (submission) =>
+				clearPromptForSend({ ...submission, sessionId: null }),
+		});
+		if (begun.refused) return false;
+		if (accept) begun.restore.accepted();
+	};
+	return (
+		<WorkspaceProvider value={workspaceValue}>
+			<ChatInputBar
+				environmentId="local"
+				attachments={[]}
+				gitBranch="main"
+				mode="act"
+				model="test-model"
+				onAbort={vi.fn()}
+				onAttachFiles={vi.fn()}
+				onEditPromptInQueue={vi.fn()}
+				onListGitBranches={vi.fn(async () => ({ current: "main", branches: ["main"] }))}
+				onModeToggle={vi.fn()}
+				onModelChange={vi.fn()}
+				onPromptInputChange={handlePromptInputChange}
+				onProviderChange={vi.fn()}
+				onReasoningChange={vi.fn()}
+				onRemoveAttachment={vi.fn()}
+				onRemovePromptInQueue={vi.fn()}
+				onSend={handleSend}
+				onSteerPromptInQueue={vi.fn()}
+				onSwitchGitBranch={vi.fn(async () => true)}
+				promptDraft={promptDraft}
+				promptsInQueue={[]}
+				provider="cline"
+				reasoningEffort="low"
+				status="idle"
+				summary={{ toolCalls: 0, tokensIn: 0, tokensOut: 0 }}
+				thinking
+			/>
+		</WorkspaceProvider>
+	);
+}
+
+describe("wave 20, item 2: a refused send leaves the text in the real box", () => {
+	const box = () => container.querySelector("textarea") as HTMLTextAreaElement;
+	const sendButton = () =>
+		container.querySelector<HTMLButtonElement>('button[aria-label="Send message"]');
+	async function typeInto(value: string) {
+		await act(async () => {
+			const setValue = Object.getOwnPropertyDescriptor(
+				HTMLTextAreaElement.prototype,
+				"value",
+			)?.set;
+			setValue?.call(box(), value);
+			box().dispatchEvent(new Event("input", { bubbles: true }));
+		});
+	}
+	async function sendAndSettle() {
+		await act(async () => sendButton()?.click());
+		for (const wait of [0, 300, 1000]) {
+			await act(async () => {
+				await new Promise((r) => setTimeout(r, wait));
+			});
+		}
+	}
+	beforeEach(() => {
+		window.localStorage.clear?.();
+		resetGuardedStorageMemoryForTests();
+	});
+	function fillQueue() {
+		for (let i = 0; i < PENDING_SUBMISSION_LIMIT; i++) {
+			savePendingSubmission({ threadId: "other", text: `waiting ${i}` });
+		}
+	}
+
+	it("keeps the text when 20 sends are already waiting", async () => {
+		fillQueue();
+		await act(async () => root.render(<SendingComposer guards={{}} />));
+		await typeInto("do not lose me");
+		await sendAndSettle();
+		expect(box().value).toBe("do not lose me");
+	});
+
+	it("keeps the text when the daily spend limit blocks the send", async () => {
+		await act(async () =>
+			root.render(<SendingComposer guards={{ spendBlocked: true }} />),
+		);
+		await typeInto("spend blocked");
+		await sendAndSettle();
+		expect(box().value).toBe("spend blocked");
+	});
+
+	it("keeps the text when a cloud chat has no repository yet", async () => {
+		await act(async () =>
+			root.render(<SendingComposer guards={{ cloudMissingRepo: true }} />),
+		);
+		await typeInto("cloud without repo");
+		await sendAndSettle();
+		expect(box().value).toBe("cloud without repo");
+	});
+
+	it("still clears the box when the send is accepted", async () => {
+		await act(async () => root.render(<SendingComposer guards={{}} />));
+		await typeInto("normal message");
+		await sendAndSettle();
+		expect(box().value).toBe("");
+	});
+});
+
+// Wave 21 (f22 live, still failing on the wave 20 installer): page.tsx handed
+// the composer `(prompt) => void handleSend(prompt)`. `void` threw the answer
+// away, so the composer saw `undefined` and emptied the box on a refusal. The
+// tests below build the composer's onSend the way the page does (runSend, then
+// the same one-line wrapper) and click the real Send button.
+type WiredSend = (prompt: string) => Promise<boolean> | void;
+
+function WiredComposer({
+	makeOnSend,
+	sendPrompt,
+	spendBlocked = false,
+}: {
+	makeOnSend: (handleSend: (p: string) => Promise<boolean>) => WiredSend;
+	sendPrompt: (text: string) => Promise<boolean>;
+	spendBlocked?: boolean;
+}) {
+	const drafts = new Map<string, string>();
+	const { promptDraft, handlePromptInputChange, clearPromptForSend } =
+		usePromptDraft(drafts, "wave21");
+	// The same shape as page.tsx's handleSend: all of runSend, real deps.
+	const handleSend = (prompt: string) =>
+		runSend(prompt, {
+			attachments: [] as File[],
+			cloudMissingRepo: false,
+			spendBlocked: () => spendBlocked,
+			sessionId: null,
+			clearPromptForSend: (submission) =>
+				clearPromptForSend({ ...submission, sessionId: null }),
+			showQueueFullToast: () => {},
+			showCopyRefusedToast: () => {},
+			clearAttachments: () => {},
+			reattach: () => {},
+			sendPrompt: (text) => sendPrompt(text),
+		});
+	return (
+		<WorkspaceProvider value={workspaceValue}>
+			<ChatInputBar
+				environmentId="local"
+				attachments={[]}
+				gitBranch="main"
+				mode="act"
+				model="test-model"
+				onAbort={vi.fn()}
+				onAttachFiles={vi.fn()}
+				onEditPromptInQueue={vi.fn()}
+				onListGitBranches={vi.fn(async () => ({ current: "main", branches: ["main"] }))}
+				onModeToggle={vi.fn()}
+				onModelChange={vi.fn()}
+				onPromptInputChange={handlePromptInputChange}
+				onProviderChange={vi.fn()}
+				onReasoningChange={vi.fn()}
+				onRemoveAttachment={vi.fn()}
+				onRemovePromptInQueue={vi.fn()}
+				onSend={makeOnSend(handleSend)}
+				onSteerPromptInQueue={vi.fn()}
+				onSwitchGitBranch={vi.fn(async () => true)}
+				promptDraft={promptDraft}
+				promptsInQueue={[]}
+				provider="cline"
+				reasoningEffort="low"
+				status="idle"
+				summary={{ toolCalls: 0, tokensIn: 0, tokensOut: 0 }}
+				thinking
+			/>
+		</WorkspaceProvider>
+	);
+}
+
+describe("wave 21: the answer of handleSend reaches the real composer", () => {
+	const box = () => container.querySelector("textarea") as HTMLTextAreaElement;
+	const sendButton = () =>
+		container.querySelector<HTMLButtonElement>('button[aria-label="Send message"]');
+	async function typeInto(value: string) {
+		await act(async () => {
+			const setValue = Object.getOwnPropertyDescriptor(
+				HTMLTextAreaElement.prototype,
+				"value",
+			)?.set;
+			setValue?.call(box(), value);
+			box().dispatchEvent(new Event("input", { bubbles: true }));
+		});
+	}
+	async function settle() {
+		for (const wait of [0, 300, 1000]) {
+			await act(async () => {
+				await new Promise((r) => setTimeout(r, wait));
+			});
+		}
+	}
+	// What page.tsx does now.
+	const pageWay = (handleSend: (p: string) => Promise<boolean>) =>
+		(prompt: string) => handleSend(prompt);
+	// What page.tsx did on the wave 20 installer.
+	const oldWay = (handleSend: (p: string) => Promise<boolean>) =>
+		(prompt: string) => void handleSend(prompt);
+	function fillQueue() {
+		for (let i = 0; i < PENDING_SUBMISSION_LIMIT; i++) {
+			savePendingSubmission({ threadId: "other", text: `waiting ${i}` });
+		}
+	}
+	beforeEach(() => {
+		window.localStorage.clear?.();
+		resetGuardedStorageMemoryForTests();
+	});
+
+	it("page.tsx passes handleSend's answer on and never wraps it in void", () => {
+		const page = readFileSync(
+			join(__dirname, "../../../app/page.tsx"),
+			"utf8",
+		);
+		expect(page).not.toMatch(/void\s+handleSend\(/);
+		expect(page).toMatch(/\(prompt: string\): Promise<boolean> => handleSend\(prompt\)/);
+		expect(page).toMatch(/onSend=\{handleSendPrompt\}/);
+	});
+
+	it("keeps the text when 20 sends are waiting (20 records, type, Send)", async () => {
+		fillQueue();
+		const sendPrompt = vi.fn(async () => true);
+		await act(async () =>
+			root.render(<WiredComposer makeOnSend={pageWay} sendPrompt={sendPrompt} />),
+		);
+		await typeInto("do not lose me");
+		await act(async () => sendButton()?.click());
+		expect(box().value).toBe("do not lose me");
+		await settle();
+		expect(box().value).toBe("do not lose me");
+		expect(sendPrompt).not.toHaveBeenCalled();
+	});
+
+	it("keeps the text when the spend limit blocks the send", async () => {
+		const sendPrompt = vi.fn(async () => true);
+		await act(async () =>
+			root.render(
+				<WiredComposer makeOnSend={pageWay} sendPrompt={sendPrompt} spendBlocked />,
+			),
+		);
+		await typeInto("spend blocked");
+		await act(async () => sendButton()?.click());
+		await settle();
+		expect(box().value).toBe("spend blocked");
+	});
+
+	it("clears the box when the runtime takes the message", async () => {
+		const sendPrompt = vi.fn(async () => true);
+		await act(async () =>
+			root.render(<WiredComposer makeOnSend={pageWay} sendPrompt={sendPrompt} />),
+		);
+		await typeInto("normal message");
+		await act(async () => sendButton()?.click());
+		await settle();
+		expect(sendPrompt).toHaveBeenCalledTimes(1);
+		expect(box().value).toBe("");
+	});
+
+	it("keeps the text in the box when the runtime did not take it", async () => {
+		const sendPrompt = vi.fn(async () => false);
+		await act(async () =>
+			root.render(<WiredComposer makeOnSend={pageWay} sendPrompt={sendPrompt} />),
+		);
+		await typeInto("provider is down");
+		await act(async () => sendButton()?.click());
+		await settle();
+		expect(box().value).toBe("provider is down");
+	});
+
+	it("does not send twice when Send is pressed twice quickly", async () => {
+		let release: (taken: boolean) => void = () => {};
+		const sendPrompt = vi.fn(
+			() => new Promise<boolean>((resolve) => (release = resolve)),
+		);
+		await act(async () =>
+			root.render(<WiredComposer makeOnSend={pageWay} sendPrompt={sendPrompt} />),
+		);
+		await typeInto("only once");
+		await act(async () => {
+			sendButton()?.click();
+			sendButton()?.click();
+		});
+		expect(sendPrompt).toHaveBeenCalledTimes(1);
+		await act(async () => release(true));
+		await settle();
+		expect(sendPrompt).toHaveBeenCalledTimes(1);
+		expect(box().value).toBe("");
+	});
+
+	it("the old void wrapper emptied the box on a refusal (why wave 20 failed live)", async () => {
+		fillQueue();
+		const sendPrompt = vi.fn(async () => true);
+		await act(async () =>
+			root.render(<WiredComposer makeOnSend={oldWay} sendPrompt={sendPrompt} />),
+		);
+		await typeInto("lost with void");
+		await act(async () => sendButton()?.click());
+		await settle();
+		expect(box().value).toBe("");
 	});
 });

@@ -153,6 +153,8 @@ type MarketplaceDirectory = {
 	tagLabels: Map<string, string>;
 	installedKeys: Set<string>;
 	installedReady: boolean;
+	installedFailed: boolean;
+	retryInstalledCheck: () => void;
 	actionStates: Map<string, EntryActionState>;
 	install: (entry: MarketplaceEntry) => Promise<void>;
 	uninstall: (entry: MarketplaceEntry) => Promise<void>;
@@ -165,6 +167,8 @@ function useMarketplaceDirectory(): MarketplaceDirectory {
 		() => new Set(),
 	);
 	const [installedReady, setInstalledReady] = useState(false);
+	const [installedFailed, setInstalledFailed] = useState(false);
+	const [installedAttempt, setInstalledAttempt] = useState(0);
 	const [actionStates, setActionStates] = useState<
 		Map<string, EntryActionState>
 	>(() => new Map());
@@ -195,6 +199,7 @@ function useMarketplaceDirectory(): MarketplaceDirectory {
 	useEffect(() => {
 		if (!catalog) return;
 		let cancelled = false;
+		setInstalledFailed(false);
 		void (async () => {
 			try {
 				const response =
@@ -204,19 +209,23 @@ function useMarketplaceDirectory(): MarketplaceDirectory {
 					);
 				if (!cancelled) {
 					setInstalledKeys(new Set(response.installedKeys));
-				}
-			} catch {
-				// Keep current installed status when the check fails.
-			} finally {
-				if (!cancelled) {
 					setInstalledReady(true);
 				}
+			} catch {
+				// Not knowing is not the same as "not installed": keep Install and
+				// Uninstall off and offer Retry.
+				if (!cancelled) setInstalledFailed(true);
 			}
 		})();
 		return () => {
 			cancelled = true;
 		};
-	}, [catalog]);
+	}, [catalog, installedAttempt]);
+
+	const retryInstalledCheck = () => {
+		setInstalledReady(false);
+		setInstalledAttempt((count) => count + 1);
+	};
 
 	const tagLabels = useMemo(
 		() => new Map(catalog?.tags.map((tag) => [tag.id, tag.label]) ?? []),
@@ -295,6 +304,8 @@ function useMarketplaceDirectory(): MarketplaceDirectory {
 		tagLabels,
 		installedKeys,
 		installedReady,
+		installedFailed,
+		retryInstalledCheck,
 		actionStates,
 		install,
 		uninstall,
@@ -441,10 +452,22 @@ function DetailPane({
 								type="button"
 								variant={installed ? "destructive" : "default"}
 							>
-								{busy || !directory.installedReady ? <Spinner /> : null}
+								{busy || (!directory.installedReady && !directory.installedFailed) ? <Spinner /> : null}
 								{installed && !busy ? <Trash2 className="size-4" /> : null}
-								{actionLabelFor(state, installed, directory.installedReady)}
+								{directory.installedFailed
+									? "Status unknown"
+									: actionLabelFor(state, installed, directory.installedReady)}
 							</Button>
+							{directory.installedFailed ? (
+								<Button
+									onClick={directory.retryInstalledCheck}
+									size="sm"
+									type="button"
+									variant="outline"
+								>
+									Retry
+								</Button>
+							) : null}
 							{learnMoreUrl ? (
 								<Button
 									onClick={() => void openExternalUrl(learnMoreUrl)}
@@ -458,6 +481,11 @@ function DetailPane({
 								</Button>
 							) : null}
 						</div>
+						{directory.installedFailed ? (
+							<output className="mt-2 block text-xs text-destructive">
+								We could not check what is installed. Install and Uninstall stay off until we can.
+							</output>
+						) : null}
 						{message ? (
 							<output
 								className={cn(

@@ -5,6 +5,7 @@
  */
 import { isChatWorkspacePath } from "@cline/shared/browser";
 import { parseTimestamp } from "@/hooks/use-session-history";
+import { needsYouReason } from "@/lib/needs-you";
 
 export const PINNED_PROJECTS_STORAGE_KEY = "rogue.sidebar.pinnedProjects.v1";
 export const SIDEBAR_VIEW_STORAGE_KEY = "rogue.sidebar.view.v1";
@@ -172,7 +173,7 @@ type GroupableThread = {
 };
 
 export type ProjectSessionGroups<T> = {
-	/** Failed, or finished and not opened yet. */
+	/** Failed in the last day, or an approval or question is open. Never just "finished and unopened". */
 	needsYou: T[];
 	working: T[];
 	/** Everything else that started in the last 7 days. */
@@ -193,8 +194,9 @@ function isWithinWeek(startedAt: string | undefined, now: number): boolean {
 /** Splits a project's sessions by what they need from you. Order inside a group is kept. */
 export function groupProjectSessions<T extends GroupableThread>(
 	threads: readonly T[],
-	unreadSessionIds: ReadonlySet<string>,
+	_unreadSessionIds: ReadonlySet<string>,
 	now: number = Date.now(),
+	waitingSessionIds?: ReadonlySet<string>,
 ): ProjectSessionGroups<T> {
 	const groups: ProjectSessionGroups<T> = {
 		needsYou: [],
@@ -205,7 +207,7 @@ export function groupProjectSessions<T extends GroupableThread>(
 	for (const thread of threads) {
 		if (WORKING_STATUSES.has(thread.status)) {
 			groups.working.push(thread);
-		} else if (thread.status === "failed" || unreadSessionIds.has(thread.id)) {
+		} else if (needsYouReason(thread, now, waitingSessionIds) !== null) {
 			groups.needsYou.push(thread);
 		} else if (isWithinWeek(thread.startedAt, now)) {
 			groups.doneThisWeek.push(thread);

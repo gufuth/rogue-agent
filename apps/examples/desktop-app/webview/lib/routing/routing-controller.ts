@@ -68,6 +68,11 @@ export type FailurePlan = {
 
 export type DeclineFacts = {
 	sessionId: string;
+	/**
+	 * Wave 15 (B3): the person clicked "Continue with another model" themselves.
+	 * That is allowed after Stop; the automatic paths are not.
+	 */
+	explicitUser?: boolean;
 	current: ModelRef;
 	/**
 	 * What identified the decline. "refusal_field" = the API returned an
@@ -433,7 +438,7 @@ export function createRoutingController(options: {
 				triedModelIds: [...req.tried],
 				unavailableModelIds: [...state.unavailable],
 				autoTakeover: settings.autoTakeover,
-				cancelled: state.cancelled,
+				cancelled: state.cancelled && facts.explicitUser !== true,
 				spendLimitReached: state.spendNoticed,
 				structuralSignal: facts.signal !== null,
 				autoTakeoversForRequest: req.autoTakeovers,

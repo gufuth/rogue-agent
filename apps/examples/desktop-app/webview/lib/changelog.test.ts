@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import { parseChangelog, releaseUrl } from "./changelog";
+import { parseChangelog } from "./changelog";
 
 describe("parseChangelog", () => {
 	it("splits versions and bullets, folding continuation lines", () => {
@@ -44,8 +44,5 @@ describe("parseChangelog", () => {
 		const releases = parseChangelog(markdown);
 		expect(releases[0]?.version).toBe(packageJson.version);
 		expect(releases[0]?.notes.length).toBeGreaterThan(0);
-		expect(releaseUrl(releases[0].version)).toBe(
-			`https://github.com/cline/cline/releases/tag/desktop-v${packageJson.version}`,
-		);
 	});
 });

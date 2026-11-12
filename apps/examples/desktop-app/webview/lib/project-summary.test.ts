@@ -6,7 +6,7 @@ const today = new Date("2026-11-05T09:00:00").toISOString();
 const yesterday = new Date("2026-11-04T09:00:00").toISOString();
 
 describe("summarizeProject", () => {
-	it("counts unread and failed sessions as needing you", () => {
+	it("counts a recent failure, not a finished run nobody opened", () => {
 		const out = summarizeProject(
 			[
 				{ id: "a", status: "completed", startedAt: today },
@@ -16,7 +16,7 @@ describe("summarizeProject", () => {
 			new Set(["a"]),
 			NOW,
 		);
-		expect(out.needsYou).toBe(2);
+		expect(out.needsYou).toBe(1);
 	});
 
 	it("does not count a running session even when it is unread", () => {

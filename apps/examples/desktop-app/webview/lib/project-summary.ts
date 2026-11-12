@@ -1,4 +1,5 @@
 import { parseTimestamp } from "@/hooks/use-session-history";
+import { needsYouReason } from "@/lib/needs-you";
 
 type SummaryThread = {
 	id: string;
@@ -26,17 +27,15 @@ function startOfDay(now: number): number {
 
 export function summarizeProject(
 	threads: readonly SummaryThread[],
-	unreadSessionIds: ReadonlySet<string>,
+	_unreadSessionIds: ReadonlySet<string>,
 	now: number = Date.now(),
+	waitingSessionIds?: ReadonlySet<string>,
 ): ProjectSummary {
 	const dayStart = startOfDay(now);
 	let needsYou = 0;
 	let todaySpendUsd = 0;
 	for (const thread of threads) {
-		if (
-			thread.status === "failed" ||
-			(unreadSessionIds.has(thread.id) && thread.status !== "running")
-		) {
+		if (needsYouReason(thread, now, waitingSessionIds) !== null) {
 			needsYou += 1;
 		}
 		const started = parseTimestamp(thread.startedAt);
@@ -59,4 +58,4 @@ export function formatTodaySpend(usd: number): string {
 }
 
 export const TODAY_SPEND_HINT =
-	"Estimated from sessions that started today on this computer. Sessions that started yesterday count toward yesterday.";
+	"Everything spent today on this computer, across all projects. It is the same total as the bar above the chat.";

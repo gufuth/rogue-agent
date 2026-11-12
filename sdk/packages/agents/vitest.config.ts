@@ -5,6 +5,7 @@ export default defineConfig({
 		environment: "node",
 		include: ["src/**/*.test.ts"],
 		exclude: ["src/example.test.ts"],
-		passWithNoTests: true,
+		// A suite that collects zero tests is a failure, not a pass (wave 13 item 25).
+		passWithNoTests: false,
 	},
 });

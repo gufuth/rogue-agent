@@ -15,6 +15,9 @@ pub enum CloseAction {
     Prompt,
     /// Only agent-started servers are running: ask whether to stop them.
     PromptServers,
+    /// A task AND servers are running: confirm the task quit first, then ask
+    /// whether to stop the servers (wave 13).
+    PromptTaskThenServers,
     /// A prompt is already on screen: do nothing (repeated X clicks, Alt+F4).
     Ignore,
 }
@@ -61,8 +64,9 @@ pub fn server_quit_choice(answer: &str) -> ServerQuitChoice {
 }
 
 /// What a close does once background servers are taken into account. A
-/// running task wins (its prompt already covers quitting); servers only ask
-/// when nothing else does.
+/// running task is confirmed first; when servers exist too, the server
+/// question follows the task question (wave 13), so quitting a task never
+/// skips the stop-or-keep choice.
 pub fn decide_close_with_servers(
     running_sessions: u32,
     background_servers: usize,
@@ -70,6 +74,7 @@ pub fn decide_close_with_servers(
 ) -> CloseAction {
     match decide_close(running_sessions, prompt_open) {
         CloseAction::Quit if background_servers > 0 => CloseAction::PromptServers,
+        CloseAction::Prompt if background_servers > 0 => CloseAction::PromptTaskThenServers,
         other => other,
     }
 }
@@ -84,12 +89,50 @@ pub fn kept_tree(table: &[(u32, u32)], keep: &[u32]) -> HashSet<u32> {
     kept
 }
 
-/// Parses `pid,parent_pid` lines (one process per line). Bad lines are skipped.
+/// Parses `pid,parent_pid[,start_time]` lines (one process per line). Bad
+/// lines are skipped; the optional third column is read by
+/// `parse_process_identities`.
 pub fn parse_process_table(text: &str) -> Vec<(u32, u32)> {
     text.lines()
         .filter_map(|line| {
-            let (pid, parent) = line.trim().split_once(',')?;
-            Some((pid.trim().parse().ok()?, parent.trim().parse().ok()?))
+            let mut parts = line.trim().split(',');
+            let pid = parts.next()?.trim().parse().ok()?;
+            let parent = parts.next()?.trim().parse().ok()?;
+            Some((pid, parent))
+        })
+        .collect()
+}
+
+/// Process start times keyed by pid. Wave 14: a pid alone is not an identity,
+/// Windows reuses them. A start time of 0 or a missing one is "unknown" and
+/// is left out of the map.
+pub type ProcessBorn = std::collections::HashMap<u32, u64>;
+
+pub fn parse_process_identities(text: &str) -> ProcessBorn {
+    let mut born = ProcessBorn::new();
+    for line in text.lines() {
+        let mut parts = line.trim().split(',');
+        let pid: Option<u32> = parts.next().and_then(|p| p.trim().parse().ok());
+        let _parent = parts.next();
+        let time: Option<u64> = parts.next().and_then(|t| t.trim().parse().ok());
+        if let (Some(pid), Some(time)) = (pid, time) {
+            if time != 0 {
+                born.insert(pid, time);
+            }
+        }
+    }
+    born
+}
+
+/// The pids that are still the SAME process as when they were recorded: both
+/// start times are known and equal. A reused pid has a newer start time; an
+/// unreadable one is not trusted. Only these may be force-ended.
+pub fn still_same_process(recorded: &ProcessBorn, now: &ProcessBorn, pids: &[u32]) -> Vec<u32> {
+    pids.iter()
+        .copied()
+        .filter(|pid| match (recorded.get(pid), now.get(pid)) {
+            (Some(a), Some(b)) => a == b,
+            _ => false,
         })
         .collect()
 }
@@ -135,6 +178,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn task_and_servers_ask_the_task_question_then_the_server_question() {
+        assert_eq!(
+            decide_close_with_servers(1, 2, false),
+            CloseAction::PromptTaskThenServers
+        );
+        assert_eq!(decide_close_with_servers(1, 0, false), CloseAction::Prompt);
+        assert_eq!(
+            decide_close_with_servers(0, 2, false),
+            CloseAction::PromptServers
+        );
+        assert_eq!(decide_close_with_servers(1, 2, true), CloseAction::Ignore);
+        assert_eq!(decide_close_with_servers(0, 0, false), CloseAction::Quit);
+    }
+
+    #[test]
     fn late_respawned_daemon_below_the_dead_sidecar_is_found() {
         // 100 = dead sidecar. 101 was known. 150 is a daemon it respawned
         // after the first table read, 151 hangs below that daemon.
@@ -153,10 +211,14 @@ mod tests {
     }
 
     #[test]
-    fn servers_alone_ask_and_a_running_task_wins() {
+    fn servers_alone_ask_and_a_running_task_asks_first() {
         assert_eq!(decide_close_with_servers(0, 0, false), CloseAction::Quit);
         assert_eq!(decide_close_with_servers(0, 2, false), CloseAction::PromptServers);
-        assert_eq!(decide_close_with_servers(1, 2, false), CloseAction::Prompt);
+        // Wave 13 (adapted): the task question first, then the server one.
+        assert_eq!(
+            decide_close_with_servers(1, 2, false),
+            CloseAction::PromptTaskThenServers
+        );
         assert_eq!(decide_close_with_servers(0, 2, true), CloseAction::Ignore);
     }
 
@@ -231,5 +293,33 @@ mod tests {
         let t = [(5, 6), (6, 5)];
         assert_eq!(descendants(&t, 5), vec![6]);
         assert!(descendants(&t, 99).is_empty());
+    }
+
+    #[test]
+    fn parses_creation_times_from_a_third_column() {
+        let text = "10,1,1337
+11,10,0
+bad
+12,10
+";
+        assert_eq!(parse_process_table(text), vec![(10, 1), (11, 10), (12, 10)]);
+        let born = parse_process_identities(text);
+        assert_eq!(born.get(&10), Some(&1337));
+        // 0 or a missing column means the start time could not be read.
+        assert_eq!(born.get(&11), None);
+        assert_eq!(born.get(&12), None);
+    }
+
+    #[test]
+    fn only_a_process_with_the_same_start_time_may_be_killed() {
+        let mut recorded = ProcessBorn::new();
+        recorded.extend([(10, 100), (11, 100), (12, 100)]);
+        let mut now = ProcessBorn::new();
+        // 10 is the same process, 11 now belongs to a newer process, 12 is
+        // gone, 13 was never recorded.
+        now.extend([(10, 100), (11, 200), (13, 5)]);
+        assert_eq!(still_same_process(&recorded, &now, &[10, 11, 12, 13]), vec![10]);
+        // A start time that cannot be read now means do not kill.
+        assert!(still_same_process(&recorded, &ProcessBorn::new(), &[10]).is_empty());
     }
 }

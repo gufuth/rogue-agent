@@ -147,13 +147,38 @@ export function createCheckpointComparePlan(input: {
 	return { checkpoint, cwd };
 }
 
+/** Files read at once. A 6000-file turn used to start thousands of git processes together. */
+const MAX_PARALLEL_FILES = 16;
+
+/** Like `Promise.all(items.map(fn))` but runs at most `limit` at a time; keeps the order. */
+export async function mapWithLimit<T, R>(
+	items: readonly T[],
+	limit: number,
+	fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+	const results = new Array<R>(items.length);
+	let next = 0;
+	const worker = async (): Promise<void> => {
+		while (next < items.length) {
+			const index = next++;
+			results[index] = await fn(items[index] as T, index);
+		}
+	};
+	await Promise.all(
+		Array.from({ length: Math.min(Math.max(1, limit), items.length) }, worker),
+	);
+	return results;
+}
+
 export async function buildCheckpointWorkspaceDiff(
 	cwd: string,
 	checkpoint: CheckpointEntry,
 ): Promise<CheckpointContentDiff[]> {
 	const changedPaths = await listChangedPaths(cwd, checkpoint);
-	const diffs = await Promise.all(
-		changedPaths.map(async (relativePath) => {
+	const diffs = await mapWithLimit(
+		changedPaths,
+		MAX_PARALLEL_FILES,
+		async (relativePath) => {
 			const [leftContent, rightContent] = await Promise.all([
 				readCheckpointFile(cwd, checkpoint.ref, relativePath),
 				readWorktreeFile(cwd, relativePath),
@@ -163,7 +188,7 @@ export async function buildCheckpointWorkspaceDiff(
 				leftContent,
 				rightContent,
 			};
-		}),
+		},
 	);
 	return diffs.filter((diff) => diff.leftContent !== diff.rightContent);
 }

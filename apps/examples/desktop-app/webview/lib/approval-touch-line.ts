@@ -1,3 +1,5 @@
+import { describeCommandAsk, FALLBACK_ASK } from "@/lib/command-plain";
+
 /**
  * The plain line shown above a tool approval ("This will delete D:\\old and
  * everything inside it"). It reads the request text only: it never touches the
@@ -59,23 +61,62 @@ function baseName(word: string): string {
 		.replace(/\.(exe|cmd|bat)$/, "");
 }
 
+/**
+ * A word that is script code rather than a path: a variable, a sub-expression,
+ * a cmdlet used inside parentheses (Join-Path), a splat or a block.
+ */
+function looksLikeCode(token: string): boolean {
+	return /[$()@{}`]|^join-path$|^split-path$|^resolve-path$/i.test(token);
+}
+
+/**
+ * The plain paths a command names. Script fragments (variables, Join-Path
+ * pieces) are left out and counted in `unknown`, so the sentence never prints
+ * raw tokens. Comma lists ("a, b") become separate paths.
+ */
 function pathArgs(args: string[]): string[] {
-	const out: string[] = [];
+	return cleanPathArgs(args).paths;
+}
+
+function cleanPathArgs(args: string[]): { paths: string[]; unknown: number } {
+	const raw: string[] = [];
 	for (let i = 0; i < args.length; i++) {
 		const arg = args[i] as string;
 		const low = arg.toLowerCase();
 		if (/^-(path|literalpath)$/.test(low) && args[i + 1]) {
-			out.push(args[++i] as string);
+			raw.push(args[++i] as string);
 		} else if (/^-(include|exclude|filter|erroraction|ea)$/.test(low)) {
 			i++;
 		} else if (arg.startsWith("-") || /^\/[a-z](:.*)?$/i.test(arg)) {
 			continue;
 		} else {
-			out.push(arg);
+			raw.push(arg);
 		}
 	}
-	return out;
+	const paths: string[] = [];
+	let unknown = 0;
+	for (const token of raw.flatMap((r) => r.split(","))) {
+		const t = token.trim();
+		if (!t) continue;
+		if (!looksLikeCode(t)) {
+			paths.push(t);
+			continue;
+		}
+		// "verify.mjs')," left over from a Join-Path: keep the bare file name.
+		const bare = t.replace(/^[(,\s]+|[),\s]+$/g, "");
+		if (/^[\w.-]+\.\w+$/.test(bare)) paths.push(bare);
+		else unknown++;
+	}
+	return { paths, unknown };
 }
+
+const listPaths = (paths: string[], workspaceRoot?: string): string =>
+	paths.length <= 3
+		? paths.map((p) => where(p, workspaceRoot)).join(", ")
+		: `${paths.length} items (${paths
+				.slice(0, 2)
+				.map((p) => where(p, workspaceRoot))
+				.join(", ")} and more)`;
 
 function isOutside(path: string, workspaceRoot?: string): boolean | undefined {
 	if (!workspaceRoot) return undefined;
@@ -98,15 +139,20 @@ function describeStep(step: string[], workspaceRoot?: string): string | undefine
 	const name = baseName(step[0] as string);
 	const args = step.slice(1);
 	if (DELETE.has(name)) {
-		const paths = pathArgs(args);
-		if (paths.length === 0) return "This will delete files.";
+		const { paths, unknown } = cleanPathArgs(args);
+		if (paths.length === 0) {
+			return unknown > 0
+				? "This will delete files. The command works out which ones as it runs."
+				: "This will delete files.";
+		}
 		const recursive = args.some((a) =>
 			/^(-[a-z]*r[a-z]*|--recursive|-recurse|\/s)$/i.test(a),
 		);
-		const list = paths.map((p) => where(p, workspaceRoot)).join(", ");
+		const list = listPaths(paths, workspaceRoot);
+		const extra = unknown > 0 ? " The folder is worked out as the command runs." : "";
 		return recursive
-			? `This will delete ${list} and everything inside it.`
-			: `This will delete ${list}.`;
+			? `This will delete ${list} and everything inside it.${extra}`
+			: `This will delete ${list}.${extra}`;
 	}
 	if (MOVE.has(name)) {
 		const paths = pathArgs(args);
@@ -164,11 +210,50 @@ function commandsFrom(input: unknown): string[] {
 	return [];
 }
 
+// ---------------------------------------------------------------------------
+// The memory tool ("remember") asks in plain words: "Save this note?" with the
+// note itself, never the raw tool name.
+// ---------------------------------------------------------------------------
+
+const REMEMBER = "remember";
+
+function rememberParts(input: unknown): { action: string; note: string } {
+	const record =
+		input && typeof input === "object" ? (input as Record<string, unknown>) : {};
+	const clip = (s: string) => (s.length > 120 ? `${s.slice(0, 117).trimEnd()}...` : s);
+	return {
+		action: String(record.action ?? ""),
+		note: clip(String(record.noteText ?? record.text ?? "").replace(/\s+/g, " ").trim()),
+	};
+}
+
+function rememberQuestion(input: unknown): string {
+	const { action, note } = rememberParts(input);
+	if (action === "forget") return note ? `Forget this note? "${note}"` : "Forget a note?";
+	if (action === "change") return note ? `Change a note to "${note}"?` : "Change a note?";
+	return note ? `Save this note? "${note}"` : "Save a note?";
+}
+
+/** Button words for the two main answers. Other tools keep the standard ones. */
+export function approvalButtonLabels(
+	toolName: string,
+	input?: unknown,
+): { approve: string; reject: string } {
+	if (toolName === REMEMBER) {
+		const { action } = rememberParts(input);
+		return { approve: action === "forget" ? "Forget it" : "Save", reject: "Skip" };
+	}
+	return { approve: "Yes, do it", reject: "Don't do it" };
+}
+
 /** One plain sentence (or a few) about what the request will touch. */
 export function describeApprovalTouch(request: TouchInput): string {
 	const { toolName, input, workspaceRoot } = request;
 	const record =
 		input && typeof input === "object" ? (input as Record<string, unknown>) : {};
+	if (toolName === REMEMBER) {
+		return "Rogue Agent asks because it read a file or web page earlier in this chat. Notes stay on this PC, and you can see, edit or delete them in Settings > Memory.";
+	}
 	if (toolName === "run_commands") {
 		const lines: string[] = [];
 		for (const command of commandsFrom(input)) {
@@ -208,4 +293,128 @@ export function describeApprovalTouch(request: TouchInput): string {
 			.join(", ")}${files.length > 4 ? ` and ${files.length - 4} more` : ""}.`;
 	}
 	return `This will use the tool "${toolName}". Check the details below before you approve.`;
+}
+
+// ---------------------------------------------------------------------------
+// The question on the approval card: "Allow Rogue Agent to delete 2 files in
+// your ra-test folder?" Same inputs and the same honesty as the touch line.
+// ---------------------------------------------------------------------------
+
+const lastName = (path: string): string =>
+	path.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean).pop() ?? path;
+
+/** The folder a path sits in, else the project folder, else null. */
+function parentFolder(path: string, workspaceRoot?: string): string | null {
+	const parts = path.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean);
+	if (parts.length > 1) return parts[parts.length - 2] as string;
+	return workspaceRoot ? lastName(workspaceRoot) : null;
+}
+
+const hasExtension = (path: string): boolean => /\.[A-Za-z0-9]{1,8}$/.test(lastName(path));
+
+function targetPhrase(verb: string, paths: string[], recursive: boolean, workspaceRoot?: string): string {
+	if (paths.length === 0) return `${verb} files`;
+	const first = paths[0] as string;
+	if (paths.length === 1) {
+		const name = lastName(first);
+		if (/[*?]/.test(name)) return `${verb} files matching ${name}`;
+		const folder = parentFolder(first, workspaceRoot);
+		if (hasExtension(first) && !recursive) {
+			return `${verb} ${name}${folder ? ` in your ${folder} folder` : ""}`;
+		}
+		return `${verb} the ${name} folder${recursive ? " and everything inside it" : ""}`;
+	}
+	const folders = new Set(paths.map((p) => parentFolder(p, workspaceRoot) ?? ""));
+	const folder = folders.size === 1 ? [...folders][0] : "";
+	const noun = paths.every(hasExtension) ? "files" : "items";
+	return `${verb} ${paths.length} ${noun}${folder ? ` in your ${folder} folder` : ""}`;
+}
+
+function verbPhrase(request: TouchInput): string {
+	const { toolName, input, workspaceRoot } = request;
+	const record =
+		input && typeof input === "object" ? (input as Record<string, unknown>) : {};
+	if (toolName === "run_commands") {
+		const commands = commandsFrom(input);
+		for (const command of commands) {
+			for (const step of words(command)) {
+				const name = baseName(step[0] as string);
+				const args = step.slice(1);
+				if (DELETE.has(name)) {
+					const { paths } = cleanPathArgs(args);
+					const recursive = args.some((a) =>
+						/^(-[a-z]*r[a-z]*|--recursive|-recurse|\/s)$/i.test(a),
+					);
+					return targetPhrase("delete", paths, recursive, workspaceRoot);
+				}
+				if (MOVE.has(name)) {
+					const paths = pathArgs(args);
+					return targetPhrase("move or rename", paths.slice(0, 1), false, workspaceRoot);
+				}
+				if (COPY.has(name)) {
+					const paths = pathArgs(args);
+					return targetPhrase("copy", paths.slice(0, 1), false, workspaceRoot);
+				}
+				if (name === "git" && args.find((a) => !a.startsWith("-")) === "push") {
+					return "send your commits to a remote server";
+				}
+			}
+		}
+		const asks: string[] = [];
+		for (const command of commands) {
+			const ask = describeCommandAsk(command);
+			if (!asks.includes(ask)) asks.push(ask);
+		}
+		if (asks.length === 0) return FALLBACK_ASK;
+		if (asks.length === 1) return asks[0] as string;
+		if (asks.includes(FALLBACK_ASK)) return "run some commands on your computer";
+		return `${asks[0]} and ${asks[1]}${asks.length > 2 ? " and more" : ""}`;
+	}
+	if (toolName === "editor") {
+		const path = String(record.path ?? record.file_path ?? record.filePath ?? "");
+		if (path) {
+			return `${String(record.command ?? "") === "create" ? "create or replace" : "change"} ${lastName(path)}`;
+		}
+		return "change a file";
+	}
+	if (toolName === "apply_patch") {
+		const patch =
+			typeof input === "string"
+				? input
+				: String(record.input ?? record.patch ?? record.diff ?? "");
+		const files = [...patch.matchAll(/^\*\*\* (Add|Update|Delete) File:\s*(.+?)\s*$/gm)].map(
+			(m) => ({ kind: m[1] as string, path: m[2] as string }),
+		);
+		if (files.length === 0) return "change some files";
+		const verb = (kind: string) =>
+			kind === "Add" ? "create" : kind === "Delete" ? "delete" : "change";
+		const named = files.slice(0, 3).map((f) => `${verb(f.kind)} ${lastName(f.path)}`);
+		return `${named.join(", ")}${files.length > 3 ? ` and ${files.length - 3} more` : ""}`;
+	}
+	return "use the tool \"" + toolName + "\"";
+}
+
+/** "Allow Rogue Agent to delete 2 files in your ra-test folder?" */
+export function describeApprovalQuestion(request: TouchInput): string {
+	if (request.toolName === REMEMBER) return rememberQuestion(request.input);
+	return `Allow Rogue Agent to ${verbPhrase(request)}?`;
+}
+
+/**
+ * The model's own reason, only when it supplied one in the request. Never made
+ * up: no reason field means no "Why:" line.
+ */
+export function approvalReason(input: unknown): string | null {
+	const record = input && typeof input === "object" && !Array.isArray(input)
+		? (input as Record<string, unknown>)
+		: null;
+	if (!record) return null;
+	for (const key of ["reason", "explanation", "description", "why", "purpose"]) {
+		const value = record[key];
+		if (typeof value === "string" && value.trim()) {
+			const flat = value.replace(/\s+/g, " ").trim();
+			return flat.length > 140 ? `${flat.slice(0, 137).trimEnd()}...` : flat;
+		}
+	}
+	return null;
 }

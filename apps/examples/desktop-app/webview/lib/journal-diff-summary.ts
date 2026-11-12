@@ -75,6 +75,12 @@ type Client = {
 export type JournalState = {
 	summary: JournalDiffSummary | null;
 	changes: FileChangeView[];
+	/**
+	 * True when a file's content could not be read this time. The figure then
+	 * counts that file as one line, and the next refresh asks again (a failed
+	 * read is never remembered). Wave 13, item 20.
+	 */
+	incomplete?: boolean;
 };
 
 /**
@@ -92,29 +98,37 @@ export async function loadJournalState(
 	if (!res || res.enabled === false || !Array.isArray(res.changes)) {
 		return { summary: null, changes: [] };
 	}
+	// Figures for files whose read failed this time. They are used for this sum
+	// only and never put in the cache.
+	const stopgap = new Map<string, JournalDiffSummary>();
+	let incomplete = false;
 	for (const change of res.changes) {
 		if (!isActiveChange(change) || cache.has(change.id)) continue;
+		const oneLine: JournalDiffSummary = {
+			additions: change.op === "delete" ? 0 : 1,
+			deletions: change.op === "create" ? 0 : change.op === "delete" ? 1 : 0,
+		};
 		let content: FileChangeContent | null = null;
 		try {
 			content = await client.content(sessionId, change.id);
 		} catch {
-			content = null;
+			stopgap.set(change.id, oneLine);
+			incomplete = true;
+			continue;
 		}
 		if (content?.result === "ok" && !content.binary) {
 			cache.set(change.id, lineDelta(content.before, content.after));
 		} else {
-			// Unreadable or binary: count it as one touched line so the chip is
-			// not silently lower than the change list.
-			cache.set(change.id, {
-				additions: change.op === "delete" ? 0 : 1,
-				deletions: change.op === "create" ? 0 : change.op === "delete" ? 1 : 0,
-			});
+			// Binary or gone: count it as one touched line so the chip is not
+			// silently lower than the change list. That answer is final.
+			cache.set(change.id, oneLine);
 		}
 	}
-	const sum = summarizeJournal(res.changes, cache);
+	const sum = summarizeJournal(res.changes, new Map([...cache, ...stopgap]));
 	return {
 		summary: sum === "needs_content" ? null : sum,
 		changes: res.changes,
+		incomplete,
 	};
 }
 

@@ -1503,10 +1503,12 @@ describe("createContextCompactionPrepareTurn", () => {
 			emitStatusNotice,
 		});
 
-		expect(result).toBeUndefined();
-		expect(emitStatusNotice).toHaveBeenCalledWith(
+		// Wave 13 (19b): no usable summary text is a failed attempt, so
+		// compaction falls back to basic compaction instead of being skipped.
+		expect(result?.messages).toBeDefined();
+		expect(emitStatusNotice).not.toHaveBeenCalledWith(
 			"auto-compaction-skipped",
-			expect.objectContaining({ phase: "skipped" }),
+			expect.anything(),
 		);
 		expect(logger.log).toHaveBeenCalledWith(
 			"Skipped agentic compaction: summarizer returned no summary text",

@@ -1,3 +1,4 @@
+import { guardedStorage } from "./guarded-storage";
 export const WORK_IN_STORAGE_KEY = "cline.code.work-in.v1";
 
 /** Where a new task runs. "worktree" checks out a fresh git worktree first. */
@@ -8,7 +9,7 @@ export type WorkIn = "local" | "worktree";
  * worktree, since deleting the session force-removes the worktree too.
  */
 export const TASK_WORKTREE_DELETE_WARNING =
-	"This session ran in its own git worktree. Deleting it also removes that worktree and its generated branch, including any uncommitted changes in it.";
+	"This task has its own separate copy of your project. Deleting the chat removes that copy only if everything in it is saved. If it still has unsaved changes or work that exists nowhere else, the copy is kept and nothing is lost.";
 
 /**
  * "Work in" only matters for the prompt that starts a brand-new thread;
@@ -33,7 +34,7 @@ export function readWorkInFromWindow(): WorkIn {
 	if (typeof window === "undefined") {
 		return "local";
 	}
-	return window.localStorage.getItem(WORK_IN_STORAGE_KEY) === "worktree"
+	return guardedStorage.getItem(WORK_IN_STORAGE_KEY) === "worktree"
 		? "worktree"
 		: "local";
 }
@@ -42,5 +43,5 @@ export function writeWorkInToWindow(value: WorkIn): void {
 	if (typeof window === "undefined") {
 		return;
 	}
-	window.localStorage.setItem(WORK_IN_STORAGE_KEY, value);
+	guardedStorage.setItem(WORK_IN_STORAGE_KEY, value);
 }

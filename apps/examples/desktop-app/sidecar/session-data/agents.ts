@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { SqliteSessionStore } from "@cline/core";
 import type { MessageWithMetadata } from "@cline/shared";
+import { closeStoreQuietly } from "./common";
 
 /**
  * Child agents of a chat session: `spawn_agent` subagent runs and team-task
@@ -73,11 +74,15 @@ export function readChildSessionMessages(
 		return null;
 	}
 	let record: { parentSessionId?: string; messagesPath?: string } | undefined;
+	let store: SqliteSessionStore | undefined;
 	try {
-		record = new SqliteSessionStore().get(trimmed);
+		store = new SqliteSessionStore();
+		record = store.get(trimmed);
 	} catch {
 		// No session database on this host; nothing to resolve.
 		return null;
+	} finally {
+		closeStoreQuietly(store);
 	}
 	if (!record?.parentSessionId) {
 		return null;
@@ -157,7 +162,13 @@ export function listSessionAgents(
 	}
 	const store = new SqliteSessionStore();
 	const out: SessionAgentRecord[] = [];
-	for (const record of store.listChildren(trimmedRootId, limit)) {
+	let children: ReturnType<SqliteSessionStore["listChildren"]>;
+	try {
+		children = store.listChildren(trimmedRootId, limit);
+	} finally {
+		closeStoreQuietly(store);
+	}
+	for (const record of children) {
 		const agentId = record.agentId?.trim();
 		if (!agentId) {
 			continue;

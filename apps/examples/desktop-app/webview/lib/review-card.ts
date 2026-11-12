@@ -28,6 +28,8 @@ export type ReviewFile = {
 	created: boolean;
 	deleted: boolean;
 	edits: number;
+	/** Identifies the content reviewed: changes when the file is edited again. */
+	revision: string;
 	additions: number;
 	deletions: number;
 	flags: ReviewFlag[];
@@ -106,6 +108,7 @@ export function buildReviewCard(
 				created: change.op === "create",
 				deleted: false,
 				edits: 0,
+				revision: "",
 				additions: 0,
 				deletions: 0,
 				flags: flagsForPath(change.path),
@@ -114,6 +117,7 @@ export function buildReviewCard(
 			order.push(key);
 		}
 		file.edits += 1;
+		file.revision = file.revision ? `${file.revision}+${change.id}` : change.id;
 		file.deleted = change.op === "delete";
 		const content = contents.get(change.id);
 		if (content?.result === "ok" && !content.binary) {

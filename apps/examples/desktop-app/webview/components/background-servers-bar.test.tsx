@@ -56,10 +56,10 @@ describe("BackgroundServersBar", () => {
 		});
 		await act(async () => root.render(<BackgroundServersBar />));
 		const toggle = container.querySelector("button");
-		expect(toggle?.textContent).toContain("2 servers the agent started are running");
+		expect(toggle?.textContent).toContain("2 servers running");
 		await act(async () => toggle?.click());
 		expect(container.textContent).toContain("npm run dev");
-		expect(container.textContent).toContain("running 2 min");
+		expect(container.textContent).toContain("Running for 2 min");
 		const stop = container.querySelector<HTMLButtonElement>(
 			'button[aria-label="Stop npm run dev"]',
 		);
@@ -69,7 +69,7 @@ describe("BackgroundServersBar", () => {
 		});
 		expect(container.textContent).not.toContain("npm run dev");
 		expect(container.querySelector("button")?.textContent).toContain(
-			"1 server the agent started is running",
+			"1 server running",
 		);
 	});
 

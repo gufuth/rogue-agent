@@ -8,7 +8,9 @@ export function ModelIdInput({
 	models,
 	onChange,
 	disabled = false,
+	ariaLabel = "Model ID",
 }: {
+	ariaLabel?: string;
 	models: string[];
 	onChange: (models: string[]) => void;
 	disabled?: boolean;
@@ -44,6 +46,7 @@ export function ModelIdInput({
 				</span>
 			))}
 			<input
+				aria-label={ariaLabel}
 				className="min-w-35 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground/50 outline-none"
 				disabled={disabled}
 				onChange={(event) => setModelInput(event.target.value)}

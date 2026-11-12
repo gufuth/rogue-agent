@@ -76,10 +76,13 @@ export class InMemoryMcpManager implements McpManager {
 					isMcpTimeoutConfigured(registration.timeoutSeconds) ||
 				resolveMcpTimeoutSeconds(existing.registration.timeoutSeconds) !==
 					resolveMcpTimeoutSeconds(registration.timeoutSeconds);
+			const becameDisabled =
+				existing.registration.disabled !== true &&
+				registration.disabled === true;
 			existing.registration = { ...registration };
 			existing.updatedAt = nowMs();
 
-			if (didTransportChange || didTimeoutChange) {
+			if (didTransportChange || didTimeoutChange || becameDisabled) {
 				await this.disconnectState(existing);
 				existing.client = undefined;
 				existing.toolCache = undefined;
@@ -123,6 +126,10 @@ export class InMemoryMcpManager implements McpManager {
 			state.updatedAt = nowMs();
 			if (disabled) {
 				await this.disconnectState(state);
+				// Wave 14: a switched-off server no longer offers its old tools.
+				state.client = undefined;
+				state.toolCache = undefined;
+				state.toolCacheUpdatedAt = undefined;
 			}
 		});
 	}
@@ -143,6 +150,9 @@ export class InMemoryMcpManager implements McpManager {
 
 	async listTools(serverName: string): Promise<readonly McpToolDescriptor[]> {
 		const state = this.requireServer(serverName);
+		if (state.registration.disabled === true) {
+			return [];
+		}
 		const fetchedAt = state.toolCacheUpdatedAt ?? 0;
 		if (state.toolCache && nowMs() - fetchedAt <= this.toolsCacheTtlMs) {
 			return state.toolCache;

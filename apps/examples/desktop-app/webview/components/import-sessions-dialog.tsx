@@ -8,7 +8,7 @@ import {
 	Loader2,
 	Search,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -23,6 +23,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { getInitialChatConfig } from "@/hooks/chat-session/constants";
+import { LOCAL_WORKSPACE_ENVIRONMENT_ID } from "@/lib/workspace-paths";
 import { basenamePath, formatRelativeTime } from "@/hooks/use-session-history";
 import { desktopClient } from "@/lib/desktop-client";
 import {
@@ -55,7 +56,7 @@ type ImportSessionsDialogProps = {
  * anyone on the default model has no entry there.
  */
 function resumeTarget(): { provider: string; model: string } {
-	const { provider, model } = getInitialChatConfig();
+	const { provider, model } = getInitialChatConfig(LOCAL_WORKSPACE_ENVIRONMENT_ID);
 	return { provider, model };
 }
 
@@ -85,6 +86,15 @@ export function ImportSessionsDialog({
 		total: 0,
 	});
 	const [results, setResults] = useState<SessionImportResult[]>([]);
+	// Mirror of `results` for the failure path, which must see what streamed in
+	// before the call broke.
+	const resultsRef = useRef<SessionImportResult[]>([]);
+	// A failure of the whole import call, kept apart from per-session results.
+	const [batchError, setBatchError] = useState<string | null>(null);
+	const commitResults = useCallback((next: SessionImportResult[]) => {
+		resultsRef.current = next;
+		setResults(next);
+	}, []);
 
 	const scan = useCallback(async () => {
 		setPhase("loading");
@@ -112,10 +122,11 @@ export function ImportSessionsDialog({
 		setSelected(new Set());
 		setCollapsedTools(new Set());
 		setQuery("");
-		setResults([]);
+		commitResults([]);
+		setBatchError(null);
 		setProgress({ done: 0, total: 0 });
 		void scan();
-	}, [open, scan]);
+	}, [open, scan, commitResults]);
 
 	useEffect(() => {
 		if (!open) return;
@@ -124,10 +135,10 @@ export function ImportSessionsDialog({
 			if (!event || typeof event.index !== "number") return;
 			setProgress({ done: event.index + 1, total: event.total });
 			if (event.result) {
-				setResults((previous) => [...previous, event.result]);
+				commitResults([...resultsRef.current, event.result]);
 			}
 		});
-	}, [open]);
+	}, [open, commitResults]);
 
 	const visibleSessions = useMemo(
 		() => sessions.filter((session) => matchesQuery(session, query.trim())),
@@ -179,7 +190,8 @@ export function ImportSessionsDialog({
 			.map((session) => ({ tool: session.tool, sourceId: session.sourceId }));
 		if (selections.length === 0) return;
 		setPhase("importing");
-		setResults([]);
+		commitResults([]);
+		setBatchError(null);
 		setProgress({ done: 0, total: selections.length });
 		try {
 			const response = await desktopClient.invoke<{
@@ -191,19 +203,17 @@ export function ImportSessionsDialog({
 			);
 			// The progress events already streamed results; trust the final
 			// response as the authoritative list.
-			setResults(response.results ?? []);
+			commitResults(response.results ?? []);
 			if ((response.results ?? []).some((result) => result.ok)) {
 				onImported?.();
 			}
 		} catch (error) {
-			setResults([
-				{
-					tool: "claude-code",
-					sourceId: "",
-					ok: false,
-					error: error instanceof Error ? error.message : String(error),
-				},
-			]);
+			// Keep what already streamed in. The error is its own line, not a
+			// made-up session, and the history refreshes if any session worked.
+			setBatchError(error instanceof Error ? error.message : String(error));
+			if (resultsRef.current.some((result) => result.ok)) {
+				onImported?.();
+			}
 		}
 		setPhase("done");
 	};
@@ -500,10 +510,35 @@ export function ImportSessionsDialog({
 								: "No sessions were imported."}
 							{failures.length > 0
 								? ` ${failures.length} failed.`
-								: succeeded.length > 0
+								: succeeded.length > 0 && !batchError
 									? " They're in your history now."
 									: ""}
 						</p>
+						{batchError ? (
+							<p className="text-sm text-destructive" role="alert">
+								The import stopped before it finished: {batchError}. We could not confirm
+								which of the other sessions were imported. Check your history, then run it
+								again for any that are missing.
+							</p>
+						) : null}
+						{succeeded.length > 0 ? (
+							<ul
+								aria-label="Imported sessions"
+								className="max-h-40 space-y-1 overflow-y-auto text-sm text-muted-foreground"
+							>
+								{succeeded.map((done) => (
+									<li
+										className="flex items-center gap-2"
+										key={importSelectionKey(done.tool, done.sourceId)}
+									>
+										<CheckCircle2 className="size-4 shrink-0 text-muted-foreground" />
+										<span className="min-w-0 truncate">
+											{done.title ?? done.sourceId}
+										</span>
+									</li>
+								))}
+							</ul>
+						) : null}
 						{failures.length > 0 ? (
 							<ul className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1 text-sm">
 								{failures.map((failure) => (

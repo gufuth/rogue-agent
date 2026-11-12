@@ -1,5 +1,6 @@
 "use client";
 
+import { createSessionCostTotal } from "@/lib/session-cost-total";
 import {
 	formatDisplayUserInput,
 	type ProviderAuthInfo,
@@ -67,6 +68,10 @@ import {
 } from "@/lib/checkpoint-restore";
 import { appendCappedCommandOutput } from "@/lib/command-output";
 import { desktopClient } from "@/lib/desktop-client";
+import {
+	isTransportClosedError,
+	OUTCOME_UNKNOWN_MESSAGE,
+} from "@/lib/transport-errors";
 import { imageAttachmentMediaType } from "@/lib/image-attachments";
 import {
 	describeReasoningRunaway,
@@ -106,6 +111,10 @@ import {
 	specialistsStore,
 } from "@/lib/specialists";
 import { autoApproveToolsForNewSession } from "@/lib/tool-approval-setting";
+import {
+	consumeTemporaryForNewSession,
+	markTemporarySession,
+} from "@/lib/temporary-chat";
 import {
 	isTaskWorktreePath,
 	LOCAL_WORKSPACE_ENVIRONMENT_ID,
@@ -205,6 +214,11 @@ function makePlainTextToolCallMessage(sid: string | null): ChatMessage {
 	};
 }
 
+const STOP_NOT_CONFIRMED_MESSAGE =
+	"Stop not confirmed. Press Stop to try again.";
+const COULD_NOT_STOP_MESSAGE = "Could not stop the task. Try again.";
+/** Thrown inside startSession when New chat was pressed mid-start; never shown. */
+const RESET_DURING_START_MESSAGE = "The chat was reset while the task was starting.";
 const BUSY_STATUSES = new Set<ChatSessionStatus>([
 	"starting",
 	"running",
@@ -813,10 +827,17 @@ export function useChatSession(environmentId: string) {
 	const lastStreamIndexBySessionRef = useRef<Record<string, number>>({});
 	const lastStreamBootBySessionRef = useRef<Record<string, string>>({});
 	const abortedRef = useRef(false);
+	// Wave 10: every Stop bumps this at once. A send that began before the Stop
+	// sees a different number after each wait and stands down.
+	const cancelGenerationRef = useRef(0);
+	/** Bumped by reset: a send that began before it no longer owns the chat (wave 13, item 22). */
+	const resetGenerationRef = useRef(0);
 	const abortFallbackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
 		null,
 	);
 	const hydrationRequestIdRef = useRef(0);
+	/** Bumped by each live approval/question event; a re-read that began earlier is stale. */
+	const pendingRevisionRef = useRef(0);
 	const workspaceSelectionRequestRef = useRef(0);
 	const sessionStartPromiseRef = useRef<Promise<string> | null>(null);
 	const promptDispatchTailRef = useRef<Promise<void>>(Promise.resolve());
@@ -853,20 +874,51 @@ export function useChatSession(environmentId: string) {
 		id: string;
 		hasDetail: boolean;
 	} | null>(null);
+	// Wave 14, item 8: a send whose connection dropped before the helper
+	// answered. The run may still be going, so this is "outcome unknown", not
+	// "failed", until the helper is asked (see the reconcile effect).
+	const [outcomeUnknown, setOutcomeUnknown] = useState(false);
+	// Wave 15, item 1: sends whose outcome is unknown. Each waits for the
+	// helper's transcript to show the prompt before its saved copy is dropped.
+	const unknownSendProofsRef = useRef<
+		Array<{
+			sessionId: string;
+			text: string;
+			/** User messages already in the chat when the send started (wave 18). */
+			userMessagesBefore: number;
+			fn: () => void;
+		}>
+	>([]);
+	const outcomeUnknownRef = useRef<{
+		sessionId: string;
+		epoch: number;
+		resetGeneration: number;
+	} | null>(null);
 	const [chatTransportState, setChatTransportState] =
 		useState<ChatTransportState>(desktopClient.getTransportState());
 	const [chatTransportError, setChatTransportError] = useState<string | null>(
 		desktopClient.getTransportError(),
 	);
-	const persistedUsage = useMemo(
-		() =>
-			sessionId
-				? summarizeSessionUsage(
-						messages.filter((message) => message.sessionId === sessionId),
-					)
-				: undefined,
-		[messages, sessionId],
-	);
+	// Wave 15 (B4): the cost is a running total kept apart from the 800-message
+	// window, so it never goes down when old messages drop out of it.
+	const sessionCostTotalRef = useRef(createSessionCostTotal());
+	const persistedUsage = useMemo(() => {
+		if (!sessionId) return undefined;
+		const summary = summarizeSessionUsage(
+			messages.filter((message) => message.sessionId === sessionId),
+		);
+		const running = sessionCostTotalRef.current.observe(sessionId, messages);
+		if (!summary) return undefined;
+		if (!running) return summary;
+		return {
+			...summary,
+			totalCostUsd: Math.max(summary.totalCostUsd, running.totalCostUsd),
+			estimatedCostUsd: Math.max(
+				summary.estimatedCostUsd,
+				running.estimatedCostUsd,
+			),
+		};
+	}, [messages, sessionId]);
 	const persistedTokensIn = persistedUsage?.tokensIn;
 	const persistedTokensOut = persistedUsage?.tokensOut;
 	const persistedCacheReadTokens = persistedUsage?.cacheReadTokens;
@@ -1294,11 +1346,13 @@ export function useChatSession(environmentId: string) {
 	const verifyQueueStillBusy = useCallback(
 		(sid: string) => {
 			const epoch = turnEpochRef.current;
+			const queueRevision = queueRevisionRef.current;
 			void postSession({ action: "pending_prompts", sessionId: sid })
 				.then((payload) => {
 					if (
 						activeSessionIdRef.current !== sid ||
-						turnEpochRef.current !== epoch
+						turnEpochRef.current !== epoch ||
+						queueRevisionRef.current !== queueRevision
 					) {
 						return;
 					}
@@ -1331,10 +1385,21 @@ export function useChatSession(environmentId: string) {
 				return;
 			}
 			try {
+				const epoch = turnEpochRef.current;
+				const queueRevision = queueRevisionRef.current;
 				const payload = await postSession({
 					action: "pending_prompts",
 					sessionId: targetSessionId,
 				});
+				// Wave 14, item 18: an older answer never replaces a newer
+				// queue, another session's queue, or the queue of a newer turn.
+				if (
+					activeSessionIdRef.current !== targetSessionId ||
+					turnEpochRef.current !== epoch ||
+					queueRevisionRef.current !== queueRevision
+				) {
+					return;
+				}
 				setPromptsInQueue(
 					Array.isArray(payload.promptsInQueue) ? payload.promptsInQueue : [],
 				);
@@ -1776,30 +1841,57 @@ export function useChatSession(environmentId: string) {
 		}
 		let cancelled = false;
 
-		void desktopClient
-			.invoke<ToolApprovalRequestItem[]>("poll_tool_approvals", {
-				environmentId,
-				sessionId: activeSessionId,
-				limit: 20,
-			})
-			.then((pending) => {
-				if (!cancelled) {
-					setPendingToolApprovals(pending);
-				}
-			})
-			.catch(() => {});
+		// Read what is waiting in the helper. Live events are not replayed after
+		// a dropped connection (wave 13, item 11), so this also runs again when
+		// the connection comes back. An answer is dropped if the session changed
+		// or a live event arrived while it was on the way (it would be older).
+		const poll = (reconnect: boolean) => {
+			const revision = pendingRevisionRef.current;
+			const current = () =>
+				!cancelled &&
+				(!reconnect || activeSessionIdRef.current === activeSessionId) &&
+				pendingRevisionRef.current === revision;
+			void desktopClient
+				.invoke<ToolApprovalRequestItem[]>("poll_tool_approvals", {
+					environmentId,
+					sessionId: activeSessionId,
+					limit: 20,
+				})
+				.then((pending) => {
+					if (current() && Array.isArray(pending)) {
+						setPendingToolApprovals(pending);
+					}
+				})
+				.catch(() => {});
 
-		void desktopClient
-			.invoke<AskQuestionRequestItem[]>("poll_ask_questions", {
-				environmentId,
-				sessionId: activeSessionId,
-			})
-			.then((pending) => {
-				if (!cancelled) {
-					setPendingAskQuestions(pending);
+			void desktopClient
+				.invoke<AskQuestionRequestItem[]>("poll_ask_questions", {
+					environmentId,
+					sessionId: activeSessionId,
+				})
+				.then((pending) => {
+					if (current() && Array.isArray(pending)) {
+						setPendingAskQuestions(pending);
+					}
+				})
+				.catch(() => {});
+		};
+		poll(false);
+
+		let lastTransport: ChatTransportState | null = null;
+		let lastTransportSeen = false;
+		const unsubscribeTransportPoll = desktopClient.subscribeTransportState(
+			(state) => {
+				const wasConnected = lastTransport === "connected";
+				lastTransport = state;
+				// The first report only says where we are. A later change to
+				// connected means events may have been missed.
+				if (state === "connected" && lastTransportSeen && !wasConnected) {
+					poll(true);
 				}
-			})
-			.catch(() => {});
+				lastTransportSeen = true;
+			},
+		);
 
 		const unsubscribe = subscribeToEnvironment(
 			"tool_approval_state",
@@ -1810,6 +1902,7 @@ export function useChatSession(environmentId: string) {
 					items?: ToolApprovalRequestItem[];
 				};
 				if (record.sessionId !== activeSessionId) return;
+				pendingRevisionRef.current += 1;
 				setPendingToolApprovals(
 					Array.isArray(record.items) ? record.items : [],
 				);
@@ -1819,6 +1912,7 @@ export function useChatSession(environmentId: string) {
 		return () => {
 			cancelled = true;
 			unsubscribe();
+			unsubscribeTransportPoll();
 		};
 	}, [environmentId, sessionId, subscribeToEnvironment]);
 
@@ -1834,6 +1928,7 @@ export function useChatSession(environmentId: string) {
 			) {
 				return;
 			}
+			pendingRevisionRef.current += 1;
 			setPendingAskQuestions((prev) => {
 				if (prev.some((existing) => existing.requestId === item.requestId)) {
 					return prev;
@@ -1850,6 +1945,7 @@ export function useChatSession(environmentId: string) {
 				(payload as { requestId?: unknown }).requestId ?? "",
 			).trim();
 			if (!requestId) return;
+			pendingRevisionRef.current += 1;
 			setPendingAskQuestions((prev) =>
 				prev.filter((item) => item.requestId !== requestId),
 			);
@@ -1863,6 +1959,7 @@ export function useChatSession(environmentId: string) {
 				(payload as { requestId?: unknown }).requestId ?? "",
 			).trim();
 			if (!requestId) return;
+			pendingRevisionRef.current += 1;
 			setPendingAskQuestions((prev) =>
 				prev.filter((item) => item.requestId !== requestId),
 			);
@@ -1906,6 +2003,46 @@ export function useChatSession(environmentId: string) {
 		});
 	}, [subscribeToEnvironment]);
 
+	// ---- Prompt acceptance (wave 13, item 4) ----
+
+	// A follow-up sent behind a running turn (matchPrompt set) is accepted only
+	// by its own queued-start event or its own reply; events of the older turn
+	// say nothing about it (wave 14, item 17). A first prompt (matchPrompt
+	// null) is accepted by any event of its session.
+	type AcceptanceWaiter = {
+		sessionId: string;
+		fn: () => void;
+		matchPrompt: string | null;
+	};
+	const acceptanceWaitersRef = useRef<AcceptanceWaiter[]>([]);
+	const runAcceptance = useCallback((waiter: AcceptanceWaiter) => {
+		// Already reported (by an event, then again by the reply).
+		if (!acceptanceWaitersRef.current.includes(waiter)) return;
+		acceptanceWaitersRef.current = acceptanceWaitersRef.current.filter(
+			(w) => w !== waiter,
+		);
+		try {
+			waiter.fn();
+		} catch {
+			// A broken callback must not stop the chat.
+		}
+	}, []);
+	const flushAcceptance = useCallback(
+		(forSessionId: string, queuedStartPrompt?: string) => {
+			for (const waiter of [...acceptanceWaitersRef.current]) {
+				if (waiter.sessionId !== forSessionId) continue;
+				if (
+					waiter.matchPrompt !== null &&
+					waiter.matchPrompt !== queuedStartPrompt
+				) {
+					continue;
+				}
+				runAcceptance(waiter);
+			}
+		},
+		[runAcceptance],
+	);
+
 	// ---- Incoming chunk handler ----
 
 	const handleIncomingChunk = useCallback(
@@ -1918,6 +2055,20 @@ export function useChatSession(environmentId: string) {
 				return;
 			}
 			lastLiveChunkAtRef.current = Date.now();
+			// The runtime is already working on this session: a prompt that was
+			// waiting to be confirmed has been taken.
+			let queuedStartPrompt: string | undefined;
+			if (payload.stream === "chat_queued_prompt_start") {
+				try {
+					const parsedStart = JSON.parse(payload.chunk) as { prompt?: unknown };
+					if (typeof parsedStart.prompt === "string") {
+						queuedStartPrompt = parsedStart.prompt.trim();
+					}
+				} catch {
+					queuedStartPrompt = payload.chunk.trim();
+				}
+			}
+			flushAcceptance(listeningSessionId, queuedStartPrompt);
 			if (abortedRef.current) {
 				if (payload.stream === "chat_queued_prompt_start") {
 					abortedRef.current = false;
@@ -2554,6 +2705,7 @@ export function useChatSession(environmentId: string) {
 			clearProviderRetryLabel,
 			clearReasoningRunawayLabel,
 			finalizeSettledTurn,
+			flushAcceptance,
 			flushPendingStream,
 			schedulePendingStreamFlush,
 			shouldApplyStreamChunk,
@@ -2944,6 +3096,143 @@ export function useChatSession(environmentId: string) {
 		environmentId,
 	]);
 
+	// Wave 14, item 8: after a dropped connection, ask the helper for the real
+	// status, transcript and queue of the session and use that. Runs when the
+	// link comes back, and again every few seconds in case that event was
+	// missed. An answer is dropped if the session was reset or changed, or a
+	// live event started a newer turn, while it was on the way.
+	useEffect(() => {
+		if (!outcomeUnknown) return;
+		let cancelled = false;
+		let busy = false;
+		const reconcile = async () => {
+			const info = outcomeUnknownRef.current;
+			if (cancelled || busy || !info) return;
+			busy = true;
+			try {
+				const stillOurs = () =>
+					!cancelled &&
+					outcomeUnknownRef.current === info &&
+					activeSessionIdRef.current === info.sessionId &&
+					resetGenerationRef.current === info.resetGeneration;
+				const startedAt = Date.now();
+				const [record, history] = await Promise.all([
+					desktopClient
+						.invoke<{ status?: string } | null>("get_discovered_session", {
+							environmentId,
+							sessionId: info.sessionId,
+						})
+						.catch(() => null),
+					desktopClient
+						.invoke<ChatMessage[]>("read_session_messages", {
+							environmentId,
+							sessionId: info.sessionId,
+							maxMessages: MAX_MESSAGES,
+						})
+						.catch(() => null),
+				]);
+				if (!stillOurs()) {
+					if (outcomeUnknownRef.current === info) {
+						// The session was reset or changed: nothing to reconcile.
+						outcomeUnknownRef.current = null;
+						setOutcomeUnknown(false);
+					}
+					return;
+				}
+				if (Array.isArray(history)) {
+					const proofs = unknownSendProofsRef.current;
+					const keep: typeof proofs = [];
+					const userMessages = history.filter((m) => m.role === "user");
+					for (const proof of proofs) {
+						// Wave 17 (B3): a send with no text (attachments only) cannot
+						// be proven by matching text, and "" matches every message.
+						const arrived =
+							proof.text.trim().length > 0 &&
+							proof.sessionId === info.sessionId &&
+							// Wave 18 (B3): only messages after the ones that existed when
+							// the send started can prove it arrived.
+							userMessages
+								.slice(proof.userMessagesBefore)
+								.some(
+									(m) =>
+										typeof m.content === "string" &&
+										m.content.includes(proof.text),
+								);
+						if (arrived) proof.fn();
+						else keep.push(proof);
+					}
+					unknownSendProofsRef.current = keep;
+				}
+				// The helper did not answer: stay "unknown" and try again.
+				const helperStatus = record?.status?.trim();
+				if (!helperStatus || !Array.isArray(history)) return;
+				// Live events began a newer turn: the stream is authoritative now.
+				if (turnEpochRef.current !== info.epoch) {
+					outcomeUnknownRef.current = null;
+					setOutcomeUnknown(false);
+					setError((current) =>
+						current === OUTCOME_UNKNOWN_MESSAGE ? null : current,
+					);
+					return;
+				}
+				const mapped = mapSessionRecordStatus(
+					helperStatus as SessionHistoryStatus,
+				);
+				if (!mapped) return;
+				if (history.length > 0) {
+					const merged = mergeHydratedMessagesWithLive({
+						hydrated: history,
+						current: messagesRef.current,
+						sessionId: info.sessionId,
+						hydrationStartedAt: startedAt,
+					});
+					const liveToolState = deriveLiveToolState(merged);
+					liveToolMessageIdsRef.current = liveToolState.messageIds;
+					liveToolInputsRef.current = liveToolState.inputs;
+					setMessages(merged);
+				}
+				// The send that was waiting is gone, so nothing else will close
+				// the turn: let the stale-stream fallback watch a run that is
+				// still going, and mark a finished one settled.
+				outstandingOptimisticUserIdsRef.current.clear();
+				turnSettledEpochRef.current = turnEpochRef.current;
+				activeAssistantMessageIdRef.current = null;
+				setActiveAssistantMessageId(null);
+				setHydratedHistorySessionId(info.sessionId);
+				authoritativeStatusRevisionRef.current += 1;
+				setStatus(mapped);
+				outcomeUnknownRef.current = null;
+				setOutcomeUnknown(false);
+				setError((current) =>
+					current === OUTCOME_UNKNOWN_MESSAGE ? null : current,
+				);
+				void refreshPromptsInQueue(info.sessionId);
+			} finally {
+				busy = false;
+			}
+		};
+		// The first report only says where we are; a later change to connected
+		// means the link came back.
+		let lastState: ChatTransportState | null = null;
+		let reportedOnce = false;
+		const unsubscribe = desktopClient.subscribeTransportState((state) => {
+			if (reportedOnce && state === "connected" && lastState !== "connected") {
+				void reconcile();
+			}
+			lastState = state;
+			reportedOnce = true;
+		});
+		const interval = window.setInterval(
+			() => void reconcile(),
+			STALE_STREAM_POLL_INTERVAL_MS,
+		);
+		return () => {
+			cancelled = true;
+			unsubscribe();
+			window.clearInterval(interval);
+		};
+	}, [environmentId, outcomeUnknown, refreshPromptsInQueue]);
+
 	// ---- Shared: start a new session via RPC ----
 
 	const startSession = useCallback(
@@ -2952,13 +3241,17 @@ export function useChatSession(environmentId: string) {
 			options: { preserveStatus?: boolean; initialPrompt?: string } = {},
 		): Promise<string> => {
 			hydrationRequestIdRef.current += 1;
+			const resetGenerationAtStart = resetGenerationRef.current;
 			setIsHydratingSession(false);
 			// Settings > General "Ask before running commands and edits" applies
 			// to sessions started from now on.
+			const temporary = consumeTemporaryForNewSession();
 			const boundConfig = {
 				...validatedConfig,
 				environmentId,
 				autoApproveTools: autoApproveToolsForNewSession(),
+				// Wave 22: Temporary chat reads and writes no memory.
+				...(temporary ? { temporaryChat: temporary } : {}),
 				// The specialist switched on in Settings or Ctrl+K.
 				rules: rulesWithSpecialist(
 					validatedConfig.rules,
@@ -2982,7 +3275,14 @@ export function useChatSession(environmentId: string) {
 			}
 			const id = payload.sessionId;
 			if (!id) throw new Error("Missing session id from server");
+			if (resetGenerationRef.current !== resetGenerationAtStart) {
+				// New chat was pressed while this session was starting: nobody owns
+				// it any more. Shut it down and write nothing into the cleared chat.
+				void postSession({ action: "abort", sessionId: id }).catch(() => undefined);
+				throw new Error(RESET_DURING_START_MESSAGE);
+			}
 			sessionAutoApproveRef.current[id] = boundConfig.autoApproveTools;
+			if (temporary) markTemporarySession(id);
 			if (
 				validatedConfig.executionTarget === "cloud" &&
 				id !== validatedConfig.sessionId
@@ -3084,11 +3384,35 @@ export function useChatSession(environmentId: string) {
 			options?: {
 				/** Start the session in a fresh git worktree of the current workspace. */
 				inNewWorktree?: boolean;
+				/**
+				 * Called once the runtime has taken the prompt: its send reply came
+				 * back ok, or it already streams events for this session. Until then
+				 * the caller keeps its own saved copy (wave 13, item 4).
+				 */
+				onAccepted?: () => void;
+				/**
+				 * Called when the connection dropped before the helper answered, so
+				 * nobody knows yet whether it took the prompt. The caller must keep
+				 * its saved copy. `onAccepted` is then called later, only if the
+				 * helper's transcript shows the prompt (wave 15, item 1).
+				 */
+				onOutcomeUnknown?: () => void;
+				/**
+				 * Called when the helper restarted during this send and the chat asks
+				 * the user to send again (wave 16, f15). The caller puts the text back
+				 * in the box and keeps its saved copy.
+				 */
+				onHubInterrupted?: () => void;
 			},
 		): Promise<boolean> => {
 			if (isCloudSessionExpired) return false;
 			const trimmed = prompt.trim();
 			if (!trimmed && attachedFiles.length === 0) return true;
+			// Wave 18 (B3): how many of the person's messages the chat already held,
+			// so later proof must come from a message after these.
+			const userMessagesBeforeSend = messagesRef.current.filter(
+				(m) => m.role === "user",
+			).length;
 
 			setError(null);
 			setLastFinishReason(null);
@@ -3109,6 +3433,13 @@ export function useChatSession(environmentId: string) {
 				return false;
 			}
 			let parsed = validation.parsed;
+			const cancelGenerationAtSubmission = cancelGenerationRef.current;
+			const submissionCancelled = () =>
+				cancelGenerationRef.current !== cancelGenerationAtSubmission;
+			const resetGenerationAtSubmission = resetGenerationRef.current;
+			const submissionReset = () =>
+				resetGenerationRef.current !== resetGenerationAtSubmission;
+			let startedSessionHere = false;
 			const hasEarlierPromptSubmission = activePromptSubmissionsRef.current > 0;
 			activePromptSubmissionsRef.current += 1;
 			let promptSubmissionFinished = false;
@@ -3203,6 +3534,53 @@ export function useChatSession(environmentId: string) {
 				}
 				return false;
 			};
+			// New chat was pressed while this send was still getting ready: the
+			// chat it belonged to is gone, so nothing goes to the model and
+			// nothing is written back. A session this send brought up is shut down.
+			const standDownAfterReset = (sid: string | null): boolean => {
+				finishPromptSubmission();
+				if (sid && startedSessionHere) {
+					void postSession({ action: "abort", sessionId: sid }).catch(() => undefined);
+				}
+				return false;
+			};
+			// Stop was pressed while this send was still getting ready: nothing
+			// goes to the model, the prompt is handed back, and a session that
+			// this send brought up is shut down.
+			const standDownAfterStop = async (sid: string | null) => {
+				if (optimisticQueuedPromptId) {
+					setPromptsInQueue((prev) =>
+						prev.filter((item) => item.id !== optimisticQueuedPromptId),
+					);
+				}
+				markCloudOptimisticFailed();
+				finishPromptSubmission();
+				withdrawPrompt();
+				if (!sid || !startedSessionHere) return false;
+				let stopped = false;
+				try {
+					const response = await postSession({ action: "abort", sessionId: sid });
+					stopped = response.ok === true;
+				} catch {
+					stopped = false;
+				}
+				if (
+					activeSessionIdRef.current !== sid &&
+					activeSessionIdRef.current !== plannedSessionId
+				) {
+					return false;
+				}
+				activeSessionIdRef.current = sid;
+				abortedRef.current = false;
+				clearAbortFallbackTimeout();
+				if (stopped) {
+					setStatus("cancelled");
+				} else {
+					setStatus("idle");
+					setError(COULD_NOT_STOP_MESSAGE);
+				}
+				return false;
+			};
 
 			if (optimisticUserMessageId) {
 				outstandingOptimisticUserIdsRef.current.add(optimisticUserMessageId);
@@ -3246,6 +3624,7 @@ export function useChatSession(environmentId: string) {
 
 			const failureGenerationAtSubmission = failureTurnGenerationRef.current;
 			let sendTask: ReturnType<typeof postSession> | null = null;
+			let acceptWaiter: AcceptanceWaiter | null = null;
 			// The turn epoch at send-RPC dispatch time. chat_queued_prompt_start
 			// bumps the epoch when the runtime starts consuming a queued prompt,
 			// so a mismatch when the send response arrives means the stream has
@@ -3257,6 +3636,10 @@ export function useChatSession(environmentId: string) {
 					try {
 						activeSessionId = await pendingSessionStart;
 					} catch (err) {
+						if (submissionReset()) {
+							finishPromptSubmission();
+							return false;
+						}
 						if (optimisticQueuedPromptId) {
 							setPromptsInQueue((prev) =>
 								prev.filter((item) => item.id !== optimisticQueuedPromptId),
@@ -3281,7 +3664,12 @@ export function useChatSession(environmentId: string) {
 					sessionStartPromiseRef.current = startPromise;
 					try {
 						activeSessionId = await startPromise;
+						startedSessionHere = true;
 					} catch (err) {
+						if (submissionReset()) {
+							finishPromptSubmission();
+							return false;
+						}
 						markCloudOptimisticFailed();
 						reportSessionStartFailure(err, activeSessionId);
 						finishPromptSubmission();
@@ -3344,7 +3732,12 @@ export function useChatSession(environmentId: string) {
 					sessionStartPromiseRef.current = startPromise;
 					try {
 						activeSessionId = await startPromise;
+						startedSessionHere = true;
 					} catch (err) {
+						if (submissionReset()) {
+							finishPromptSubmission();
+							return false;
+						}
 						if (activeSessionIdRef.current === plannedSessionId) {
 							activeSessionIdRef.current = null;
 						}
@@ -3377,7 +3770,11 @@ export function useChatSession(environmentId: string) {
 						}
 					}
 				}
+				if (submissionReset()) return standDownAfterReset(activeSessionId);
+				if (submissionCancelled()) return await standDownAfterStop(activeSessionId);
 				const serializedAttachmentsResult = await serializedAttachmentsTask;
+				if (submissionReset()) return standDownAfterReset(activeSessionId);
+				if (submissionCancelled()) return await standDownAfterStop(activeSessionId);
 				if (!serializedAttachmentsResult.ok) {
 					markCloudOptimisticFailed();
 					setErrorState(
@@ -3414,9 +3811,19 @@ export function useChatSession(environmentId: string) {
 					setStatus("starting");
 				}
 				await precedingPromptDispatch;
+				if (submissionReset()) return standDownAfterReset(activeSessionId);
+				if (submissionCancelled()) return await standDownAfterStop(activeSessionId);
 				turnEpochAtDispatch = turnEpochRef.current;
 				if (!shouldQueue) {
 					pendingDirectSendSessionIdsRef.current.add(activeSessionId);
+				}
+				if (options?.onAccepted) {
+					acceptWaiter = {
+						sessionId: activeSessionId,
+						fn: options.onAccepted,
+						matchPrompt: hasEarlierPromptSubmission || shouldQueue ? trimmed : null,
+					};
+					acceptanceWaitersRef.current.push(acceptWaiter);
 				}
 				sendTask = postSession({
 					action: "send",
@@ -3453,6 +3860,7 @@ export function useChatSession(environmentId: string) {
 			};
 			try {
 				const payload = await sendTask;
+				if (payload.ok && acceptWaiter) runAcceptance(acceptWaiter);
 				if (payload.ok && payload.commandHandled) {
 					// A plugin slash command (e.g. `/goal status`) was handled by
 					// the sidecar without a turn: its reply arrives as a
@@ -3556,8 +3964,9 @@ export function useChatSession(environmentId: string) {
 						]);
 					});
 				} else if (
-					fallbackAssistantTurn.reasoning ||
-					fallbackAssistantTurn.reasoningRedacted
+					(fallbackAssistantTurn.reasoning ||
+						fallbackAssistantTurn.reasoningRedacted) &&
+					!newerTurnOwnsTranscript()
 				) {
 					const assistantMessageId =
 						activeAssistantMessageIdRef.current ?? makeId("assistant");
@@ -3600,7 +4009,7 @@ export function useChatSession(environmentId: string) {
 						return image.success ? [image.data] : [];
 					},
 				);
-				if (fallbackImages.length > 0) {
+				if (fallbackImages.length > 0 && !newerTurnOwnsTranscript()) {
 					const assistantMessageId =
 						activeAssistantMessageIdRef.current ?? makeId("assistant");
 					activeAssistantMessageIdRef.current = assistantMessageId;
@@ -3772,19 +4181,28 @@ export function useChatSession(environmentId: string) {
 				}
 
 				// Token / cost bookkeeping
-				const inputTokens = result?.usage?.inputTokens ?? result?.inputTokens;
+				// Token figures and the per-message usage describe the turn that sent
+				// this prompt. Once a newer turn owns the transcript they would
+				// overwrite its counters and land on its bubble, so only the cost
+				// (real money, added not replaced) is booked from a stale reply.
+				const staleReply = newerTurnOwnsTranscript();
+				const inputTokens = staleReply
+					? undefined
+					: (result?.usage?.inputTokens ?? result?.inputTokens);
 				if (typeof inputTokens === "number") {
 					setTokensIn(inputTokens);
 				}
-				const outputTokens =
-					result?.usage?.outputTokens ?? result?.outputTokens;
+				const outputTokens = staleReply
+					? undefined
+					: (result?.usage?.outputTokens ?? result?.outputTokens);
 				if (typeof outputTokens === "number") {
 					setTokensOut(
 						outputTokens + (turnCostTracker?.streamedReasoningTokens ?? 0),
 					);
 				}
-				const resultCacheReadTokens =
-					result?.usage?.cacheReadTokens ?? result?.cacheReadTokens;
+				const resultCacheReadTokens = staleReply
+					? undefined
+					: (result?.usage?.cacheReadTokens ?? result?.cacheReadTokens);
 				if (typeof resultCacheReadTokens === "number") {
 					setCacheReadTokens(resultCacheReadTokens);
 				}
@@ -3819,6 +4237,7 @@ export function useChatSession(environmentId: string) {
 				const assistantMessageId = activeAssistantMessageIdRef.current;
 				if (
 					assistantMessageId &&
+					!staleReply &&
 					(typeof inputTokens === "number" ||
 						typeof outputTokens === "number" ||
 						typeof resultCacheReadTokens === "number" ||
@@ -3912,6 +4331,11 @@ export function useChatSession(environmentId: string) {
 					// Canonical history keeps a trailing error-role bubble until a
 					// saved error replaces it, so the resend notice is not wiped
 					// when the rebuilt session's history is applied.
+					if (result.hubInterrupted) {
+						// Wave 16 (f15): tell the caller so the typed text goes back in
+						// the box and its saved copy is kept.
+						options?.onHubInterrupted?.();
+					}
 					if (result.hubInterrupted && !newerTurnOwnsStatus) {
 						setMessages((prev) =>
 							sliceMessages([
@@ -3937,6 +4361,30 @@ export function useChatSession(environmentId: string) {
 				void refreshSessionDiffSummary(activeSessionId);
 			} catch (err) {
 				if (settleAbortedSend()) return true;
+				if (isTransportClosedError(err) && failureOwnerCurrent()) {
+					// The connection dropped before the helper answered. The task
+					// may be running, finished, or never started: do not call it
+					// failed. The reconcile effect asks the helper once the link is
+					// back (wave 14, item 8).
+					outcomeUnknownRef.current = {
+						sessionId: activeSessionId,
+						epoch: turnEpochRef.current,
+						resetGeneration: resetGenerationRef.current,
+					};
+					if (options?.onAccepted) {
+						unknownSendProofsRef.current.push({
+							sessionId: activeSessionId,
+							text: trimmed,
+							userMessagesBefore: userMessagesBeforeSend,
+							fn: options.onAccepted,
+						});
+					}
+					options?.onOutcomeUnknown?.();
+					setOutcomeUnknown(true);
+					setError(OUTCOME_UNKNOWN_MESSAGE);
+					if (!shouldQueue) setStatus("running");
+					return promptTaken;
+				}
 				if (optimisticQueuedPromptId) {
 					setPromptsInQueue((prev) =>
 						prev.filter((item) => item.id !== optimisticQueuedPromptId),
@@ -3949,6 +4397,12 @@ export function useChatSession(environmentId: string) {
 					setErrorState(errorMessage(err), activeSessionId);
 				}
 			} finally {
+				if (acceptWaiter) {
+					const waiter = acceptWaiter;
+					acceptanceWaitersRef.current = acceptanceWaitersRef.current.filter(
+						(w) => w !== waiter,
+					);
+				}
 				if (!replySuperseded && failureOwnerCurrent()) {
 					clearAbortFallbackTimeout();
 				}
@@ -4040,11 +4494,16 @@ export function useChatSession(environmentId: string) {
 
 	const answerAskQuestion = useCallback(
 		async (requestId: string, answer: string) => {
-			await desktopClient.invoke("respond_ask_question", {
-				environmentId,
-				requestId,
-				answer,
-			});
+			try {
+				await desktopClient.invoke("respond_ask_question", {
+					environmentId,
+					requestId,
+					answer,
+				});
+			} catch {
+				// The question stays on screen so the answer can be sent again.
+				throw new Error("Your answer was not sent. Check the connection and try again.");
+			}
 			setPendingAskQuestions((prev) =>
 				prev.filter((item) => item.requestId !== requestId),
 			);
@@ -4103,6 +4562,7 @@ export function useChatSession(environmentId: string) {
 				config,
 			})) as {
 				sessionId?: string;
+				messages?: unknown;
 			};
 			const nextSessionId =
 				typeof payload.sessionId === "string" ? payload.sessionId.trim() : "";
@@ -4182,41 +4642,53 @@ export function useChatSession(environmentId: string) {
 	);
 
 	const abort = useCallback(async () => {
-		if (!sessionId) return;
+		// Before anything else, so a send that is still starting sees it.
+		cancelGenerationRef.current += 1;
+		if (!sessionId) {
+			if (activePromptSubmissionsRef.current > 0 || sessionStartPromiseRef.current) {
+				abortedRef.current = true;
+				setStatus("stopping");
+			}
+			return;
+		}
 		const fallbackStatus: ChatSessionStatus =
 			status === "stopping" ? "running" : status;
 		const statusRevisionAtAbort = authoritativeStatusRevisionRef.current;
 		abortStatusRevisionRef.current = statusRevisionAtAbort;
-		const restoreFallbackStatus = () => {
+		setError((current) =>
+			current === STOP_NOT_CONFIRMED_MESSAGE || current === COULD_NOT_STOP_MESSAGE
+				? null
+				: current,
+		);
+		const stillCurrent = () =>
+			activeSessionIdRef.current === sessionId &&
+			authoritativeStatusRevisionRef.current === statusRevisionAtAbort;
+		const giveUp = (message: string) => {
 			abortedRef.current = false;
 			clearAbortFallbackTimeout();
-			if (
-				activeSessionIdRef.current === sessionId &&
-				authoritativeStatusRevisionRef.current === statusRevisionAtAbort
-			) {
+			if (stillCurrent()) {
 				setStatus(fallbackStatus);
+				setError(message);
 			}
 		};
 		abortedRef.current = true;
 		setStatus("stopping");
 		clearAbortFallbackTimeout();
+		// A timer never decides the task stopped. If nothing confirms it, say
+		// so, let output flow again, and leave Stop pressable as the retry.
 		abortFallbackTimeoutRef.current = setTimeout(() => {
-			if (
-				abortedRef.current &&
-				activeSessionIdRef.current === sessionId &&
-				authoritativeStatusRevisionRef.current === statusRevisionAtAbort
-			) {
-				setStatus("cancelled");
-			}
 			abortFallbackTimeoutRef.current = null;
+			if (abortedRef.current && stillCurrent()) {
+				giveUp(STOP_NOT_CONFIRMED_MESSAGE);
+			}
 		}, 2000);
 		try {
 			const response = await postSession({ action: "abort", sessionId });
 			if (!response.ok) {
-				restoreFallbackStatus();
+				giveUp(COULD_NOT_STOP_MESSAGE);
 			}
 		} catch {
-			restoreFallbackStatus();
+			giveUp(COULD_NOT_STOP_MESSAGE);
 		}
 	}, [clearAbortFallbackTimeout, postSession, sessionId, status]);
 
@@ -4243,6 +4715,9 @@ export function useChatSession(environmentId: string) {
 
 	const reset = useCallback(async () => {
 		hydrationRequestIdRef.current += 1;
+		resetGenerationRef.current += 1;
+		outcomeUnknownRef.current = null;
+		setOutcomeUnknown(false);
 		const activeSessionId = sessionId;
 		setSessionId(null);
 		setStatus("idle");
@@ -4332,6 +4807,10 @@ export function useChatSession(environmentId: string) {
 			const requestId = hydrationRequestIdRef.current + 1;
 			const hydrationStartedAt = Date.now();
 			hydrationRequestIdRef.current = requestId;
+			if (outcomeUnknownRef.current?.sessionId !== session.sessionId) {
+				outcomeUnknownRef.current = null;
+				setOutcomeUnknown(false);
+			}
 			setIsCloudSessionExpired(
 				session.origin === "cloud" && session.status === "expired",
 			);
@@ -4593,6 +5072,7 @@ export function useChatSession(environmentId: string) {
 			})) as {
 				sessionId?: string;
 				forkedFromSessionId?: string;
+				messages?: unknown;
 			};
 			const newSessionId =
 				typeof payload.sessionId === "string" ? payload.sessionId.trim() : "";
@@ -4674,15 +5154,23 @@ export function useChatSession(environmentId: string) {
 			if (isCloudSessionExpired || !activeSessionId || !promptId.trim()) {
 				return;
 			}
+			const epoch = turnEpochRef.current;
+			const queueRevision = queueRevisionRef.current;
 			const payload = await postSession({
 				action: "update_pending_prompt",
 				sessionId: activeSessionId,
 				promptId,
 				prompt,
 			});
-			setPromptsInQueue(
-				Array.isArray(payload.promptsInQueue) ? payload.promptsInQueue : [],
-			);
+			if (
+				activeSessionIdRef.current === activeSessionId &&
+				turnEpochRef.current === epoch &&
+				queueRevisionRef.current === queueRevision
+			) {
+				setPromptsInQueue(
+					Array.isArray(payload.promptsInQueue) ? payload.promptsInQueue : [],
+				);
+			}
 		},
 		[isCloudSessionExpired, postSession, setPromptsInQueue],
 	);
@@ -4693,14 +5181,22 @@ export function useChatSession(environmentId: string) {
 			if (isCloudSessionExpired || !activeSessionId || !promptId.trim()) {
 				return undefined;
 			}
+			const epoch = turnEpochRef.current;
+			const queueRevision = queueRevisionRef.current;
 			const payload = await postSession({
 				action: "remove_pending_prompt",
 				sessionId: activeSessionId,
 				promptId,
 			});
-			setPromptsInQueue(
-				Array.isArray(payload.promptsInQueue) ? payload.promptsInQueue : [],
-			);
+			if (
+				activeSessionIdRef.current === activeSessionId &&
+				turnEpochRef.current === epoch &&
+				queueRevisionRef.current === queueRevision
+			) {
+				setPromptsInQueue(
+					Array.isArray(payload.promptsInQueue) ? payload.promptsInQueue : [],
+				);
+			}
 			return payload.prompt;
 		},
 		[isCloudSessionExpired, postSession, setPromptsInQueue],
@@ -4736,6 +5232,7 @@ export function useChatSession(environmentId: string) {
 		chatTransportState,
 		chatTransportError,
 		isHydratingSession,
+		outcomeUnknown,
 		activeAssistantMessageId,
 		activityLabel,
 		providerRetryCountdown,

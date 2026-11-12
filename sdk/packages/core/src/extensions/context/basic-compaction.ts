@@ -78,10 +78,40 @@ function assistantTextContent(
 	return text || undefined;
 }
 
-function buildDroppedWorkSummaryBlock(
+/** Wave 14: longest stretch of one earlier answer kept word for word. */
+export const MAX_PRESERVED_RESPONSE_CHARS = 4_000;
+/** Wave 14: the dropped-work lists keep the latest entries, each cut short. */
+export const MAX_SUMMARY_LIST_ENTRIES = 100;
+export const MAX_SUMMARY_ENTRY_CHARS = 300;
+
+function capPreservedResponse(text: string): string {
+	if (text.length <= MAX_PRESERVED_RESPONSE_CHARS) {
+		return text;
+	}
+	return `${text.slice(0, MAX_PRESERVED_RESPONSE_CHARS)}
+[shortened: the rest of this earlier answer was left out]`;
+}
+
+export function buildDroppedWorkSummaryBlock(
 	summary: ToolActivitySummary,
-	preservedResponses: string[],
+	rawPreservedResponses: string[],
 ): ContentBlock {
+	const preservedResponses = rawPreservedResponses.map(capPreservedResponse);
+	const capList = (items: string[]): string[] =>
+		items
+			.slice(-MAX_SUMMARY_LIST_ENTRIES)
+			.map((item) =>
+				item.length > MAX_SUMMARY_ENTRY_CHARS
+					? `${item.slice(0, MAX_SUMMARY_ENTRY_CHARS)}...`
+					: item,
+			);
+	summary = {
+		readFiles: capList(summary.readFiles),
+		editedFiles: capList(summary.editedFiles),
+		commands: capList(summary.commands),
+		failedAttempts: capList(summary.failedAttempts),
+		unresolvedAttempts: capList(summary.unresolvedAttempts),
+	};
 	const responsesSection =
 		preservedResponses.length > 0
 			? `\n\nYour recent responses:\n${preservedResponses.join("\n---\n")}`

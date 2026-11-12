@@ -10,6 +10,7 @@ const ALL_SETTINGS_SECTIONS = [
 	"Providers",
 	"Routing",
 	"Voice",
+	"Memory",
 	"Channels",
 	"Schedules",
 	"Import",

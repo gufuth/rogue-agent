@@ -336,6 +336,45 @@ describe("AgentRuntime", () => {
 		expect(eventTypes).toContain("tool-finished");
 	});
 
+	it("does not run a last tool call from a reply cut off by the output limit", async () => {
+		const ran: string[] = [];
+		const model = new ScriptedModel([
+			() => [
+				{
+					type: "tool-call-delta",
+					toolCallId: "w1",
+					toolName: "worker",
+					input: { text: "maybe-cut" },
+				},
+				{ type: "finish", reason: "max-tokens" },
+			],
+			() => [
+				{ type: "text-delta", text: "retrying smaller" },
+				{ type: "finish", reason: "stop" },
+			],
+		]);
+		const runtime = new AgentRuntime({
+			model,
+			tools: [
+				{
+					name: "worker",
+					description: "records runs",
+					inputSchema: { type: "object" },
+					async execute(input: { text: string }) {
+						ran.push(input.text);
+						return input.text;
+					},
+				},
+			],
+		});
+
+		const result = await runtime.run("go");
+
+		expect(ran).toEqual([]);
+		const toolMessage = result.messages.find((message) => message.role === "tool");
+		expect(JSON.stringify(toolMessage)).toContain("cut off by the output-token limit");
+	});
+
 	it("keeps a turn that is only provider-executed tool activity", async () => {
 		// No trailing text: the whole turn is observational activity. The
 		// empty-content guard must not reject it — the transcript would lose
@@ -736,6 +775,7 @@ describe("AgentRuntime", () => {
 			]);
 			const runtime = new AgentRuntime({
 				model,
+				providerErrorRetry: true,
 				systemPrompt: "Base instructions",
 				prepareTurn: async (context) =>
 					context.overflowRecovery
@@ -1475,7 +1515,7 @@ describe("AgentRuntime", () => {
 						? { messages: compactedMessages }
 						: undefined,
 			);
-			const runtime = new AgentRuntime({ model, prepareTurn });
+			const runtime = new AgentRuntime({ model, prepareTurn, providerErrorRetry: true });
 			const noticeKinds: string[] = [];
 			runtime.subscribe((event) => {
 				if (
@@ -1534,7 +1574,7 @@ describe("AgentRuntime", () => {
 						? { messages: compactedMessages }
 						: undefined,
 			);
-			const runtime = new AgentRuntime({ model, prepareTurn });
+			const runtime = new AgentRuntime({ model, prepareTurn, providerErrorRetry: true });
 
 			const runPromise = runtime.run(longPrompt);
 			await vi.runAllTimersAsync();
@@ -1699,7 +1739,7 @@ describe("AgentRuntime", () => {
 					},
 				]),
 			);
-			const runtime = new AgentRuntime({ model });
+			const runtime = new AgentRuntime({ model, providerErrorRetry: true });
 
 			const runPromise = runtime.run("Hi");
 			await vi.runAllTimersAsync();
@@ -1729,7 +1769,7 @@ describe("AgentRuntime", () => {
 					{ type: "finish" as const, reason: "stop" as const },
 				],
 			]);
-			const runtime = new AgentRuntime({ model });
+			const runtime = new AgentRuntime({ model, providerErrorRetry: true });
 
 			const runPromise = runtime.run("Hi");
 			await vi.runAllTimersAsync();
@@ -1824,7 +1864,7 @@ describe("AgentRuntime", () => {
 				// Valid per the AgentModel contract: an error finish with no payload.
 				() => [{ type: "finish", reason: "error" }],
 			]);
-			const runtime = new AgentRuntime({ model });
+			const runtime = new AgentRuntime({ model, providerErrorRetry: true });
 
 			const runPromise = runtime.run("Hi");
 			await vi.runAllTimersAsync();

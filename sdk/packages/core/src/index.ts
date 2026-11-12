@@ -544,6 +544,12 @@ export {
 	stopBackgroundCommand,
 } from "./extensions/tools/executors/background-commands";
 export {
+	type ListeningServer,
+	listListeningServers,
+	readHubPid,
+	stopListeningServer,
+} from "./extensions/tools/executors/listening-servers";
+export {
 	formatRulesForSystemPrompt,
 	isRuleEnabled,
 	loadRulesForSystemPromptFromRecords,

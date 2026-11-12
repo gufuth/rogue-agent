@@ -17,20 +17,27 @@ export function AccessSettings() {
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
+	const [readFailed, setReadFailed] = useState(false);
+	const [attempt, setAttempt] = useState(0);
+
 	useEffect(() => {
 		let cancelled = false;
 		desktopClient
 			.invoke<AccessSettingsView>("get_access_settings")
 			.then((next) => {
-				if (!cancelled) setView(next);
+				if (cancelled) return;
+				setView(next);
+				setReadFailed(false);
 			})
 			.catch((e) => {
-				if (!cancelled) setError(errorText(e));
+				if (cancelled) return;
+				setReadFailed(true);
+				setError(errorText(e));
 			});
 		return () => {
 			cancelled = true;
 		};
-	}, []);
+	}, [attempt]);
 
 	const change = async (full: boolean) => {
 		setSaving(true);
@@ -49,7 +56,8 @@ export function AccessSettings() {
 		}
 	};
 
-	const full = view?.mode !== "guarded";
+	// An unknown mode is never drawn as "Full access".
+	const full = view?.mode === "full";
 	return (
 		<div
 			className="flex py-4 items-center justify-between gap-5 border-b max-[720px]:flex-col max-[720px]:items-stretch"
@@ -68,7 +76,28 @@ export function AccessSettings() {
 						switch will not take effect.
 					</p>
 				) : null}
-				{error ? (
+				{view === null && !readFailed ? (
+					<p className="text-xs text-muted-foreground" role="status">
+						Checking the current setting...
+					</p>
+				) : null}
+				{view === null && readFailed ? (
+					<p className="flex items-center gap-2 text-xs text-destructive" role="alert">
+						<span>Could not read the current setting. {error}</span>
+						<button
+							className="rounded-md border border-border px-2 py-0.5 text-foreground hover:bg-surface-hover"
+							onClick={() => {
+								setError(null);
+								setReadFailed(false);
+								setAttempt((n) => n + 1);
+							}}
+							type="button"
+						>
+							Retry
+						</button>
+					</p>
+				) : null}
+				{error && !(view === null && readFailed) ? (
 					<p className="text-xs text-destructive" role="alert">
 						{error}
 					</p>

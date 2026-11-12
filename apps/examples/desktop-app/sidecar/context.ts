@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { appendFile, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname } from "node:path";
+import { appendBoundedLine, STREAM_LOG_LIMITS } from "./bounded-log";
 import {
 	type AgentToolContext,
 	type BasicLogger,
@@ -19,7 +18,6 @@ import {
 	type AgentEvent,
 	HUB_CLIENT_TOOL_APPROVAL_CAPABILITY,
 	isGeneratedMedia,
-	redactSecretText,
 } from "@cline/shared";
 import {
 	discardAllTrackedAttachments,
@@ -41,6 +39,7 @@ import type {
 	SidecarContext,
 	SidecarWebSocketClient,
 } from "./types";
+import { observeToolFinished, setMemoryHost } from "./memory-tools";
 import { LOCAL_ENVIRONMENT_ID } from "./types";
 
 const ASK_QUESTION_TIMEOUT_MS = 5 * 60_000;
@@ -136,17 +135,41 @@ export function encodeSidecarEvent(name: string, payload: unknown): string {
 	});
 }
 
+// Wave 15 (A4): the server registers one idempotent cleanup for a window that
+// went away (approvals, sign-in waits, connector connects). A send that fails
+// is the same event as a socket close, so it calls the same cleanup.
+let clientGoneHandler:
+	| ((ctx: SidecarContext, client: SidecarWebSocketClient) => void)
+	| null = null;
+
+export function setClientGoneHandler(
+	handler: ((ctx: SidecarContext, client: SidecarWebSocketClient) => void) | null,
+): void {
+	clientGoneHandler = handler;
+}
+
+function dropUnreachableClient(
+	ctx: SidecarContext,
+	client: SidecarWebSocketClient,
+): void {
+	ctx.wsClients.delete(client);
+	if (clientGoneHandler) {
+		clientGoneHandler(ctx, client);
+		return;
+	}
+	cancelSidecarToolApprovalsForOwner(ctx, client);
+	void syncSidecarApprovalReadiness(ctx).catch((error) =>
+		ctx.logger?.error?.("Hub approval readiness update failed", { error }),
+	);
+}
+
 function sendEvent(ctx: SidecarContext, name: string, payload: unknown): void {
 	const encoded = encodeSidecarEvent(name, sessionEventPayload(ctx, payload));
 	for (const client of ctx.wsClients) {
 		try {
 			client.send(encoded);
 		} catch {
-			ctx.wsClients.delete(client);
-			cancelSidecarToolApprovalsForOwner(ctx, client);
-			void syncSidecarApprovalReadiness(ctx).catch((error) =>
-				ctx.logger?.error?.("Hub approval readiness update failed", { error }),
-			);
+			dropUnreachableClient(ctx, client);
 		}
 	}
 }
@@ -161,11 +184,7 @@ export function sendEventToClient(
 		client.send(encodeSidecarEvent(name, sessionEventPayload(ctx, payload)));
 		return true;
 	} catch {
-		ctx.wsClients.delete(client);
-		cancelSidecarToolApprovalsForOwner(ctx, client);
-		void syncSidecarApprovalReadiness(ctx).catch((error) =>
-			ctx.logger?.error?.("Hub approval readiness update failed", { error }),
-		);
+		dropUnreachableClient(ctx, client);
 		return false;
 	}
 }
@@ -229,16 +248,16 @@ function appendSessionChunk(
 	ts: number,
 ): void {
 	const path = sessionLogPath(sessionId);
-	// Mask keys before the chunk reaches disk (KNOWN_ISSUES 6). A key split
-	// across two chunks is not caught here; the session transcript is masked
-	// whole when it is saved.
-	const line = `${JSON.stringify({ ts, stream, chunk: redactSecretText(chunk) })}\n`;
+	// Wave 13: the log keeps only metadata (time, stream, size), never the
+	// streamed text. Masking one chunk at a time cannot catch a key that is cut
+	// across two chunks, so no content is written at all. The saved transcript
+	// is masked whole when it is stored.
+	const line = `${JSON.stringify({ ts, stream, length: chunk.length })}
+`;
 	const tail = sessionLogWriteTails.get(sessionId) ?? Promise.resolve();
 	const next = tail
-		.then(async () => {
-			await mkdir(dirname(path), { recursive: true });
-			await appendFile(path, line);
-		})
+		// Wave 11: size-limited with rotation and a set number of old files.
+		.then(() => appendBoundedLine(path, line, STREAM_LOG_LIMITS))
 		.catch(() => {
 			// Session logs are best-effort diagnostics; never fail the stream.
 		});
@@ -390,6 +409,9 @@ function handleAgentEvent(
 			break;
 		}
 		case "content_end": {
+			// A finished tool puts outside content in this chat; remember it so a
+			// later memory save asks first (the live app gives the tool no snapshot).
+			if (event.contentType === "tool") observeToolFinished(sessionId, event.toolName);
 			// Text and reasoning `content_start` events are already emitted as
 			// incremental deltas. Runtime `content_end` carries the final full text,
 			// so forwarding it as another chat_text/chat_reasoning chunk duplicates
@@ -855,9 +877,70 @@ export function cancelSidecarMistakeQuestions(
 	}
 }
 
+/**
+ * Wave 18: a run that is stopped, aborted, reset or replaced no longer waits
+ * for its approval cards. Each one is answered No and the screen is told the
+ * list for that chat is now empty, so no old card keeps live Yes/No buttons.
+ */
+export function cancelSidecarToolApprovalsForSession(
+	ctx: SidecarContext,
+	sessionId: string,
+	reason: string,
+): void {
+	const owners = new Set<SidecarWebSocketClient>();
+	for (const [requestId, pending] of [...(ctx.pendingApprovals?.entries() ?? [])]) {
+		if (pending.item.sessionId !== sessionId) continue;
+		ctx.pendingApprovals.delete(requestId);
+		if (pending.owner) owners.add(pending.owner);
+		try {
+			pending.resolve({ approved: false, reason });
+		} catch {
+			// the run that was waiting is already gone
+		}
+	}
+	for (const owner of owners) {
+		const remaining = Array.from(ctx.pendingApprovals.values())
+			.filter(
+				(approval) =>
+					approval.owner === owner && approval.item.sessionId === sessionId,
+			)
+			.map((approval) => approval.item);
+		sendEventToClient(ctx, owner, "tool_approval_state", {
+			sessionId,
+			items: remaining,
+		});
+	}
+}
+
 export function createSidecarRuntimeCapabilities(
 	ctx: SidecarContext,
 ): RuntimeCapabilities {
+	// The memory tool asks through the same approval surface as any tool.
+	setMemoryHost({
+		sessionInfo: (sessionId) => {
+			const config = ctx.liveSessions.get(sessionId)?.config as
+				| Record<string, unknown>
+				| undefined;
+			if (!config) return undefined;
+			const workspace = String(
+				config.cwd ?? config.workspaceRoot ?? config.workspace_root ?? "",
+			);
+			return { workspace, temporary: config.temporaryChat === true };
+		},
+		askApproval: async (request) => {
+			const result = await requestSidecarToolApproval(ctx, {
+				sessionId: request.sessionId,
+				agentId: request.agentId ?? "",
+				conversationId: request.conversationId ?? "",
+				iteration: request.iteration ?? 0,
+				toolCallId: request.toolCallId ?? "",
+				toolName: request.toolName,
+				input: request.input,
+				policy: { autoApprove: false },
+			});
+			return result.approved;
+		},
+	});
 	return {
 		toolExecutors: {
 			askQuestion: (question, options, context) =>
@@ -951,6 +1034,12 @@ export function handleHubLiveEvent(
 	const sessionId = typeof event.sessionId === "string" ? event.sessionId : "";
 	if (!sessionId) {
 		return;
+	}
+	// Outside content is tracked for every session the hub reports, attached or
+	// not: the memory tool must know even when this app is not rendering the chat.
+	if (event.event === "tool.finished") {
+		const finishedTool = event.payload?.toolName;
+		observeToolFinished(sessionId, typeof finishedTool === "string" ? finishedTool : undefined);
 	}
 	const session = ctx.liveSessions.get(sessionId);
 	if (!session?.attachedViaHub) {

@@ -5,6 +5,8 @@ import {
 	buildUserRunCountMap,
 	type ChatRenderItem,
 	collapseCompletedWork,
+	countToolMessages,
+	splitFailedWork,
 	formatThoughtLabel,
 	getThoughtDurationMilliseconds,
 	groupChatMessages,
@@ -868,5 +870,65 @@ describe("app notes and recovered errors (LIVE_APP_TESTS_7 new bugs 5 and 7)", (
 				(item) => item.type === "message" && item.message.id === "r1",
 			),
 		).toBe(true);
+	});
+});
+
+describe("plan tools and failed steps", () => {
+	const toolMsg = (id: string, toolName: string, result: unknown, isError = false, createdAt = 2) =>
+		makeMessage({
+			id,
+			role: "tool",
+			createdAt,
+			content: JSON.stringify({ toolName, input: {}, result, isError }),
+		});
+
+	it("never shows set_plan or update_stage rows", () => {
+		const items = groupChatMessages([
+			makeMessage({ id: "u", role: "user", content: "go" }),
+			toolMsg("p", "set_plan", "ok"),
+			toolMsg("s", "update_stage", "ok"),
+			toolMsg("r", "read_files", { ok: 1 }),
+		]);
+		const ids = items.flatMap((i) => (i.type === "tools" ? i.messages.map((m) => m.id) : []));
+		expect(ids).toEqual(["r"]);
+	});
+
+	it("keeps failed steps out of the routine group", () => {
+		const items = groupChatMessages([
+			makeMessage({ id: "u", role: "user", content: "go" }),
+			toolMsg("ok", "read_files", { ok: 1 }),
+			toolMsg("bad", "read_files", { error: "nope" }, true),
+		]);
+		const { routine, failed } = splitFailedWork(items);
+		expect(failed.map((m) => m.id)).toEqual(["bad"]);
+		expect(countToolMessages(routine)).toBe(1);
+	});
+
+	it("a run with recovered failures has zero unresolved failures", () => {
+		const items = groupChatMessages([
+			makeMessage({ id: "u", role: "user", content: "go" }),
+			toolMsg("bad1", "read_files", { error: "nope" }, true),
+			toolMsg("bad2", "run_commands", { error: "nope" }, true),
+			toolMsg("ok", "read_files", { ok: 1 }),
+		]);
+		const { failed, recovered, continued, routine } = splitFailedWork(items);
+		expect(failed).toEqual([]);
+		// Wave 13: only the same tool on the same target counts as a retry. The
+		// run_commands failure was not retried, so it is "continued", not "recovered".
+		expect(recovered.map((m) => m.id)).toEqual(["bad1"]);
+		expect(continued.map((m) => m.id)).toEqual(["bad2"]);
+		expect(countToolMessages(routine)).toBe(1);
+	});
+
+	it("a failure with nothing working after it stays unresolved; an earlier one is recovered", () => {
+		const items = groupChatMessages([
+			makeMessage({ id: "u", role: "user", content: "go" }),
+			toolMsg("early", "read_files", { error: "x" }, true),
+			toolMsg("ok", "read_files", { ok: 1 }),
+			toolMsg("late", "run_commands", { error: "y" }, true),
+		]);
+		const { failed, recovered } = splitFailedWork(items);
+		expect(failed.map((m) => m.id)).toEqual(["late"]);
+		expect(recovered.map((m) => m.id)).toEqual(["early"]);
 	});
 });

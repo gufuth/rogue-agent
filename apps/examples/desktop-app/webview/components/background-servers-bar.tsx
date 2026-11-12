@@ -2,6 +2,7 @@
 
 import { ChevronDown, ChevronRight, Server, Square } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { describeCommandPlain, FALLBACK_DONE } from "@/lib/command-plain";
 import { desktopClient } from "@/lib/desktop-client";
 import { cn } from "@/lib/utils";
 
@@ -17,6 +18,12 @@ export type BackgroundServer = {
 };
 
 const POLL_MS = 5_000;
+
+/** Plain words for a known command ("Started a web server"); null when unknown, so the raw text still shows. */
+function plainServerName(label: string): string | null {
+	const text = describeCommandPlain(label);
+	return text === FALLBACK_DONE ? null : text;
+}
 
 function isTauri(): boolean {
 	return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -41,8 +48,16 @@ export function BackgroundServersBar({ className }: { className?: string }) {
 	const [busy, setBusy] = useState<Record<string, boolean>>({});
 	const [errors, setErrors] = useState<Record<string, string>>({});
 	const lastPids = useRef<string>("");
+	// Wave 10: a failed check or sync is shown, with Retry, never swallowed.
+	const [checkError, setCheckError] = useState<string | null>(null);
 
-	const refresh = useCallback(async () => {
+	// Refreshes run one at a time. A request made while one is running is
+	// remembered and runs once when it ends, so a slow older answer can never
+	// land after a newer one.
+	const running = useRef(false);
+	const again = useRef(false);
+
+	const refreshOnce = useCallback(async () => {
 		let list: BackgroundServer[];
 		try {
 			const payload = await desktopClient.invoke<{ commands?: BackgroundServer[] }>(
@@ -50,16 +65,41 @@ export function BackgroundServersBar({ className }: { className?: string }) {
 			);
 			list = Array.isArray(payload?.commands) ? payload.commands : [];
 		} catch {
+			setCheckError("Could not check running servers.");
 			return;
 		}
 		setServers(list);
+		setCheckError(null);
 		const pids = list.map((item) => item.pid).sort((a, b) => a - b);
 		const key = pids.join(",");
 		if (key !== lastPids.current && isTauri()) {
-			lastPids.current = key;
-			void desktopClient.invoke("set_background_servers", { pids }).catch(() => undefined);
+			try {
+				await desktopClient.invoke("set_background_servers", { pids });
+				// Only a sync that worked is remembered, so a failed one is tried again.
+				lastPids.current = key;
+			} catch {
+				setCheckError(
+					"Could not tell the app about these servers, so closing the window may not offer to stop them.",
+				);
+			}
 		}
 	}, []);
+
+	const refresh = useCallback(async () => {
+		if (running.current) {
+			again.current = true;
+			return;
+		}
+		running.current = true;
+		try {
+			do {
+				again.current = false;
+				await refreshOnce();
+			} while (again.current);
+		} finally {
+			running.current = false;
+		}
+	}, [refreshOnce]);
 
 	useEffect(() => {
 		void refresh();
@@ -96,41 +136,71 @@ export function BackgroundServersBar({ className }: { className?: string }) {
 		[refresh],
 	);
 
-	if (servers.length === 0) return null;
+	if (servers.length === 0 && !checkError) return null;
 
 	return (
 		<div
-			className={cn("mx-auto w-full max-w-3xl px-3 pb-1 text-sm", className)}
+			className={cn("mx-auto w-full max-w-3xl px-3 pb-1 text-[12px] text-calm-t3", className)}
 			data-testid="background-servers"
 		>
-			<button
-				aria-expanded={open}
-				className="flex items-center gap-1.5 rounded-md px-2 py-1 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-				onClick={() => setOpen((value) => !value)}
-				type="button"
-			>
-				{open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-				<Server className="size-3.5" />
-				{servers.length === 1
-					? "1 server the agent started is running"
-					: `${servers.length} servers the agent started are running`}
-			</button>
+			{servers.length > 0 ? (
+				<button
+					aria-expanded={open}
+					className="flex items-center gap-1.5 rounded-md px-2 py-0.5 text-calm-t3 hover:bg-calm-s1 hover:text-calm-t1"
+					onClick={() => setOpen((value) => !value)}
+					type="button"
+				>
+					{open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+					<Server className="size-3.5" />
+					{servers.length === 1
+						? "1 server running"
+						: `${servers.length} servers running`}
+				</button>
+			) : null}
+			{checkError ? (
+				<p className="flex items-center gap-2 px-2 py-0.5 text-calm-fail" role="alert">
+					<span>{checkError}</span>
+					<button
+						className="rounded-md border px-2 py-0.5 text-xs text-foreground hover:bg-muted/60"
+						onClick={() => void refresh()}
+						type="button"
+					>
+						Retry
+					</button>
+				</p>
+			) : null}
 			{open ? (
 				<ul className="mt-1 divide-y rounded-md border bg-background">
 					{servers.map((server) => (
 						<li className="flex items-center gap-2 px-2 py-1.5" key={server.id}>
 							<div className="min-w-0 flex-1">
-								<p className="truncate font-mono text-xs" title={server.label}>
-									{server.label}
-								</p>
+								{plainServerName(server.label) ? (
+									<>
+										<p className="truncate text-sm text-foreground" title={server.label}>
+											{plainServerName(server.label)}
+										</p>
+										{/* Two servers with the same plain name need something to tell them apart. */}
+										{servers.filter(
+											(other) => plainServerName(other.label) === plainServerName(server.label),
+										).length > 1 ? (
+											<p className="truncate font-mono text-[11px] text-muted-foreground">
+												{server.label}
+											</p>
+										) : null}
+									</>
+								) : (
+									<p className="truncate font-mono text-xs" title={server.label}>
+										{server.label}
+									</p>
+								)}
 								<p className="text-muted-foreground text-xs">
-									Process {server.pid}, running {since(server.startedAtMs)}
+									Running for {since(server.startedAtMs)}
 									{server.kind === "left-running"
-										? ". Output is not captured."
+										? ". Its output isn't being saved."
 										: ""}
 								</p>
 								{errors[server.id] ? (
-									<p className="text-destructive text-xs">{errors[server.id]}</p>
+									<p className="text-calm-fail text-xs">{errors[server.id]}</p>
 								) : null}
 							</div>
 							<button

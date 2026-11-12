@@ -8,7 +8,8 @@ import {
 	type DesktopAppAction,
 	desktopAppReducer,
 } from "../lib/desktop-app-state";
-import { usePromptDraft } from "./use-prompt-draft";
+import { resetGuardedStorageMemoryForTests } from "../lib/guarded-storage";
+import { resetPromptDraftRecoveryForTests, usePromptDraft } from "./use-prompt-draft";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -302,5 +303,83 @@ describe("usePromptDraft", () => {
 		await navigate({ type: "back" });
 		expect(current.promptDraft.value).toBe("");
 		expect(drafts.has("new-session")).toBe(false);
+	});
+});
+
+describe("wave 9, item 9: a typed draft survives a restart", () => {
+	beforeEach(() => {
+		window.localStorage.clear();
+		resetGuardedStorageMemoryForTests();
+		resetPromptDraftRecoveryForTests();
+	});
+
+	async function restart() {
+		// A new run of the app: empty in-memory drafts, new thread ids.
+		await act(async () => root.render(null));
+		drafts = new Map();
+		resetPromptDraftRecoveryForTests();
+	}
+
+	it("brings the typed text back in the first chat of the next run", async () => {
+		await navigate();
+		act(() => current.handlePromptInputChange("Half written idea"));
+		await restart();
+		await act(async () => {
+			root.render(<DraftPane key="thread_after_restart" threadId="thread_after_restart" />);
+		});
+		expect(current.promptDraft.value).toBe("Half written idea");
+		expect(current.recoveredDraft).toBe(true);
+	});
+
+	it("does not bring back text the person erased", async () => {
+		await navigate();
+		act(() => current.handlePromptInputChange("Gone soon"));
+		act(() => current.handlePromptInputChange(""));
+		await restart();
+		await act(async () => {
+			root.render(<DraftPane key="thread_after_restart" threadId="thread_after_restart" />);
+		});
+		expect(current.promptDraft.value).toBe("");
+		expect(current.recoveredDraft).toBe(false);
+	});
+
+	it("only the first chat of a run gets the recovered text", async () => {
+		await navigate();
+		act(() => current.handlePromptInputChange("Only once"));
+		await restart();
+		await act(async () => {
+			root.render(<DraftPane key="a" threadId="a" />);
+		});
+		expect(current.promptDraft.value).toBe("Only once");
+		await act(async () => {
+			root.render(<DraftPane key="b" threadId="b" />);
+		});
+		expect(current.promptDraft.value).toBe("");
+	});
+
+	it("keeps working when the browser refuses to store anything", async () => {
+		const blocked = {
+			getItem: () => {
+				throw new Error("blocked");
+			},
+			setItem: () => {
+				throw new Error("blocked");
+			},
+			removeItem: () => {
+				throw new Error("blocked");
+			},
+			clear: () => {},
+			key: () => null,
+			length: 0,
+		};
+		const real = window.localStorage;
+		Object.defineProperty(window, "localStorage", { value: blocked, configurable: true });
+		try {
+			await navigate();
+			expect(() => act(() => current.handlePromptInputChange("Still typing"))).not.toThrow();
+			expect(drafts.get("new-session")).toBe("Still typing");
+		} finally {
+			Object.defineProperty(window, "localStorage", { value: real, configurable: true });
+		}
 	});
 });

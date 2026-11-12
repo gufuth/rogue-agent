@@ -3,6 +3,8 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
 	test: {
 		environment: "node",
+		// A suite that collects zero tests is a failure, not a pass (wave 13 item 25).
+		passWithNoTests: false,
 		include: ["src/**/*.test.ts"],
 		exclude: ["src/**/*.e2e.test.ts"],
 		setupFiles: ["./vitest.setup.killtree.ts"],

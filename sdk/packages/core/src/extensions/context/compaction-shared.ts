@@ -430,11 +430,34 @@ export function mergeUnique(base: string[], next: Iterable<string>): string[] {
 	return [...seen].sort((a, b) => a.localeCompare(b));
 }
 
+/**
+ * Outcome of each tool call that has a result in `messages`, keyed by tool_use
+ * id: true when the result is an error. A call with no entry has no recorded
+ * result (unresolved).
+ */
+function indexToolResultErrors(
+	messages: MessageWithMetadata[],
+): Map<string, boolean> {
+	const errors = new Map<string, boolean>();
+	for (const message of messages) {
+		if (!Array.isArray(message.content)) {
+			continue;
+		}
+		for (const block of message.content) {
+			if (block.type === "tool_result") {
+				errors.set(block.tool_use_id, block.is_error === true);
+			}
+		}
+	}
+	return errors;
+}
+
 export function extractFileOps(
 	messages: MessageWithMetadata[],
 ): FileOperationSummary {
 	let readFiles: string[] = [];
 	let modifiedFiles: string[] = [];
+	const resultErrors = indexToolResultErrors(messages);
 	for (const message of messages) {
 		const summaryMetadata = getCompactionSummaryMetadata(message);
 		if (summaryMetadata) {
@@ -458,11 +481,19 @@ export function extractFileOps(
 			}
 			const paths = collectPaths(block.input);
 			if (block.name === "read_files") {
-				readFiles = mergeUnique(readFiles, paths);
+				// A read that came back as an error did not read anything.
+				if (resultErrors.get(block.id) !== true) {
+					readFiles = mergeUnique(readFiles, paths);
+				}
 				continue;
 			}
 			if (block.name === "editor" || block.name === "apply_patch") {
-				modifiedFiles = mergeUnique(modifiedFiles, paths);
+				// Only an edit with a recorded, non-error result counts as
+				// modified: a denied or failed write, or one with no result in
+				// this span, is an attempt and must not be reported as done.
+				if (resultErrors.get(block.id) === false) {
+					modifiedFiles = mergeUnique(modifiedFiles, paths);
+				}
 			}
 		}
 	}
@@ -478,16 +509,25 @@ export const COMMAND_SUMMARY_CHAR_LIMIT = 100;
  * known) and which commands ran.
  */
 export interface ToolActivitySummary {
+	/** Files read successfully. */
 	readFiles: string[];
+	/** Edits whose result was recorded and was not an error. */
 	editedFiles: string[];
+	/** Commands whose result was recorded and was not an error. */
 	commands: string[];
+	/** Attempts whose result was an error (denied, failed). They did not complete. */
+	failedAttempts: string[];
+	/** Attempts with no result in the span. Whether they ran is unknown. */
+	unresolvedAttempts: string[];
 }
 
 export function hasToolActivity(summary: ToolActivitySummary): boolean {
 	return (
 		summary.readFiles.length > 0 ||
 		summary.editedFiles.length > 0 ||
-		summary.commands.length > 0
+		summary.commands.length > 0 ||
+		summary.failedAttempts.length > 0 ||
+		summary.unresolvedAttempts.length > 0
 	);
 }
 
@@ -573,84 +613,122 @@ export function summarizeToolActivity(
 	const readFiles: string[] = [];
 	const editedFiles: string[] = [];
 	const commands: string[] = [];
-	const editorPathsByToolUseId = new Map<string, string>();
+	const failedAttempts: string[] = [];
+	const unresolvedAttempts: string[] = [];
+	const resultErrors = indexToolResultErrors(messages);
+	// Results by id, so an edit can carry its diff line range.
+	const resultContentById = new Map<string, ToolResultContent["content"]>();
 	for (const message of messages) {
 		if (!Array.isArray(message.content)) {
 			continue;
 		}
 		for (const block of message.content) {
-			if (block.type === "tool_use") {
-				const input = (block.input ?? {}) as Record<string, unknown>;
-				if (block.name === "read_files") {
-					if (Array.isArray(input.files)) {
-						for (const file of input.files) {
-							if (file && typeof file === "object") {
-								const entry = formatReadFileEntry(
-									file as Record<string, unknown>,
-								);
-								if (entry) {
-									pushUniqueEntry(readFiles, entry);
-								}
+			if (block.type === "tool_result") {
+				resultContentById.set(block.tool_use_id, block.content);
+			}
+		}
+	}
+	/** Where one attempt belongs: succeeded work, a failure, or no result seen. */
+	const outcomeOf = (id: string): "succeeded" | "failed" | "unresolved" => {
+		const isError = resultErrors.get(id);
+		if (isError === undefined) {
+			return "unresolved";
+		}
+		return isError ? "failed" : "succeeded";
+	};
+	for (const message of messages) {
+		if (!Array.isArray(message.content)) {
+			continue;
+		}
+		for (const block of message.content) {
+			if (block.type !== "tool_use") {
+				continue;
+			}
+			const input = (block.input ?? {}) as Record<string, unknown>;
+			const outcome = outcomeOf(block.id);
+			if (block.name === "read_files") {
+				// A read that errored read nothing; one with no result in this span
+				// is kept as read, since reading changes no state.
+				const target = outcome === "failed" ? failedAttempts : readFiles;
+				const prefix = outcome === "failed" ? "read " : "";
+				if (Array.isArray(input.files)) {
+					for (const file of input.files) {
+						if (file && typeof file === "object") {
+							const entry = formatReadFileEntry(
+								file as Record<string, unknown>,
+							);
+							if (entry) {
+								pushUniqueEntry(target, `${prefix}${entry}`);
 							}
 						}
-					} else {
-						for (const path of collectPaths(input)) {
-							pushUniqueEntry(readFiles, path);
-						}
 					}
-					continue;
-				}
-				if (block.name === "editor" || block.name === "apply_patch") {
-					const path = collectPaths(input)[0];
-					if (path) {
-						editorPathsByToolUseId.set(block.id, path);
-					}
-					continue;
-				}
-				if (block.name === "run_commands") {
-					const commandList = Array.isArray(input.commands)
-						? input.commands
-						: [];
-					for (const command of commandList) {
-						if (typeof command === "string" && command.trim()) {
-							pushUniqueEntry(
-								commands,
-								truncateCommandForSummary(command.trim()),
-							);
-						}
+				} else {
+					for (const path of collectPaths(input)) {
+						pushUniqueEntry(target, `${prefix}${path}`);
 					}
 				}
 				continue;
 			}
-			if (block.type === "tool_result") {
-				const path = editorPathsByToolUseId.get(block.tool_use_id);
+			if (block.name === "editor" || block.name === "apply_patch") {
+				const path = collectPaths(input)[0];
 				if (!path) {
 					continue;
 				}
-				const range = extractDiffLineRange(block.content);
-				pushUniqueEntry(
-					editedFiles,
-					range ? `${path}:${range.start}-${range.end}` : path,
-				);
-				editorPathsByToolUseId.delete(block.tool_use_id);
+				if (outcome === "succeeded") {
+					const content = resultContentById.get(block.id);
+					const range = content ? extractDiffLineRange(content) : undefined;
+					pushUniqueEntry(
+						editedFiles,
+						range ? `${path}:${range.start}-${range.end}` : path,
+					);
+				} else if (outcome === "failed") {
+					pushUniqueEntry(failedAttempts, `edit ${path}`);
+				} else {
+					pushUniqueEntry(unresolvedAttempts, `edit ${path}`);
+				}
+				continue;
+			}
+			if (block.name === "run_commands") {
+				const commandList = Array.isArray(input.commands) ? input.commands : [];
+				for (const command of commandList) {
+					if (typeof command !== "string" || !command.trim()) {
+						continue;
+					}
+					const text = truncateCommandForSummary(command.trim());
+					if (outcome === "succeeded") {
+						pushUniqueEntry(commands, text);
+					} else if (outcome === "failed") {
+						pushUniqueEntry(failedAttempts, `command ${text}`);
+					} else {
+						pushUniqueEntry(unresolvedAttempts, `command ${text}`);
+					}
+				}
 			}
 		}
 	}
-	// Editor calls whose results fell outside the span still count as edits.
-	for (const path of editorPathsByToolUseId.values()) {
-		pushUniqueEntry(editedFiles, path);
-	}
-	return { readFiles, editedFiles, commands };
+	return { readFiles, editedFiles, commands, failedAttempts, unresolvedAttempts };
 }
 
 export function formatToolActivitySummary(
 	summary: ToolActivitySummary,
 ): string {
-	return [
+	const sections = [
 		`Files read:\n${summary.readFiles.join("\n")}`,
 		`Files edited:\n${summary.editedFiles.join("\n")}`,
 		`Commands ran:\n${summary.commands.join("\n")}`,
-	].join("\n\n");
+	];
+	// Only attempts that did not complete get extra headings, and they say so.
+	if (summary.failedAttempts.length > 0) {
+		sections.push(
+			`Attempted but FAILED or was denied (not done):\n${summary.failedAttempts.join("\n")}`,
+		);
+	}
+	if (summary.unresolvedAttempts.length > 0) {
+		sections.push(
+			`Attempted, no result recorded (unknown whether it ran):\n${summary.unresolvedAttempts.join("\n")}`,
+		);
+	}
+	return sections.join("\n\n");
 }
 
 export function renderFilesSection(fileOps: FileOperationSummary): string {

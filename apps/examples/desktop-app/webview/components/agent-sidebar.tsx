@@ -8,6 +8,7 @@ import {
 } from "@cline/ui";
 
 import {
+	Brain,
 	ArrowLeft,
 	ArrowRight,
 	Blocks,
@@ -50,7 +51,6 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { AppUpdateIndicator } from "@/components/app-update-indicator";
 import type { ProjectTool } from "@/components/project-tools";
 import { RogueMarkTile } from "@/components/rogue-mark-tile";
 import {
@@ -111,7 +111,7 @@ import {
 	productNameForVersion,
 } from "@/lib/app-channel";
 import { desktopClient } from "@/lib/desktop-client";
-import { needsYouEntries } from "@/lib/needs-you";
+import { needsYouEntries, needsYouReason } from "@/lib/needs-you";
 import {
 	groupProjectSessions,
 	loadPinnedProjects,
@@ -126,11 +126,7 @@ import {
 	saveSidebarViewMode,
 	togglePinnedProject,
 } from "@/lib/project-list";
-import {
-	formatTodaySpend,
-	summarizeProject,
-	TODAY_SPEND_HINT,
-} from "@/lib/project-summary";
+import { summarizeProject } from "@/lib/project-summary";
 import {
 	ALL_SESSION_SOURCES,
 	filterSessionsBySource,
@@ -154,7 +150,7 @@ import { isTaskWorktreePath } from "@/lib/workspace-paths";
 type Thread = SessionThread;
 type AppView = "chat" | "sessions" | "settings";
 
-const filterOptions = ["All", "Running", "Needs you", "Finished"] as const;
+const filterOptions = ["All", "Running", "Needs you", "Ready", "Blocked"] as const;
 type FilterOption = (typeof filterOptions)[number];
 type SidebarSortMode = "time" | "project";
 /** What a project row hands up when one of its menu entries is chosen. */
@@ -190,6 +186,7 @@ const SETTINGS_SECTION_ICONS = {
 	Providers: Plug,
 	Routing: Route,
 	Voice: Mic,
+	Memory: Brain,
 	Channels: Radio,
 	Schedules: Clock3,
 	Import: Import,
@@ -480,12 +477,13 @@ export function AgentSidebar({
 			return filtered.filter((t) => t.status === "running");
 		}
 		if (filter === "Needs you") {
-			return filtered.filter(
-				(t) => t.status === "failed" || unreadSessionIds.has(t.id),
-			);
+			return filtered.filter((t) => needsYouReason(t) !== null);
 		}
-		if (filter === "Finished") {
+		if (filter === "Ready") {
 			return filtered.filter((t) => t.status === "completed");
+		}
+		if (filter === "Blocked") {
+			return filtered.filter((t) => t.status === "failed");
 		}
 		return filtered;
 	}, [filter, sourceFilter, threads, unreadSessionIds]);
@@ -895,7 +893,7 @@ export function AgentSidebar({
 	);
 	return (
 		<>
-			<div className="flex h-full min-h-0 w-full min-w-0 shrink-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground">
+			<div className="ra-sidebar flex h-full min-h-0 w-full min-w-0 shrink-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground">
 				<div
 					className={cn(
 						"flex h-12 shrink-0 items-center justify-end gap-0.5 pr-2 pl-19",
@@ -1020,7 +1018,6 @@ export function AgentSidebar({
 								Beta
 							</Badge>
 						) : null}
-						{!isCollapsed ? <AppUpdateIndicator /> : null}
 					</div>
 					{!isCollapsed ? (
 						<div className="flex items-center gap-1">
@@ -1115,7 +1112,6 @@ export function AgentSidebar({
 
 				{isCollapsed ? (
 					<div className="mt-2 flex min-h-0 flex-1 flex-col items-start gap-1 px-1.5">
-						<AppUpdateIndicator className="mx-auto size-9" />
 						{view === "settings" ? (
 							<SettingsSectionNavigation
 								activeSection={settingsSection}
@@ -1314,7 +1310,6 @@ export function AgentSidebar({
 																togglePinnedProjectId(project.id)
 															}
 															pinned={pinnedProjects.includes(project.id)}
-															spend={formatTodaySpend(summary.todaySpendUsd)}
 															onToggle={() => toggleProject(project.id)}
 														>
 															{sessionGroups.needsYou.length > 0 ? (
@@ -1412,9 +1407,7 @@ export function AgentSidebar({
 						isCollapsed ? "px-1.5" : "px-2",
 					)}
 				>
-					{!isCollapsed ? (
-						<AccessModeBadge onOpen={openSettings} />
-					) : null}
+					<AccessModeBadge compact={isCollapsed} onOpen={openSettings} />
 					{user && !isCollapsed ? (
 						<div className="flex min-w-0 items-center gap-2">
 							<button
@@ -1623,7 +1616,6 @@ function ProjectSection({
 	hasFolder = true,
 	needsYou = 0,
 	pinned = false,
-	spend = "",
 	onOpenTool,
 	onTogglePin,
 	onToggle,
@@ -1639,7 +1631,6 @@ function ProjectSection({
 	needsYou?: number;
 	pinned?: boolean;
 	/** Plain "about $0.43 today" text, empty when nothing was spent. */
-	spend?: string;
 	onOpenTool: (tool: ProjectTool) => void;
 	onTogglePin: () => void;
 	onToggle: () => void;
@@ -1744,20 +1735,12 @@ function ProjectSection({
 									{needsYou > 0 ? (
 										<span
 											aria-label={`${needsYou} waiting on you`}
-											className="size-1.5 shrink-0 rounded-full bg-(--ra-needs-you)"
+											className="size-1.5 shrink-0 rounded-full bg-calm-ask"
 											role="img"
 											title={`${needsYou} waiting on you`}
 										/>
 									) : null}
 								</span>
-								{spend ? (
-									<span
-										className="block truncate text-[11px] leading-4 font-normal tabular-nums text-muted-foreground"
-										title={TODAY_SPEND_HINT}
-									>
-										{spend}
-									</span>
-								) : null}
 							</span>
 						</button>
 						<DropdownMenu onOpenChange={setMenuOpen}>
@@ -1811,9 +1794,9 @@ function ScheduleGroupRow({
 }) {
 	const running = group.threads.some((thread) => thread.status === "running");
 	const statusDotClass = running
-		? "bg-pink-500"
+		? "bg-calm-live"
 		: unread
-			? "bg-(--ra-needs-you)"
+			? "bg-calm-ask"
 			: "";
 	const runCount = group.threads.length;
 	return (
@@ -1848,8 +1831,11 @@ function ScheduleGroupRow({
 				<span className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
 					{statusDotClass ? (
 						<span
-							aria-hidden="true"
+							aria-label={running ? "Running" : "Finished, not opened yet"}
 							className={cn("size-1.5 rounded-full", statusDotClass)}
+							data-testid="group-state-dot"
+							role="img"
+							title={running ? "Running" : "Finished, not opened yet"}
 						/>
 					) : null}
 					<span>

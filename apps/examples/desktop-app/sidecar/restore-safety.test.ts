@@ -102,7 +102,12 @@ describe("restore safety net", () => {
 			fakeRestore();
 			return new Promise<never>(() => {});
 		});
-		await new Promise((resolveWait) => setTimeout(resolveWait, 1500));
+		// Wave 13: wait for the journal entry instead of a fixed 1.5 s. The
+		// snapshot now also saves the staged index (more git steps), which is
+		// slower on a busy PC.
+		for (let i = 0; i < 100 && !latestUndoable(dataDir, repo); i++) {
+			await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+		}
 		const pending = latestUndoable(dataDir, repo);
 		expect(pending?.state).toBe("started");
 		await undoRestore(dataDir, pending!.id);

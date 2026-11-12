@@ -34,6 +34,8 @@ const nextConfig = {
 	reactStrictMode: true,
 	env: {
 		NEXT_PUBLIC_ROGUE_COMMIT: readCommit(),
+		// The updater has no endpoints in this product: turn the check off.
+		NEXT_PUBLIC_ROGUE_UPDATES_OFF: "1",
 		// Read by app/api/changelog at build time; the CLI's cwd differs
 		// between `next dev webview` and `next build` run inside webview/.
 		CLINE_DESKTOP_CHANGELOG_PATH: path.join(__dirname, "../CHANGELOG.md"),

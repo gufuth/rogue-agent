@@ -158,3 +158,17 @@ export function normalizeChatFinishStatus(status?: string): string {
 	}
 	return "idle";
 }
+
+/**
+ * Release a session database handle. A failure to close is never allowed to
+ * hide the result (or the real error) of the work done with the store.
+ */
+export function closeStoreQuietly(
+	store: { close?: () => void } | null | undefined,
+): void {
+	try {
+		store?.close?.();
+	} catch {
+		// Nothing useful to do; the runtime releases the handle on exit.
+	}
+}

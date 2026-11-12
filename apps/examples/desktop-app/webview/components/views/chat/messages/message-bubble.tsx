@@ -16,7 +16,7 @@ import {
 	SplitIcon,
 	UndoIcon,
 } from "lucide-react";
-import { memo } from "react";
+import { memo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { resolveCredentialFailureAction } from "@/hooks/chat-session/helpers";
 import type {
@@ -24,6 +24,8 @@ import type {
 	ChatMessageImage,
 	ChatMessageMedia,
 } from "@/lib/chat-schema";
+import { foldNarration, splitFinalAnswer } from "@/lib/chat-fold";
+import { useChatLevel } from "@/lib/chat-level";
 import { describeRunFailure, HUB_INTERRUPTED_MESSAGE_KIND } from "@/lib/run-error";
 import { cn } from "@/lib/utils";
 import { MemoizedMarkdown } from "../../../ui/markdown";
@@ -92,6 +94,66 @@ function MessageMedia({ media }: { media: ChatMessageMedia[] }) {
 	);
 }
 
+/** A long mid-run message: first sentence, then a "more" link for the rest. */
+function FoldedNarration({ content, streaming }: { content: string; streaming: boolean }) {
+	const [open, setOpen] = useState(false);
+	const fold = streaming ? null : foldNarration(content);
+	if (!fold || open) {
+		return (
+			<>
+				<MemoizedMarkdown content={content} streaming={streaming} />
+				{open ? (
+					<button
+						className="mt-1 text-[calc(12rem/15)] text-calm-t3 hover:text-calm-t1"
+						data-testid="narration-less"
+						onClick={() => setOpen(false)}
+						type="button"
+					>
+						Less
+					</button>
+				) : null}
+			</>
+		);
+	}
+	return (
+		<>
+			<MemoizedMarkdown content={fold.short} streaming={false} />
+			<button
+				className="mt-1 text-[calc(12rem/15)] text-calm-t3 hover:text-calm-t1"
+				data-testid="narration-more"
+				onClick={() => setOpen(true)}
+				title="Show the rest of this message."
+				type="button"
+			>
+				More
+			</button>
+		</>
+	);
+}
+
+/** The final message as a card: the short lines first, the rest under Details. */
+function FinalAnswerCard({ content }: { content: string }) {
+	const { lead, details } = splitFinalAnswer(content);
+	return (
+		<>
+			<MemoizedMarkdown content={lead || content} streaming={false} />
+			{details && lead ? (
+				<details className="mt-1" data-testid="final-details">
+					<summary
+						className="cursor-pointer select-none text-[calc(12rem/15)] text-calm-t3 hover:text-calm-t1"
+						title="Headings, tables and checks the agent wrote down."
+					>
+						Details
+					</summary>
+					<div className="mt-1">
+						<MemoizedMarkdown content={details} streaming={false} />
+					</div>
+				</details>
+			) : null}
+		</>
+	);
+}
+
 // Memoized with id-parameterized callbacks: during streaming only the message
 // object that received a delta changes identity, so all other bubbles skip
 // re-rendering (and re-running their Markdown pipeline) per flush.
@@ -116,6 +178,7 @@ export const MessageBubble = memo(function MessageBubble({
 	forkPending = false,
 	forkError,
 	isLastAssistantMessage = false,
+	isFinalAnswer = false,
 	followsWorkingRows = false,
 	recoveredError = false,
 	onFixCredentials,
@@ -150,6 +213,8 @@ export const MessageBubble = memo(function MessageBubble({
 	forkPending?: boolean;
 	forkError?: string;
 	isLastAssistantMessage?: boolean;
+	/** The last assistant message once the run has stopped: the answer, not narration. */
+	isFinalAnswer?: boolean;
 	/** Pulls the bubble closer to the working rows (tool calls/run summary)
 	 * directly above it, which it answers. */
 	followsWorkingRows?: boolean;
@@ -163,6 +228,7 @@ export const MessageBubble = memo(function MessageBubble({
 	reasoningRedacted: boolean;
 	thoughtDurationMilliseconds?: number;
 }) {
+	const [chatLevel] = useChatLevel();
 	const isUser = message.role === "user";
 	const isError = message.role === "error";
 	const checkpoint = message.meta?.checkpoint;
@@ -288,7 +354,7 @@ export const MessageBubble = memo(function MessageBubble({
 			from={agentRole}
 		>
 			<MessageContent className="flex min-w-0 flex-col gap-2 wrap-break-word">
-				{reasoningContent || reasoningRedacted ? (
+				{(reasoningContent || reasoningRedacted) && chatLevel === "everything" ? (
 					<ReasoningBlock
 						content={reasoningContent}
 						durationMilliseconds={thoughtDurationMilliseconds}
@@ -312,11 +378,23 @@ export const MessageBubble = memo(function MessageBubble({
 						<RunErrorText text={displayContent} />
 					</div>
 				) : displayContent ? (
-					<div className="min-w-0 max-w-full wrap-break-word">
-						<MemoizedMarkdown
-							content={displayContent}
-							streaming={isStreaming && message.role === "assistant"}
-						/>
+					<div
+						className="min-w-0 max-w-full wrap-break-word"
+						data-ra-voice={
+							message.role === "assistant"
+								? isFinalAnswer
+									? "answer"
+									: "narration"
+								: undefined
+						}
+					>
+						{message.role === "assistant" && isFinalAnswer && !isStreaming ? (
+							<FinalAnswerCard content={displayContent} />
+						) : message.role === "assistant" ? (
+							<FoldedNarration content={displayContent} streaming={isStreaming} />
+						) : (
+							<MemoizedMarkdown content={displayContent} streaming={false} />
+						)}
 					</div>
 				) : null}
 
@@ -369,11 +447,11 @@ export const MessageBubble = memo(function MessageBubble({
 						{checkpoint ? (
 							<MessageAction
 								disabled={restoreDisabled || restorePending}
-								label="Restore checkpoint"
+								label="Go back to this point"
 								onClick={() =>
 									void onRestoreCheckpoint?.(message.id, checkpoint.runCount)
 								}
-								title="Restore checkpoint"
+								title="Go back to this point"
 							>
 								{restorePending ? (
 									<Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -419,9 +497,9 @@ export const MessageBubble = memo(function MessageBubble({
 					{onForkSession ? (
 						<MessageAction
 							disabled={forkDisabled || forkPending}
-							label="Fork session"
+							label="Copy to a new chat"
 							onClick={() => void onForkSession(message.id)}
-							title="Fork session - copy full message history into a new session"
+							title="Copies the whole chat so far into a new chat. It does not stop at this message."
 						>
 							{forkPending ? (
 								<Loader2 className="h-3 w-3 animate-spin" />
@@ -435,7 +513,7 @@ export const MessageBubble = memo(function MessageBubble({
 					) : null}
 					{messageTimestamp}
 					{forkError ? (
-						<span className="text-[11px] text-destructive">{forkError}</span>
+						<span className="text-[calc(11rem/15)] text-destructive">{forkError}</span>
 					) : null}
 				</MessageActions>
 			) : null}

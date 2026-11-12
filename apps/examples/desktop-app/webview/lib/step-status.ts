@@ -13,13 +13,19 @@ const STEP_LABELS: Record<string, string> = {
 	editor: "Editing files",
 	apply_patch: "Editing files",
 	run_commands: "Running a command",
-	search_codebase: "Searching the code",
+	search_codebase: "Searching the project's files",
 	search_web: "Searching the web",
 	fetch_web_content: "Fetching a web page",
+	set_plan: "Planning the work",
+	update_stage: "Updating the plan",
+	web_search: "Searching the web",
+	skills: "Loading a skill",
+	ask_question: "Asking you a question",
+	submit_and_exit: "Wrapping up",
 };
 
 /** The fallback for any tool name this table does not know. */
-export const UNKNOWN_STEP_LABEL = "Running a tool";
+export const UNKNOWN_STEP_LABEL = "Working on it";
 
 export function stepLabelForTool(toolName: string | undefined): string {
 	const name = (toolName ?? "").toLowerCase();

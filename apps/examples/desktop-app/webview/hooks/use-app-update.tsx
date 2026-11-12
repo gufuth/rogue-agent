@@ -13,6 +13,17 @@ export type AppUpdateStatus = {
 
 const POLL_INTERVAL_MS = 30_000;
 
+/**
+ * This product has no update server (the updater has no endpoints), so the
+ * build turns the check off. New versions arrive as a new installer.
+ */
+export function isUpdateCheckOff(): boolean {
+	return process.env.NEXT_PUBLIC_ROGUE_UPDATES_OFF === "1";
+}
+
+export const UPDATES_OFF_MESSAGE =
+	"This version of Rogue Agent does not update itself. A new version comes as a new installer.";
+
 const IDLE_STATUS: AppUpdateStatus = { state: "idle" };
 
 // Module-scoped store so the toast (page shell) and the sidebar update
@@ -74,6 +85,9 @@ export function useAppUpdateStatus(): AppUpdateStatus {
  * (web/sidecar mode, or a bridge failure).
  */
 export async function checkForUpdateNow(): Promise<AppUpdateStatus | null> {
+	if (isUpdateCheckOff()) {
+		return null;
+	}
 	try {
 		const status = await desktopClient.invoke<AppUpdateStatus>(
 			"check_for_update_now",
@@ -136,6 +150,10 @@ function showUpdateReadyToast(version: string) {
  * restart into, already up to date, or a failed check.
  */
 export async function checkForUpdateAndNotify(): Promise<void> {
+	if (isUpdateCheckOff()) {
+		toast({ title: "Updates are off", description: UPDATES_OFF_MESSAGE });
+		return;
+	}
 	const checking = toast({
 		title: "Checking for updates...",
 		duration: Number.POSITIVE_INFINITY,
@@ -183,7 +201,7 @@ export async function checkForUpdateAndNotify(): Promise<void> {
  */
 export function useAppUpdate() {
 	useEffect(() => {
-		if (!isTauriAvailable()) {
+		if (!isTauriAvailable() || isUpdateCheckOff()) {
 			return;
 		}
 

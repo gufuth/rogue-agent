@@ -1428,7 +1428,7 @@ export class LocalRuntimeHost implements RuntimeHost {
 				) {
 					return { updated: false };
 				}
-				activeSession.agent.restore(persistedMessages);
+				await activeSession.agent.restore(persistedMessages);
 			}
 			return await this.persistActiveSessionCompactionState(
 				activeSession,
@@ -2601,7 +2601,7 @@ export class LocalRuntimeHost implements RuntimeHost {
 				throw error;
 			}
 			await this.syncOAuthCredentials(session, { forceRefresh: true });
-			session.agent.restore(baselineMessages);
+			await session.agent.restore(baselineMessages);
 			return run();
 		}
 	}

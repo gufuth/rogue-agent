@@ -35,6 +35,8 @@ export const ChatSessionConfigSchema = z.object({
 	reasoningEffort: z.enum(["low", "medium", "high", "xhigh"]).optional(),
 	enableTools: z.boolean(),
 	autoApproveTools: z.boolean().optional(),
+	/** Wave 22: this chat neither reads nor writes memory. */
+	temporaryChat: z.boolean().optional(),
 	missionStepInterval: z.number().int().positive().optional(),
 	missionTimeIntervalMs: z.number().int().positive().optional(),
 });

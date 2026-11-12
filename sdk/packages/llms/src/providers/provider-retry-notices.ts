@@ -31,6 +31,31 @@ export function isSdkRetryableRequestError(error: unknown): boolean {
 	return false;
 }
 
+/** Network-level failures: the request never got an answer. */
+const CONNECTION_CODE =
+	/ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|UND_ERR_(?:CONNECT_TIMEOUT|SOCKET)|socket hang up/i;
+
+/**
+ * True when the error is a lost connection, not an answer from the service.
+ * The AI SDK turns a failed `fetch` into an APICallError with no status code
+ * (message "Cannot connect to API: ..." or "fetch failed") and the network
+ * error as `cause`. An error that carries an HTTP status is never one: the
+ * service answered, however its text reads.
+ */
+export function isConnectionFailure(error: unknown): boolean {
+	if (!APICallError.isInstance(error)) return false;
+	if (typeof error.statusCode === "number") return false;
+	const cause = (error as { cause?: { code?: unknown; message?: unknown } })
+		.cause;
+	const code = typeof cause?.code === "string" ? cause.code : "";
+	const causeMessage = typeof cause?.message === "string" ? cause.message : "";
+	return (
+		/cannot connect to api|fetch failed|failed to fetch/i.test(error.message) ||
+		CONNECTION_CODE.test(code) ||
+		CONNECTION_CODE.test(causeMessage)
+	);
+}
+
 function retryAfterHeaders(error: unknown): Record<string, string> | undefined {
 	if (APICallError.isInstance(error)) return error.responseHeaders;
 	const cause = (error as { cause?: unknown } | undefined)?.cause;
@@ -128,6 +153,9 @@ export function createProviderRetryNotifier(options: {
 						attempt: chainFailures + 1,
 						maxAttempts: options.maxRetries + 1,
 						delayMs: sdkRequestRetryDelayMs(error, chainFailures, now()),
+						...(isConnectionFailure(error)
+							? { cause: "connection" as const }
+							: {}),
 					});
 				}
 				throw error;

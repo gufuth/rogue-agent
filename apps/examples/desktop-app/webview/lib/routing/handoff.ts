@@ -111,10 +111,11 @@ function parseTool(message: HandoffMessage): ParsedTool | null {
 		message.meta?.toolName ||
 		"tool";
 	const hasResult = payload.result !== undefined && payload.result !== null;
+	// Streamed command output sits in meta.toolOutput while the command is
+	// still running, so it never proves the call ended (wave 14, item 22). Only
+	// the end hook or a real result does.
 	const finished =
-		message.meta?.hookEventName === "tool_call_end" ||
-		hasResult ||
-		typeof message.meta?.toolOutput === "string";
+		message.meta?.hookEventName === "tool_call_end" || hasResult;
 	return {
 		toolName,
 		input: payload.input,
@@ -350,6 +351,7 @@ const REASON_TEXT: Record<RoutingReason, string> = {
 	model_unavailable: "the previous model was unavailable",
 	spend_limit: "a spending limit was reached",
 	manual: "the user chose to switch models",
+	user_selected: "the user picked another model",
 	cancelled: "the task was cancelled",
 };
 

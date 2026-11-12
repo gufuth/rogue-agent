@@ -60,6 +60,101 @@ describe("retryable request errors", () => {
 	});
 });
 
+// Wave 20: a cut connection reaches the notice as a cause, so the app can say
+// "The connection failed" instead of "The AI service is busy".
+const connectionError = (code: string): APICallError =>
+	new APICallError({
+		message: `Cannot connect to API: ${code}`,
+		cause: Object.assign(new Error(code), { code }),
+		url: "https://example.invalid",
+		requestBodyValues: {},
+		isRetryable: true,
+	});
+
+describe("wave 20: the retry notice names a lost connection", () => {
+	it.each(["ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "EAI_AGAIN", "ETIMEDOUT"])(
+		"%s carries cause: connection",
+		async (code) => {
+			const notices: ProviderRetryNotice[] = [];
+			const notifier = createProviderRetryNotifier({
+				maxRetries: 5,
+				notify: (n) => notices.push(n),
+			});
+			await expect(
+				notifier.send(async () => {
+					throw connectionError(code);
+				}),
+			).rejects.toThrow();
+			expect(notices).toEqual([
+				{
+					phase: "waiting",
+					attempt: 2,
+					maxAttempts: 6,
+					delayMs: 2_000,
+					cause: "connection",
+				},
+			]);
+		},
+	);
+
+	it("a plain 'fetch failed' error with no code still counts", async () => {
+		const notices: ProviderRetryNotice[] = [];
+		const notifier = createProviderRetryNotifier({
+			maxRetries: 5,
+			notify: (n) => notices.push(n),
+		});
+		await expect(
+			notifier.send(async () => {
+				throw new APICallError({
+					message: "fetch failed",
+					url: "https://example.invalid",
+					requestBodyValues: {},
+					isRetryable: true,
+				});
+			}),
+		).rejects.toThrow();
+		expect(notices[0]?.cause).toBe("connection");
+	});
+
+	it.each([429, 500, 502, 503, 529])(
+		"HTTP %s carries no cause (the service answered)",
+		async (status) => {
+			const notices: ProviderRetryNotice[] = [];
+			const notifier = createProviderRetryNotifier({
+				maxRetries: 5,
+				notify: (n) => notices.push(n),
+			});
+			await expect(
+				notifier.send(async () => {
+					throw apiError(status);
+				}),
+			).rejects.toThrow();
+			expect(notices).toHaveLength(1);
+			expect(notices[0]).not.toHaveProperty("cause");
+		},
+	);
+
+	it("an overloaded answer whose text mentions a network word is still 'busy'", async () => {
+		const notices: ProviderRetryNotice[] = [];
+		const notifier = createProviderRetryNotifier({
+			maxRetries: 5,
+			notify: (n) => notices.push(n),
+		});
+		await expect(
+			notifier.send(async () => {
+				throw new APICallError({
+					message: "Overloaded: upstream connection reset",
+					url: "https://example.invalid",
+					requestBodyValues: {},
+					statusCode: 529,
+					isRetryable: true,
+				});
+			}),
+		).rejects.toThrow();
+		expect(notices[0]).not.toHaveProperty("cause");
+	});
+});
+
 describe("provider retry notifier", () => {
 	it("reports the next send, the chain total and the wait, then recovery", async () => {
 		const notices: ProviderRetryNotice[] = [];

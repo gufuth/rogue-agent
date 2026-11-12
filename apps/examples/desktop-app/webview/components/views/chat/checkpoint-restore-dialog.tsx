@@ -22,6 +22,7 @@ import {
 	SUMMARIZE_LABEL,
 	type RestoreJournalEntry,
 } from "@/lib/checkpoint-restore";
+import { onRadioKeyDown, radioTabIndex } from "@/lib/radio-keys";
 import { cn } from "@/lib/utils";
 
 const MODES: CheckpointDialogMode[] = ["both", "files", "chat", "summarize"];
@@ -63,26 +64,43 @@ export function CheckpointRestoreDialog({
 		"idle" | "working" | "done" | string
 	>("idle");
 
+	// Bumped by "Try again" to run the comparison once more.
+	const [compareAttempt, setCompareAttempt] = useState(0);
+
 	useEffect(() => {
 		if (runCount === null) return;
 		setMode("both");
-		setCompare(null);
-		setCompareError(null);
 		setExpanded(null);
 		setUndoState("idle");
+		setCompareAttempt(0);
+	}, [runCount]);
+
+	useEffect(() => {
+		if (runCount === null) return;
+		setCompare(null);
+		setCompareError(null);
 		let cancelled = false;
 		if (onCompare) {
 			onCompare(runCount)
 				.then((result) => {
 					if (!cancelled) setCompare(result);
 				})
-				.catch((err: unknown) => {
+				.catch(() => {
+					// Plain words only: the raw error text means nothing to the person.
 					if (!cancelled)
 						setCompareError(
-							err instanceof Error ? err.message : "Could not compare files.",
+							"We could not check which files would change, so Revert is switched off for now. This can happen on a very large project with many files. Try again; if it keeps failing, restore the chat only.",
 						);
 				});
 		}
+		return () => {
+			cancelled = true;
+		};
+	}, [runCount, onCompare, compareAttempt]);
+
+	useEffect(() => {
+		if (runCount === null) return;
+		let cancelled = false;
 		if (onReadJournal) {
 			onReadJournal()
 				.then((entry) => {
@@ -95,11 +113,18 @@ export function CheckpointRestoreDialog({
 		return () => {
 			cancelled = true;
 		};
-	}, [runCount, onCompare, onReadJournal]);
+	}, [runCount, onReadJournal]);
 
 	const touchesFiles = mode === "both" || mode === "files";
 	const touchesChat = mode !== "files";
 	const unfinished = journal?.state === "started";
+	// Wave 9: a restore that changes files only runs after the person has seen
+	// the comparison, and never while an undo is still running.
+	// A host that offers no comparison at all (the app always does) keeps the
+	// old behaviour; a comparison that is running or failed blocks Revert.
+	const compareReady = !onCompare || (Boolean(compare) && !compareError);
+	const revertBlocked =
+		(touchesFiles && !compareReady) || undoState === "working";
 
 	return (
 		<AlertDialog
@@ -110,7 +135,7 @@ export function CheckpointRestoreDialog({
 		>
 			<AlertDialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
 				<AlertDialogHeader>
-					<AlertDialogTitle>Revert to this checkpoint?</AlertDialogTitle>
+					<AlertDialogTitle>Go back to this point?</AlertDialogTitle>
 					<AlertDialogDescription>
 						Choose what goes back to how it was at this point. Your files are
 						saved first, so a files restore can be undone.
@@ -122,9 +147,15 @@ export function CheckpointRestoreDialog({
 					className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"
 					role="radiogroup"
 				>
-					{MODES.map((item) => (
+					{MODES.map((item, index) => (
 						<button
 							aria-checked={mode === item}
+							onKeyDown={(event) =>
+								onRadioKeyDown(event, index, MODES.length, (at) =>
+									setMode(MODES[at]),
+								)
+							}
+							tabIndex={radioTabIndex(index, MODES.indexOf(mode))}
 							className={cn(
 								"rounded-md border px-3 py-2 text-left text-sm transition-colors",
 								mode === item
@@ -157,7 +188,20 @@ export function CheckpointRestoreDialog({
 					) : null}
 					{touchesFiles ? (
 						compareError ? (
-							<p className="text-destructive">{compareError}</p>
+							<div className="flex items-center gap-2 text-destructive">
+							<p className="flex-1">{compareError}</p>
+							<button
+								className="rounded-md border px-2 py-1 text-foreground hover:bg-muted/60"
+								onClick={() => setCompareAttempt((n) => n + 1)}
+								type="button"
+							>
+								Try again
+							</button>
+						</div>
+						) : !onCompare ? (
+							<p className="text-muted-foreground">
+								Files cannot be checked here, so no list of changes is shown.
+							</p>
 						) : !compare ? (
 							<p className="text-muted-foreground">Checking files...</p>
 						) : compare.files.length === 0 ? (
@@ -273,6 +317,7 @@ export function CheckpointRestoreDialog({
 					<AlertDialogCancel>Cancel</AlertDialogCancel>
 					<AlertDialogAction
 						className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+						disabled={revertBlocked}
 						onClick={() => onConfirm(mode)}
 					>
 						{mode === "summarize" ? "Summarize" : "Revert"}

@@ -16,6 +16,7 @@ import {
 	setClineClientIdentity,
 } from "@cline/shared";
 import { prewarmWorkspaceMetadata } from "./chat-session";
+import { cancelAllCompactions } from "./compaction-ops";
 import { adoptDesktopCliRuntime, ensureHubWithDesktopCli } from "./cli-runtime";
 import { DESKTOP_CLIENT_CONTEXT } from "./client-context";
 import { configureConnectorCliLaunch } from "./connectors";
@@ -31,9 +32,11 @@ import {
 	releaseDesktopHub,
 } from "./hub-lifecycle";
 import { seedDefaultMcpServers } from "./mcp";
+import { startParentWatch } from "./parent-watch";
+import { applyProviderRetryDefault } from "./provider-retry-default";
 import { createDesktopObservability } from "./observability";
 import { configurePluginBootstrap } from "./plugin-bootstrap";
-import { resolveWorkspaceRoot } from "./paths";
+import { migrateLegacySessionLogs, resolveWorkspaceRoot } from "./paths";
 import { startServer } from "./server";
 import { restoreWindowsPath } from "./system-path";
 import { BunRuntime, SIDECAR_HOST, SIDECAR_MODE, SIDECAR_PORT } from "./types";
@@ -64,6 +67,7 @@ async function main(desktopCliPath?: string) {
 	if (!BunRuntime) {
 		throw new Error("sidecar must be run with Bun");
 	}
+	applyProviderRetryDefault();
 
 	// When launched from Finder/the Dock the app inherits launchd's minimal
 	// PATH, so agent-spawned processes can't find shell-profile-installed
@@ -74,6 +78,7 @@ async function main(desktopCliPath?: string) {
 
 	const workspaceRoot = resolveWorkspaceRoot(process.cwd());
 	setHomeDirIfUnset(homedir());
+	migrateLegacySessionLogs();
 	configureConnectorCliLaunch(workspaceRoot);
 	const observability = createDesktopObservability();
 	activeObservability = observability;
@@ -97,6 +102,13 @@ async function main(desktopCliPath?: string) {
 		});
 	}
 
+	// Wave 13: this runs before the starter tools are seeded, so Node on the
+	// system PATH is found. A launcher with a trimmed environment must not leave powershell, python
+	// or git unresolvable for the Hub daemon and every command it runs.
+	observability.logger.log("Windows PATH restoration", {
+		...(await restoreWindowsPath()),
+	});
+
 	// First run only: register the extra tool servers (see seedDefaultMcpServers).
 	try {
 		if (seedDefaultMcpServers()) {
@@ -113,11 +125,6 @@ async function main(desktopCliPath?: string) {
 		"Login shell PATH resolution",
 		await shellPathPromise,
 	);
-	// A launcher with a trimmed environment must not leave powershell, python
-	// or git unresolvable for the Hub daemon and every command it runs.
-	observability.logger.log("Windows PATH restoration", {
-		...(await restoreWindowsPath()),
-	});
 	// The packaged app hands Hub startup to its bundled CLI: it reuses a
 	// compatible healthy Hub or starts one, and the session manager attaches.
 	// Afterwards the PATH above is set, so a new Hub inherits it. On failure
@@ -151,6 +158,7 @@ async function main(desktopCliPath?: string) {
 			return;
 		}
 		shuttingDown = true;
+		cancelAllCompactions();
 		observability.logger.log("Desktop sidecar shutting down", { reason });
 		await withTimeout(
 			(async () => {
@@ -203,6 +211,20 @@ async function main(desktopCliPath?: string) {
 	});
 	process.once("beforeExit", () => {
 		void shutdown("code_sidecar_before_exit");
+	});
+
+	// Wave 20: if the app that started this sidecar is killed, leave too.
+	// Exits at once and does NOT run shutdown(): that would release the Hub,
+	// which must keep finishing running jobs. A launch without a parent app
+	// (run by hand) has nothing to watch and is left alone.
+	startParentWatch({
+		parentPid: process.ppid,
+		onParentGone: () => {
+			observability.logger.log("Parent app is gone, sidecar exiting", {
+				parentPid: process.ppid,
+			});
+			process.exit(0);
+		},
 	});
 
 	const { port, approvalToken } = startServer(ctx, SIDECAR_PORT, shutdown);

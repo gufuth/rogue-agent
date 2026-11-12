@@ -1,3 +1,4 @@
+import { guardedStorage } from "./guarded-storage";
 export const MODEL_SELECTION_STORAGE_KEY = "cline.code.model-selection.v1";
 
 export type ModelSelectionStorage = {
@@ -70,7 +71,7 @@ export function readModelSelectionStorageFromWindow(
 		};
 	}
 	return parseModelSelectionStorage(
-		window.localStorage.getItem(modelSelectionStorageKey(scope)),
+		guardedStorage.getItem(modelSelectionStorageKey(scope)),
 	);
 }
 
@@ -81,7 +82,7 @@ export function writeModelSelectionStorageToWindow(
 	if (typeof window === "undefined") {
 		return;
 	}
-	window.localStorage.setItem(
+	guardedStorage.setItem(
 		modelSelectionStorageKey(scope),
 		JSON.stringify(value),
 	);
@@ -111,7 +112,7 @@ export function readReasoningSelectionStorageFromWindow(): Record<
 	}
 	try {
 		const parsed = JSON.parse(
-			window.localStorage.getItem(REASONING_SELECTION_STORAGE_KEY) ?? "null",
+			guardedStorage.getItem(REASONING_SELECTION_STORAGE_KEY) ?? "null",
 		) as unknown;
 		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
 			return {};
@@ -136,7 +137,7 @@ export function writeReasoningSelectionToWindow(
 	if (typeof window === "undefined") {
 		return;
 	}
-	window.localStorage.setItem(
+	guardedStorage.setItem(
 		REASONING_SELECTION_STORAGE_KEY,
 		JSON.stringify({
 			...readReasoningSelectionStorageFromWindow(),
@@ -159,7 +160,7 @@ export function readExecutionTargetFromWindow(): ExecutionTarget {
 	try {
 		return typeof window !== "undefined" &&
 			JSON.parse(
-				window.localStorage.getItem(EXECUTION_TARGET_STORAGE_KEY) ?? "null",
+				guardedStorage.getItem(EXECUTION_TARGET_STORAGE_KEY) ?? "null",
 			)?.target === "cloud"
 			? "cloud"
 			: "local";
@@ -171,7 +172,7 @@ export function readExecutionTargetFromWindow(): ExecutionTarget {
 export function writeExecutionTargetToWindow(target: ExecutionTarget): void {
 	try {
 		if (typeof window !== "undefined") {
-			window.localStorage.setItem(
+			guardedStorage.setItem(
 				EXECUTION_TARGET_STORAGE_KEY,
 				JSON.stringify({ target }),
 			);

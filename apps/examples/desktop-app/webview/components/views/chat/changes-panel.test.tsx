@@ -216,7 +216,7 @@ describe("ChangesPanel", () => {
 		await flush();
 		// The review card reads the text once to count lines; no diff is drawn.
 		expect(container.querySelector("[data-testid='commentable-diff']")).toBeNull();
-		expect(container.textContent).not.toContain("Loading diff");
+		expect(container.textContent).not.toContain("Loading what changed");
 		const toggle = container.querySelector(
 			"button[aria-expanded]",
 		) as HTMLButtonElement;

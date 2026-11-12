@@ -80,6 +80,29 @@ export function findBrowserPath(
 	return [...CANDIDATE_PATHS, ...extra].find((p) => exists(p));
 }
 
+const CHROME_SETUP_HELP =
+	"To let Rogue Agent use your own Chrome (with your sign-ins): open Chrome, go to chrome://inspect/#remote-debugging, turn on remote debugging, and leave Chrome running. Chrome will ask you to click Allow the first time Rogue Agent connects. Needs Chrome 144 or newer.";
+
+/** Where the user's real Chrome keeps its profile. env ROGUE_CHROME_USER_DATA wins. */
+export function chromeUserDataDir(env: NodeJS.ProcessEnv = process.env): string {
+	const fromEnv = env.ROGUE_CHROME_USER_DATA?.trim();
+	if (fromEnv) return fromEnv;
+	return join(env.LOCALAPPDATA ?? join(tmpdir(), ".."), "Google", "Chrome", "User Data");
+}
+
+/** Erases Rogue Agent's own browser profile (saved sign-ins, cookies). Never touches the user's Chrome. */
+export function clearBrowserProfile(profileDir?: string): { cleared: boolean } {
+	let dir: string;
+	try {
+		dir = profileDir ?? join(resolveClineDataDir(), "browser-profile");
+	} catch {
+		return { cleared: false };
+	}
+	if (!existsSync(dir)) return { cleared: false };
+	rmSync(dir, { recursive: true, force: true });
+	return { cleared: true };
+}
+
 const KEYS: Record<string, { key: string; code: string; vk: number; text?: string }> = {
 	Enter: { key: "Enter", code: "Enter", vk: 13, text: "\r" },
 	Tab: { key: "Tab", code: "Tab", vk: 9 },
@@ -93,7 +116,8 @@ const KEYS: Record<string, { key: string; code: string; vk: number; text?: strin
 };
 
 /** Runs in the page. Numbers the visible interactive elements and returns the page text. */
-const SNAPSHOT_SCRIPT = (maxText: number) => `(() => {
+const SNAPSHOT_SCRIPT = (maxText: number, find?: string) => `(() => {
+  const find = ${JSON.stringify(find ?? "")}.toLowerCase();
   document.querySelectorAll('[data-ra-ref]').forEach(e => e.removeAttribute('data-ra-ref'));
   const vis = e => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e);
     return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
@@ -101,15 +125,19 @@ const SNAPSHOT_SCRIPT = (maxText: number) => `(() => {
   const out = []; let n = 0; let more = false;
   for (const e of document.querySelectorAll(sel)) {
     if (!vis(e)) continue;
-    if (n >= 120) { more = true; break; }
-    n++; e.setAttribute('data-ra-ref', String(n));
     const tag = e.tagName.toLowerCase(); const type = e.getAttribute('type') || '';
     const raw = e.getAttribute('aria-label') || e.innerText || (type === 'password' ? '' : e.value) || e.getAttribute('placeholder') || e.getAttribute('title') || e.getAttribute('name') || '';
     const label = String(raw).replace(/\\s+/g, ' ').trim().slice(0, 80);
     const href = tag === 'a' ? String(e.href || '').slice(0, 160) : '';
+    if (find && !(label + ' ' + href).toLowerCase().includes(find)) continue;
+    if (n >= 120) { more = true; break; }
+    n++; e.setAttribute('data-ra-ref', String(n));
     out.push('[' + n + '] ' + tag + (type ? '(' + type + ')' : '') + ' "' + label + '"' + (href ? ' -> ' + href : ''));
   }
-  const text = (document.body ? document.body.innerText : '').replace(/\\n{3,}/g, '\\n\\n').slice(0, ${maxText});
+  const full = (document.body ? document.body.innerText : '').replace(/\\n{3,}/g, '\\n\\n');
+  const text = find
+    ? full.split('\\n').filter(l => l.toLowerCase().includes(find)).slice(0, 60).join('\\n').slice(0, ${maxText})
+    : full.slice(0, ${maxText});
   return JSON.stringify({ title: document.title, url: location.href, text, elements: out, more });
 })()`;
 
@@ -128,6 +156,8 @@ class CdpSession {
 	private pending = new Map<number, Pending>();
 	private listeners = new Map<string, Array<(params: any) => void>>();
 	closed = false;
+	/** Set when talking to one tab through the browser-level connection (Chrome attach mode). */
+	sessionId: string | undefined;
 
 	private constructor(ws: WebSocket, private timeoutMs: number) {
 		this.ws = ws;
@@ -161,7 +191,7 @@ class CdpSession {
 		ws.addEventListener("error", fail);
 	}
 
-	static connect(url: string, timeoutMs: number): Promise<CdpSession> {
+	static connect(url: string, timeoutMs: number, connectMs: number = timeoutMs): Promise<CdpSession> {
 		return new Promise((resolve, reject) => {
 			const ws = new WebSocket(url);
 			const timer = setTimeout(() => {
@@ -169,7 +199,7 @@ class CdpSession {
 					ws.close();
 				} catch {}
 				reject(new Error("timed out connecting to the browser"));
-			}, timeoutMs);
+			}, connectMs);
 			ws.addEventListener("open", () => {
 				clearTimeout(timer);
 				resolve(new CdpSession(ws, timeoutMs));
@@ -181,7 +211,11 @@ class CdpSession {
 		});
 	}
 
-	send<T = any>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+	send<T = any>(
+		method: string,
+		params: Record<string, unknown> = {},
+		sessionId: string | undefined = this.sessionId,
+	): Promise<T> {
 		if (this.closed) return Promise.reject(new Error("the browser window was closed"));
 		const id = this.nextId++;
 		return new Promise<T>((resolve, reject) => {
@@ -190,7 +224,7 @@ class CdpSession {
 				reject(new Error(`browser command ${method} timed out`));
 			}, this.timeoutMs);
 			this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
-			this.ws.send(JSON.stringify({ id, method, params }));
+			this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
 		});
 	}
 
@@ -210,6 +244,13 @@ class CdpSession {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+const liveBrowsers = new Set<() => Promise<void>>();
+
+/** Closes every browser tab and window the agent opened. Safe to call twice. */
+export async function closeAllBrowsers(): Promise<void> {
+	await Promise.all([...liveBrowsers].map((close) => close().catch(() => undefined)));
+}
+
 export function createBrowserExecutor(
 	options: BrowserExecutorOptions = {},
 ): BrowserExecutor {
@@ -221,6 +262,8 @@ export function createBrowserExecutor(
 	let child: ChildProcess | undefined;
 	let cdp: CdpSession | undefined;
 	let visibleMode = false;
+	let attachedToChrome = false;
+	let chromeTargetId: string | undefined;
 	let idleTimer: ReturnType<typeof setTimeout> | undefined;
 	let queue: Promise<unknown> = Promise.resolve();
 
@@ -236,6 +279,14 @@ export function createBrowserExecutor(
 	const shutdown = (): void => {
 		if (idleTimer) clearTimeout(idleTimer);
 		idleTimer = undefined;
+		if (attachedToChrome && cdp && !cdp.closed && chromeTargetId) {
+			// Close only the tab Rogue Agent opened in the user's Chrome; never Chrome itself.
+			const target = chromeTargetId;
+			cdp.sessionId = undefined;
+			cdp.send("Target.closeTarget", { targetId: target }).catch(() => {});
+		}
+		attachedToChrome = false;
+		chromeTargetId = undefined;
 		try {
 			cdp?.close();
 		} catch {}
@@ -259,12 +310,36 @@ export function createBrowserExecutor(
 		process.once("exit", shutdown);
 	}
 
+	// Used when the app is closing: wait (briefly) for Chrome to confirm that
+	// the tab Rogue Agent opened is gone, because the app is about to be ended
+	// outright and an exit handler never gets to finish the request.
+	const closeNow = async (): Promise<void> => {
+		if (attachedToChrome && cdp && !cdp.closed && chromeTargetId) {
+			const target = chromeTargetId;
+			const live = cdp;
+			live.sessionId = undefined;
+			await Promise.race([
+				live.send("Target.closeTarget", { targetId: target }).catch(() => undefined),
+				new Promise((resolve) => setTimeout(resolve, 1000)),
+			]);
+		}
+		shutdown();
+	};
+	liveBrowsers.add(closeNow);
+
 	async function guardUrl(raw: string): Promise<URL> {
 		return (await checkWebUrl(raw, options.resolver)).url;
 	}
 
 	async function start(visible: boolean): Promise<CdpSession> {
-		if (cdp && !cdp.closed && child && child.exitCode === null && visible === visibleMode) {
+		if (
+			cdp &&
+			!cdp.closed &&
+			!attachedToChrome &&
+			child &&
+			child.exitCode === null &&
+			visible === visibleMode
+		) {
 			return cdp;
 		}
 		shutdown();
@@ -322,6 +397,55 @@ export function createBrowserExecutor(
 		const page = targets.find((t) => t.type === "page" && t.webSocketDebuggerUrl);
 		if (!page?.webSocketDebuggerUrl) throw new Error("the browser has no page to control");
 		const session = await CdpSession.connect(page.webSocketDebuggerUrl, timeoutMs);
+		await prepare(session);
+		cdp = session;
+		visibleMode = visible;
+		attachedToChrome = false;
+		return session;
+	}
+
+	/** Attach to the user's own running Chrome (needs the one-time switch at chrome://inspect/#remote-debugging). */
+	async function startChrome(): Promise<CdpSession> {
+		if (cdp && !cdp.closed && attachedToChrome) return cdp;
+		shutdown();
+		const dir = chromeUserDataDir();
+		const portFile = join(dir, "DevToolsActivePort");
+		if (!existsSync(portFile)) throw new Error(CHROME_SETUP_HELP);
+		const [port, wsPath] = readFileSync(portFile, "utf8").split(/\r?\n/).map((l) => l.trim());
+		if (!port || !/^\d+$/.test(port) || !wsPath?.startsWith("/devtools/browser/")) {
+			throw new Error(CHROME_SETUP_HELP);
+		}
+		let browserSession: CdpSession;
+		try {
+			// Chrome shows an Allow dialog; give the user a minute to click it.
+			browserSession = await CdpSession.connect(
+				`ws://127.0.0.1:${port}${wsPath}`,
+				timeoutMs,
+				60_000,
+			);
+		} catch {
+			throw new Error(
+				"Chrome did not accept the connection. Switch to Chrome and click Allow on the remote debugging prompt, then try again. " +
+					CHROME_SETUP_HELP,
+			);
+		}
+		const created = await browserSession.send<{ targetId: string }>("Target.createTarget", {
+			url: "about:blank",
+		});
+		const attached = await browserSession.send<{ sessionId: string }>("Target.attachToTarget", {
+			targetId: created.targetId,
+			flatten: true,
+		});
+		browserSession.sessionId = attached.sessionId;
+		chromeTargetId = created.targetId;
+		await prepare(browserSession);
+		cdp = browserSession;
+		visibleMode = true;
+		attachedToChrome = true;
+		return browserSession;
+	}
+
+	async function prepare(session: CdpSession): Promise<void> {
 		await session.send("Page.enable");
 		await session.send("Runtime.enable");
 		await session.send("Page.addScriptToEvaluateOnNewDocument", { source: INIT_SCRIPT });
@@ -333,24 +457,35 @@ export function createBrowserExecutor(
 		await session.send("Fetch.enable", {
 			patterns: [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }],
 		});
-		session.on("Fetch.requestPaused", async (p: { requestId: string; request: { url: string } }) => {
-			const url = p.request.url;
-			if (url.startsWith("about:") || url.startsWith("chrome-error:")) {
-				session.send("Fetch.continueRequest", { requestId: p.requestId }).catch(() => {});
-				return;
-			}
-			try {
-				await guardUrl(url);
-				await session.send("Fetch.continueRequest", { requestId: p.requestId });
-			} catch {
-				session
-					.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" })
-					.catch(() => {});
-			}
-		});
-		cdp = session;
-		visibleMode = visible;
-		return session;
+		// A public page may not bounce the browser to a private address, even in full access mode.
+		const publicRequests = new Set<string>();
+		session.on(
+			"Fetch.requestPaused",
+			async (p: { requestId: string; redirectedRequestId?: string; request: { url: string } }) => {
+				const url = p.request.url;
+				if (url.startsWith("about:") || url.startsWith("chrome-error:")) {
+					session.send("Fetch.continueRequest", { requestId: p.requestId }).catch(() => {});
+					return;
+				}
+				try {
+					await guardUrl(url);
+					const cameFromPublic = p.redirectedRequestId
+						? publicRequests.has(p.redirectedRequestId)
+						: false;
+					const strictOk = await checkWebUrl(url, options.resolver, false).then(
+						() => true,
+						() => false,
+					);
+					if (cameFromPublic && !strictOk) throw new Error("redirect to a private address");
+					if (strictOk) publicRequests.add(p.requestId);
+					await session.send("Fetch.continueRequest", { requestId: p.requestId });
+				} catch {
+					session
+						.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" })
+						.catch(() => {});
+				}
+			},
+		);
 	}
 
 	async function evalJs<T = unknown>(session: CdpSession, expression: string): Promise<T> {
@@ -373,11 +508,33 @@ export function createBrowserExecutor(
 			}
 			await sleep(150);
 		}
-		await sleep(250);
+		// Pages that build themselves with JavaScript keep changing after "complete".
+		// Wait until the visible text and the request count stop changing (about 0.6 s of calm), at most 5 s more.
+		const quietStart = Date.now();
+		let last = "";
+		let calm = 0;
+		while (Date.now() - quietStart < 5000 && calm < 2) {
+			let now = "";
+			try {
+				now = await evalJs<string>(
+					session,
+					"(document.body ? document.body.innerText.length : 0) + ':' + performance.getEntriesByType('resource').length",
+				);
+			} catch {
+				calm = 0;
+			}
+			calm = now !== "" && now === last ? calm + 1 : 0;
+			last = now;
+			await sleep(300);
+		}
 	}
 
-	async function snapshot(session: CdpSession, context: AgentToolContext): Promise<string> {
-		const raw = await evalJs<string>(session, SNAPSHOT_SCRIPT(maxText));
+	async function snapshot(
+		session: CdpSession,
+		context: AgentToolContext,
+		find?: string,
+	): Promise<string> {
+		const raw = await evalJs<string>(session, SNAPSHOT_SCRIPT(maxText, find));
 		const snap = JSON.parse(raw) as {
 			title: string;
 			url: string;
@@ -398,12 +555,16 @@ export function createBrowserExecutor(
 			`Title: ${snap.title || "(none)"}`,
 			`URL: ${snap.url}`,
 			"",
-			"Page text:",
-			snap.text || "(no visible text)",
+			find ? `Lines containing "${find}":` : "Page text:",
+			snap.text || (find ? "(no matching text)" : "(no visible text)"),
 			"",
-			"Interactive elements (use the number as ref):",
+			find ? `Interactive elements matching "${find}" (use the number as ref):` : "Interactive elements (use the number as ref):",
 			snap.elements.length ? snap.elements.join("\n") : "(none found)",
-			snap.more ? "(more elements exist; scroll and take a new snapshot)" : "",
+			snap.more
+				? find
+					? "(more matches exist; use a more specific search)"
+					: '(more elements exist; scroll, or use action find with the word you are looking for)'
+				: "",
 		].join("\n");
 		return `${wrapUntrusted(body, snap.url)}\n${ledger.render(context.sessionId, 10)}`;
 	}
@@ -413,9 +574,15 @@ export function createBrowserExecutor(
 			shutdown();
 			return "Browser closed.";
 		}
-		const session = await start(input.visible === true);
+		const useChrome = input.mychrome === true || (attachedToChrome && input.mychrome !== false);
+		const session = useChrome ? await startChrome() : await start(input.visible === true);
 		touch();
 		switch (input.action) {
+			case "find": {
+				const term = (input.text ?? "").trim();
+				if (!term) throw new Error("find needs text: the word or phrase to look for on the page");
+				return snapshot(session, context, term.slice(0, 100));
+			}
 			case "open": {
 				if (!input.url) throw new Error("open needs a url");
 				let url: URL;

@@ -18,22 +18,22 @@ import { asRecord, exitedZero, singleCommand } from "./step-status";
 export const FLAVORS = {
 	recon: {
 		id: "S24-01",
-		factual: "Mapping the codebase.",
+		factual: "Looking at how the project is laid out.",
 		quip: "A little reconnaissance.",
 	},
 	history: {
 		id: "S25-01",
-		factual: "Checking commit history.",
+		factual: "Checking the saved history.",
 		quip: "The past has paperwork.",
 	},
 	branch: {
 		id: "S26-01",
-		factual: "Branch created.",
+		factual: "Made a separate copy to work in.",
 		quip: "Best to keep things compartmentalized.",
 	},
 	diff: {
 		id: "S27-01",
-		factual: "Reviewing the diff.",
+		factual: "Looking at what changed.",
 		quip: "Two stories to reconcile.",
 	},
 	tests: {
@@ -48,27 +48,27 @@ export const FLAVORS = {
 	},
 	unused: {
 		id: "S34-01",
-		factual: "Reviewing unused code.",
+		factual: "Looking for code nobody uses.",
 		quip: "Some of it has tenure.",
 	},
 	todo: {
 		id: "S35-01",
-		factual: "Reading the TODOs.",
+		factual: "Reading the to-do notes.",
 		quip: "Optimism, in writing.",
 	},
 	deps: {
 		id: "S36-01",
-		factual: "Mapping dependencies.",
+		factual: "Listing the add-ons the project needs.",
 		quip: "Everyone owes somebody.",
 	},
 	logs: {
 		id: "S37-01",
-		factual: "Reading the logs.",
+		factual: "Reading the activity records.",
 		quip: "At least somebody kept notes.",
 	},
 	notes: {
 		id: "S39-01",
-		factual: "Drafting release notes.",
+		factual: "Writing the update notes.",
 		quip: "The official version of events.",
 	},
 	compare: {
@@ -85,32 +85,32 @@ export const FLAVORS = {
 	// default; FLAVOR_VARIANTS lists every wording and they take turns.
 	lint: {
 		id: "LINT-PASS-01",
-		factual: "Style check passed.",
+		factual: "Tidiness check passed.",
 		quip: "The rulebook has no complaints.",
 	},
 	typecheck: {
 		id: "TYPECHECK-PASS-01",
-		factual: "Type check passed.",
+		factual: "Consistency check passed.",
 		quip: "Everyone matches the description on file.",
 	},
 	build: {
 		id: "BUILD-PASS-01",
-		factual: "Build completed successfully.",
+		factual: "Built the app successfully.",
 		quip: "The components have reached an understanding.",
 	},
 	install: {
 		id: "DEPS-INSTALLED-01",
-		factual: "Dependencies installed successfully.",
+		factual: "Installed the add-ons the project needs.",
 		quip: "The supporting cast has arrived.",
 	},
 	search: {
 		id: "CODE-SEARCH-01",
-		factual: "Searching the codebase.",
+		factual: "Searching the project's files.",
 		quip: "Following a name through the building.",
 	},
 	docs: {
 		id: "DOCS-READ-01",
-		factual: "Reading documentation.",
+		factual: "Reading the instructions.",
 		quip: "Even seasoned operatives read the fine print.",
 	},
 	web: {

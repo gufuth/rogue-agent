@@ -14,3 +14,15 @@ export function eventEnvironmentId(payload: unknown): string {
 		? payload.environmentId
 		: "local";
 }
+
+/**
+ * Looks a session up in a map keyed by `sessionKey`. A raw runtime session id
+ * never matches such a map, which used to make a returning live thread look
+ * like a made-up "running" record (wave 14, item 19).
+ */
+export function lookupSessionByRef<T>(
+	byKey: ReadonlyMap<string, T>,
+	ref: { sessionId: string; environmentId?: string },
+): T | undefined {
+	return byKey.get(sessionKey(ref));
+}

@@ -171,3 +171,72 @@ export function buildToolPresentation(message: ChatMessage): ToolPresentation {
 	});
 	return { message, payload, toolName, inProgress, summary };
 }
+
+const baseName = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+
+const countLines = (text: string): number =>
+	text === "" ? 0 : text.replace(/\n$/, "").split("\n").length;
+
+/** "(+12 -3)", or "(+12)" when nothing was removed. */
+const plusMinus = (added: number, removed: number): string =>
+	removed > 0 ? `(+${added} -${removed})` : `(+${added})`;
+
+/**
+ * One plain line for a file create or edit row, so the chat never prints the
+ * whole file by default: "Created index.html (+36)", "Edited app.js (+12 -3)",
+ * "Changed 3 files (+20 -4)". Returns null for anything that is not a file change
+ * (reads, commands). `path` is the full path for a tooltip.
+ */
+export function fileChangeLine(
+	summary: Pick<ToolSummary, "items">,
+): { text: string; path: string } | null {
+	const files = summary.items.filter(
+		(item): item is Extract<ToolSummary["items"][number], { type: "file" }> =>
+			item.type === "file" &&
+			(item.additions !== undefined ||
+				item.deletions !== undefined ||
+				item.newText !== undefined ||
+				item.hunks !== undefined),
+	);
+	if (files.length === 0) return null;
+	if (files.length > 1) {
+		const add = files.reduce((n, f) => n + (f.additions ?? 0), 0);
+		const del = files.reduce((n, f) => n + (f.deletions ?? 0), 0);
+		return {
+			text: `Changed ${files.length} files ${plusMinus(add, del)}`,
+			path: files.map((f) => f.displayPath).join("\n"),
+		};
+	}
+	const file = files[0];
+	const name = baseName(file.displayPath || file.path);
+	const created =
+		file.oldText === undefined && file.newText !== undefined && !file.hunks;
+	if (created) {
+		const lines = countLines(file.newText ?? "");
+		return {
+			text: `Created ${name} ${plusMinus(lines, 0)}`,
+			path: file.displayPath || file.path,
+		};
+	}
+	return {
+		text: `Edited ${name} ${plusMinus(file.additions ?? 0, file.deletions ?? 0)}`,
+		path: file.displayPath || file.path,
+	};
+}
+
+/**
+ * A read row named by what it read, not by a count: "Read: budget.xlsx,
+ * notes.md" instead of "Read 2 files". Null when the call names no files.
+ */
+export function readNamesLabel(summary: Pick<ToolSummary, "kind" | "items">): string | null {
+	if (summary.kind !== "read") return null;
+	const names: string[] = [];
+	for (const item of summary.items) {
+		if (item.type !== "file") continue;
+		const name = baseName(item.displayPath || item.path);
+		if (name && !names.includes(name)) names.push(name);
+	}
+	if (names.length === 0) return null;
+	const shown = names.slice(0, 3).join(", ");
+	return names.length > 3 ? `Read: ${shown} and ${names.length - 3} more` : `Read: ${shown}`;
+}

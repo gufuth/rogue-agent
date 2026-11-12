@@ -116,6 +116,15 @@ describe("CustomizationSectionView Agent Plugin inventory", () => {
 				/>,
 			);
 		});
+		// The installed list no longer waits on the catalog, so the inventory
+		// reply is the only thing to wait for (wave 13, item 16).
+		await vi.waitFor(() =>
+			expect(
+				container.querySelector(
+					'[role="switch"][aria-label="Toggle agent-plugins-example"]',
+				),
+			).not.toBeNull(),
+		);
 		const toggle = container.querySelector<HTMLInputElement>(
 			'[role="switch"][aria-label="Toggle agent-plugins-example"]',
 		);

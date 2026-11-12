@@ -19,6 +19,8 @@ export type ProviderRetryWait = {
 	maxAttempts?: number;
 	/** Wait before that send, in ms. */
 	delayMs?: number;
+	/** Wave 18: set when the error was a lost connection, not a busy service. */
+	cause?: "connection";
 };
 
 /** A pending resend as the webview received it, for the live countdown. */
@@ -42,6 +44,26 @@ function nonNegativeNumber(value: unknown): number | undefined {
 		: undefined;
 }
 
+/** Errors that mean the network connection failed (not that the service is busy). */
+const CONNECTION_FAILURE =
+	/ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|fetch failed|socket hang up|connection (?:was )?(?:refused|reset|closed|lost)|network (?:error|is unreachable)|unable to connect|cannot connect/i;
+
+function failedConnection(providerError: unknown): boolean {
+	const text =
+		typeof providerError === "string"
+			? providerError
+			: providerError instanceof Error
+				? providerError.message
+				: "";
+	return CONNECTION_FAILURE.test(text);
+}
+
+function whatWentWrong(wait: ProviderRetryWait): string {
+	return wait.cause === "connection"
+		? "The connection failed."
+		: "The AI service is busy.";
+}
+
 /** The retry notice in a core log chunk's metadata, or null. */
 export function readProviderRetryWait(
 	metadata: unknown,
@@ -63,6 +85,10 @@ export function readProviderRetryWait(
 				? { attempt, maxAttempts }
 				: {}),
 			...(delayMs !== undefined ? { delayMs } : {}),
+			// Wave 20: the model layer says when the connection itself failed.
+			...(record.cause === "connection"
+				? { cause: "connection" as const }
+				: {}),
 		};
 	}
 	if (record.kind === "provider_error_retry") {
@@ -75,6 +101,9 @@ export function readProviderRetryWait(
 				? { attempt: retry + 1, maxAttempts: maxRetries + 1 }
 				: {}),
 			...(delayMs !== undefined ? { delayMs } : {}),
+			...(failedConnection(record.providerError)
+				? { cause: "connection" as const }
+				: {}),
 		};
 	}
 	return null;
@@ -107,9 +136,9 @@ export function describeProviderRetryCountdown(
 			: "";
 	const left = providerRetrySecondsLeft(wait, elapsedMs);
 	if (left > 0) {
-		return `Provider busy. Waiting ${left} s, then retrying${count}.`;
+		return `${whatWentWrong(wait)} Waiting ${left} s, then retrying${count}.`;
 	}
-	return `Provider busy. Retrying${count}.`;
+	return `${whatWentWrong(wait)} Retrying${count}.`;
 }
 
 /** Run strip detail while a resend is pending. */
@@ -119,7 +148,7 @@ export function describeProviderRetryWait(wait: ProviderRetryWait): string {
 			? ` (attempt ${wait.attempt} of ${wait.maxAttempts})`
 			: "";
 	if (wait.delayMs !== undefined && wait.delayMs > 0) {
-		return `Provider busy. Waiting ${seconds(wait.delayMs)}, then retrying${count}.`;
+		return `${whatWentWrong(wait)} Waiting ${seconds(wait.delayMs)}, then retrying${count}.`;
 	}
-	return `Provider busy. Retrying${count}.`;
+	return `${whatWentWrong(wait)} Retrying${count}.`;
 }

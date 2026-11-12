@@ -43,16 +43,26 @@ export function materializeUserFiles(
 	}
 	const attachmentDir = sessionAttachmentsDir(sessionId);
 	mkdirSync(attachmentDir, { recursive: true });
-	return files.map((file) => {
-		const requestedName = basename(file.name.trim());
-		const safeName =
-			requestedName && requestedName !== "." && requestedName !== ".."
-				? requestedName
-				: "attachment.txt";
-		const path = join(attachmentDir, `${randomUUID()}-${safeName}`);
-		writeFileSync(path, file.content, "utf8");
-		return path;
-	});
+	const written: string[] = [];
+	try {
+		for (const file of files) {
+			const requestedName = basename(file.name.trim());
+			const safeName =
+				requestedName && requestedName !== "." && requestedName !== ".."
+					? requestedName
+					: "attachment.txt";
+			const path = join(attachmentDir, `${randomUUID()}-${safeName}`);
+			// Wave 14: tracked BEFORE the write, so a write that fails halfway
+			// is cleaned up with the rest.
+			written.push(path);
+			writeFileSync(path, file.content, "utf8");
+		}
+	} catch (error) {
+		// Wave 13: a later write failed, so the earlier ones must not stay behind.
+		deleteMaterializedAttachments(sessionId, written);
+		throw error;
+	}
+	return written;
 }
 
 /**

@@ -42,6 +42,11 @@ export interface SessionThread {
 	inputTokens?: number;
 	outputTokens?: number;
 	totalCostUsd?: number;
+	/**
+	 * True when reading this session's usage failed. The figures above stay
+	 * empty (unknown), never 0. Wave 13, item 20.
+	 */
+	usageUnavailable?: boolean;
 	status: SessionHistoryStatus;
 	pinned?: boolean;
 	isScheduled: boolean;
@@ -293,10 +298,8 @@ function inferStatusFromMessages(
 		}
 		return "idle";
 	}
-	const lastMeaningful = meaningfulMessages[meaningfulMessages.length - 1];
-	if (status === "failed" && lastMeaningful.role === "assistant") {
-		return "completed";
-	}
+	// Wave 10: a failed record stays failed. Trailing assistant narration is
+	// not evidence that the run succeeded.
 	return status;
 }
 
@@ -643,6 +646,9 @@ export function useSessionHistory({
 	// this to tell "hydrated" from "not yet" without a stale window in between.
 	// Refreshes also rebuild threads from it, so a row keeps its totals.
 	const usageByIdRef = useRef<Map<string, SessionUsage>>(new Map());
+	// Rows whose last usage read failed. They stay unknown, and are read again
+	// only when their status changes or a view asks for them again.
+	const usageFailedRef = useRef<Set<string>>(new Set());
 	const usageHydratedStatusRef = useRef<Map<string, SessionHistoryStatus>>(
 		new Map(),
 	);
@@ -976,6 +982,10 @@ export function useSessionHistory({
 				const sessionId = raw?.trim();
 				if (sessionId) {
 					next.add(sessionId);
+					// A fresh ask is a reason to read again after an earlier failure.
+					if (!current.has(sessionId)) {
+						usageFailedRef.current.delete(sessionId);
+					}
 				}
 			}
 			// Same members, same instance: the sessions view re-reports its
@@ -1031,7 +1041,8 @@ export function useSessionHistory({
 					return inFlightStatus === session.status ? "skip" : "defer";
 				}
 				const needsFetch =
-					!usageByIdRef.current.has(sessionId) ||
+					(!usageByIdRef.current.has(sessionId) &&
+						!usageFailedRef.current.has(sessionId)) ||
 					session.status === "running" ||
 					usageHydratedStatusRef.current.get(sessionId) !== session.status;
 				return needsFetch ? "fetch" : "skip";
@@ -1076,6 +1087,7 @@ export function useSessionHistory({
 					})
 					.then((usage) => {
 						usageByIdRef.current.set(sessionId, usage);
+						usageFailedRef.current.delete(sessionId);
 						setThreads((current) =>
 							updateThreadById(current, sessionId, (thread) => {
 								if (
@@ -1085,35 +1097,25 @@ export function useSessionHistory({
 								) {
 									return thread;
 								}
-								return { ...thread, ...usage };
+								return { ...thread, ...usage, usageUnavailable: false };
 							}),
 						);
 					})
 					.catch(() => {
-						// A failed read on a row that was never hydrated is recorded
-						// as zero usage so the row is not retried on every pass; a
-						// later status change reads it again. A row that already has
-						// totals keeps them.
+						// A failed read is unknown, not zero. A row that already has
+						// totals keeps them. Otherwise the row is marked so the figures
+						// show as unknown, and it is not retried on every pass: a later
+						// status change or a new request reads it again.
 						if (usageByIdRef.current.has(sessionId)) {
 							return;
 						}
-						const usage: SessionUsage = {
-							inputTokens: 0,
-							outputTokens: 0,
-							totalCostUsd: 0,
-						};
-						usageByIdRef.current.set(sessionId, usage);
+						usageFailedRef.current.add(sessionId);
 						setThreads((current) =>
-							updateThreadById(current, sessionId, (thread) => {
-								if (
-									thread.inputTokens === 0 &&
-									thread.outputTokens === 0 &&
-									(thread.totalCostUsd ?? 0) === 0
-								) {
-									return thread;
-								}
-								return { ...thread, ...usage };
-							}),
+							updateThreadById(current, sessionId, (thread) =>
+								thread.usageUnavailable
+									? thread
+									: { ...thread, usageUnavailable: true },
+							),
 						);
 					})
 					.finally(() => {
@@ -1218,6 +1220,7 @@ export function useSessionHistory({
 			titleLoadingRef.current.delete(sessionId);
 			usageHydratedStatusRef.current.delete(sessionId);
 			usageByIdRef.current.delete(sessionId);
+			usageFailedRef.current.delete(sessionId);
 			messageHydratedStatusRef.current.delete(sessionId);
 			setSessions((current) =>
 				current.filter((session) => sessionKey(session) !== sessionId),

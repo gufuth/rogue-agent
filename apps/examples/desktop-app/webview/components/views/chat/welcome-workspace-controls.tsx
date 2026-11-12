@@ -639,8 +639,15 @@ function WorkspacePicker({
 		if (switching) return;
 		setError(null);
 		setSwitching(true);
-		const switched = await onSwitchWorkspace(next);
-		setSwitching(false);
+		let switched = false;
+		try {
+			switched = await onSwitchWorkspace(next);
+		} catch {
+			switched = false;
+		} finally {
+			// Wave 10: a rejected switch must never leave the list busy.
+			setSwitching(false);
+		}
 		if (switched) {
 			onClose();
 			return;
@@ -816,6 +823,9 @@ function BranchPicker({
 	const [branches, setBranches] = useState<string[]>([]);
 	const [loading, setLoading] = useState(false);
 	const [switching, setSwitching] = useState(false);
+	const [loadError, setLoadError] = useState<string | null>(null);
+	const [reloadCount, setReloadCount] = useState(0);
+	const [switchError, setSwitchError] = useState<string | null>(null);
 	const branchListRef = useRef<HTMLDivElement>(null);
 
 	// Start the freshly opened list at the current branch, not the top.
@@ -829,9 +839,15 @@ function BranchPicker({
 		let cancelled = false;
 		setSearch("");
 		setLoading(true);
+		setLoadError(null);
+		setSwitchError(null);
 		onListGitBranches()
 			.then((payload) => {
 				if (!cancelled) setBranches(payload.branches);
+			})
+			.catch(() => {
+				// Wave 10: a failed load is an error with Retry, not "No branches found".
+				if (!cancelled) setLoadError("Could not load branches.");
 			})
 			.finally(() => {
 				if (!cancelled) setLoading(false);
@@ -839,7 +855,7 @@ function BranchPicker({
 		return () => {
 			cancelled = true;
 		};
-	}, [open, onListGitBranches]);
+	}, [open, onListGitBranches, reloadCount]);
 
 	const branchLabel = currentBranch;
 
@@ -854,9 +870,26 @@ function BranchPicker({
 		}
 		if (switching) return;
 		setSwitching(true);
-		const switched = await onSwitchGitBranch(branch);
-		setSwitching(false);
-		if (switched) onClose();
+		setSwitchError(null);
+		let switched = false;
+		try {
+			switched = await onSwitchGitBranch(branch);
+		} catch {
+			setSwitchError(`Could not switch to "${branch}". Try again.`);
+		} finally {
+			setSwitching(false);
+		}
+		if (switched) {
+			onClose();
+		} else {
+			// A resolved false is a refusal, not a success. Say so; keep the menu
+			// open and keep any more specific message the caller already set.
+			setSwitchError(
+				(current) =>
+					current ??
+					`The app did not switch to "${branch}". The branch is unchanged.`,
+			);
+		}
 	};
 
 	return (
@@ -885,11 +918,30 @@ function BranchPicker({
 							<div className="px-2 py-4 text-xs text-muted-foreground">
 								Loading...
 							</div>
+						) : loadError ? (
+							<div
+								className="flex items-center gap-2 px-2 py-2 text-xs text-muted-foreground"
+								role="alert"
+							>
+								<span>Could not load branches</span>
+								<Button
+									className="h-6 px-2 text-xs"
+									onClick={() => setReloadCount((n) => n + 1)}
+									variant="ghost"
+								>
+									Retry
+								</Button>
+							</div>
 						) : (
 							<div
 								className="flex max-h-56 flex-col gap-0.5 overflow-y-auto"
 								ref={branchListRef}
 							>
+								{switchError ? (
+									<div className="px-2 py-1 text-xs text-muted-foreground" role="alert">
+										{switchError}
+									</div>
+								) : null}
 								{filteredBranches.length === 0 ? (
 									<div className="px-2 py-2 text-xs text-muted-foreground">
 										No branches found
@@ -1090,8 +1142,21 @@ export function WelcomeWorkspaceControls({
 				setOpenMenu(null);
 			}
 		};
+		// Escape closes the menu and hands focus back to the button that opened it.
+		const handleKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== "Escape" || event.defaultPrevented) return;
+			const trigger = containerRef.current?.querySelector<HTMLElement>(
+				'[aria-haspopup][aria-expanded="true"]',
+			);
+			setOpenMenu(null);
+			trigger?.focus();
+		};
 		document.addEventListener("mousedown", handlePointerDown);
-		return () => document.removeEventListener("mousedown", handlePointerDown);
+		document.addEventListener("keydown", handleKeyDown);
+		return () => {
+			document.removeEventListener("mousedown", handlePointerDown);
+			document.removeEventListener("keydown", handleKeyDown);
+		};
 	}, [openMenu]);
 
 	return (

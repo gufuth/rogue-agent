@@ -202,9 +202,11 @@ describe("delete_chat_session worktree cleanup", () => {
 		return { deleted, events };
 	}
 
-	it("removes the task worktree and its branch, even with uncommitted changes", async () => {
+	it("removes the task worktree and its branch when nothing would be lost", async () => {
+		// Wave 9 (item 3): this test used to write an unsaved file first and expect
+		// it to be thrown away. Deleting unsaved work is now refused, see
+		// wave9-task-worktree.test.ts, so this test covers the clean case only.
 		const worktree = await run(repo);
-		writeFileSync(join(worktree.path, "wip.txt"), "unsaved work");
 		const store = new SqliteSessionStore();
 		store.create(sessionRecord("session-wt", worktree.path) as never);
 

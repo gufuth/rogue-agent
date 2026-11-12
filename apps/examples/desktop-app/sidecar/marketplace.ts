@@ -293,8 +293,34 @@ function redactOutput(value: string): string {
 	return lines.join("\n").slice(-MAX_OUTPUT_CHARS);
 }
 
+// Wave 16 (A2): on Windows the launcher runs through the shell (npx is a .cmd
+// shim), so any shell character in a catalog argument could run another
+// program. Refuse them before anything is launched.
+const SHELL_CHARACTERS = /[&|;<>^%!"`$\r\n]/;
+
+export function assertNoShellCharacters(
+	command: string,
+	args: readonly string[],
+): void {
+	for (const part of [command, ...args]) {
+		if (SHELL_CHARACTERS.test(part)) {
+			throw new Error(
+				"This install was refused: an argument contains a character that is not allowed (& | ; < > ^ % ! \" ` $ or a line break).",
+			);
+		}
+	}
+}
+
 const defaultSpawnCommand: SpawnCommand = async (command, args, options = {}) =>
 	new Promise<SpawnResult>((resolve, reject) => {
+		if (options.shell ?? platform() === "win32") {
+			try {
+				assertNoShellCharacters(command, args);
+			} catch (error) {
+				reject(error);
+				return;
+			}
+		}
 		let settled = false;
 		let timedOut = false;
 		const child = spawn(command, args, {
@@ -778,8 +804,7 @@ async function installSkill(
 			message: `${entry.name ?? entry.id} is already installed.`,
 		};
 	}
-	ensureGlobalSkillsDirWritable();
-	const result = await spawnCommand("npx", [
+	const skillArgs = [
 		"-y",
 		"skills@latest",
 		"add",
@@ -788,7 +813,10 @@ async function installSkill(
 		"-a",
 		"cline",
 		"-y",
-	]);
+	];
+	assertNoShellCharacters("npx", skillArgs);
+	ensureGlobalSkillsDirWritable();
+	const result = await spawnCommand("npx", skillArgs);
 	const output = commandOutput(result);
 	const missingGitHint = /\bspawn\s+git\s+ENOENT\b/i.test(output ?? "")
 		? "Git is required to install this skill. Install Git, make sure it is on PATH, and retry.\n"

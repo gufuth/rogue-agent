@@ -243,6 +243,25 @@ export function WorkspaceSelector({
 		w.toLowerCase().includes(search.toLowerCase()),
 	);
 
+	// Escape closes the menu and returns focus to its button. An inner field
+	// that handles Escape itself (the path or branch name box) calls
+	// preventDefault, so this only runs when nothing smaller was open.
+	useEffect(() => {
+		if (!open) return;
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== "Escape" || event.defaultPrevented) return;
+			setOpen(false);
+			setShowWorkspacePathInput(false);
+			setWorkspacePathInput("");
+			setShowCreateBranch(false);
+			setNewBranchName("");
+			setSearch("");
+			document.getElementById("git-branch-btn")?.focus();
+		};
+		document.addEventListener("keydown", onKeyDown);
+		return () => document.removeEventListener("keydown", onKeyDown);
+	}, [open]);
+
 	return (
 		<div className="relative min-w-0 max-w-full">
 			<Tooltip>
@@ -279,15 +298,15 @@ export function WorkspaceSelector({
 							) : (
 								<Folder className="size-3" />
 							)}
-							<span className="max-w-20 shrink-0 truncate max-[560px]:sr-only">
+							<span className="max-w-20 shrink-0 truncate @max-[560px]:sr-only">
 								{workspaceName}
 							</span>
 							{hasGit ? (
 								<>
-									<span className="shrink-0 text-muted-foreground/60 max-[560px]:sr-only">
+									<span className="shrink-0 text-muted-foreground/60 @max-[560px]:sr-only">
 										/
 									</span>
-									<span className="min-w-0 truncate max-[560px]:sr-only">
+									<span className="min-w-0 truncate @max-[560px]:sr-only">
 										{currentBranch}
 									</span>
 								</>
@@ -518,6 +537,7 @@ export function WorkspaceSelector({
 													onKeyDown={(e) => {
 														if (e.key === "Enter") void handleCreateBranch();
 														if (e.key === "Escape") {
+															e.preventDefault();
 															setShowCreateBranch(false);
 															setNewBranchName("");
 														}

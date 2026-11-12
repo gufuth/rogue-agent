@@ -37,6 +37,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentToolContext } from "@cline/shared";
 import { resolveClineDataDir } from "@cline/shared/storage";
+import { ProviderSettingsManager } from "../../../services/storage/provider-settings-manager";
 import { unprotectSecret } from "../../../services/storage/secret-store";
 import type { WebSearchExecutor } from "../types";
 import { DEFAULT_WEB_USER_AGENT } from "./web-fetch";
@@ -52,7 +53,90 @@ import {
 	wrapUntrusted,
 } from "./web-safety";
 
-export type WebSearchProvider = "duckduckgo" | "searxng" | "brave-api";
+export type WebSearchProvider =
+	| "duckduckgo"
+	| "searxng"
+	| "brave-api"
+	| "openrouter";
+
+/**
+ * OpenRouter's documented web search server tool. It is paid from the
+ * OpenRouter key the app already holds, so there is no second account. Any
+ * model can call it; the search itself is run by a search engine behind
+ * OpenRouter (default Parallel), and the hits come back as url_citation
+ * annotations that we read directly.
+ */
+export const OPENROUTER_DEFAULT_BASE = "https://openrouter.ai/api/v1";
+export const OPENROUTER_SEARCH_MODEL = "openai/gpt-4o-mini";
+
+export interface OpenRouterSearchAccess {
+	apiKey: string;
+	baseUrl: string;
+}
+
+/** The saved OpenRouter key and base URL, read on every search. Never logged. */
+export function readOpenRouterAccess(
+	env: Record<string, string | undefined>,
+): OpenRouterSearchAccess | undefined {
+	try {
+		const saved = new ProviderSettingsManager().getProviderSettings("openrouter");
+		const apiKey = (saved?.apiKey ?? env.OPENROUTER_API_KEY)?.trim();
+		if (!apiKey) return undefined;
+		const base = saved?.baseUrl?.trim() || OPENROUTER_DEFAULT_BASE;
+		return { apiKey, baseUrl: base.replace(/\/+$/, "") };
+	} catch {
+		return undefined;
+	}
+}
+
+/** Hits from a chat completion that ran the web search tool. */
+export function parseOpenRouterSearchJson(json: string): WebSearchResultItem[] {
+	let data: unknown;
+	try {
+		data = JSON.parse(json);
+	} catch {
+		throw new Error("OpenRouter did not return JSON.");
+	}
+	const error = (data as { error?: { message?: unknown } }).error;
+	if (error) {
+		const message = typeof error.message === "string" ? error.message : "unknown error";
+		throw new Error(`OpenRouter search failed: ${message}`);
+	}
+	const message = (
+		data as { choices?: Array<{ message?: { annotations?: unknown } }> }
+	).choices?.[0]?.message;
+	const annotations = message?.annotations;
+	if (!Array.isArray(annotations)) return [];
+	const items: WebSearchResultItem[] = [];
+	const seen = new Set<string>();
+	for (const a of annotations) {
+		if (!a || typeof a !== "object") continue;
+		const cite = (a as { url_citation?: Record<string, unknown> }).url_citation;
+		const url = typeof cite?.url === "string" ? cite.url : "";
+		if (!/^https?:\/\//i.test(url) || seen.has(url)) continue;
+		seen.add(url);
+		items.push({
+			title: typeof cite?.title === "string" ? stripTags(cite.title) : "",
+			url,
+			snippet:
+				typeof cite?.content === "string"
+					? stripTags(cite.content).slice(0, 600)
+					: "",
+		});
+	}
+	return items;
+}
+
+/** Plain words for an OpenRouter refusal. Never includes the key. */
+export function openRouterErrorMessage(status: number): string {
+	if (status === 401 || status === 403)
+		return `OpenRouter turned the key down (HTTP ${status}). Check the OpenRouter key in Settings, Providers.`;
+	if (status === 402)
+		return "OpenRouter says the account is out of credit (HTTP 402). Top up at openrouter.ai/credits.";
+	if (status === 429)
+		return "OpenRouter says search is rate limited right now (HTTP 429). Wait a minute and try again.";
+	return `OpenRouter returned HTTP ${status} for the search.`;
+}
 
 /** Documented Brave Search API (needs a key; free tier available). */
 export const BRAVE_API_ENDPOINT = "https://api.search.brave.com/res/v1/web/search";
@@ -137,6 +221,10 @@ export interface WebSearchExecutorOptions {
 	fallback?: boolean;
 	/** Brave Search API key. Default: read on each search via readBraveApiKey. */
 	braveApiKey?: () => string | undefined;
+	/** OpenRouter key and base URL. Default: the app's saved OpenRouter provider. */
+	openRouterAccess?: () => OpenRouterSearchAccess | undefined;
+	/** Model that carries the search tool. Env: ROGUE_OPENROUTER_SEARCH_MODEL */
+	openRouterModel?: string;
 	/**
 	 * Folder holding web-search.json and the Brave key file. Default:
 	 * `<data dir>/settings`. Read on every search; env variables still win.
@@ -252,7 +340,7 @@ export function searchBlockedMessage(
 		"Web search is blocked right now.",
 		`${why.trim()}${fallbackTried ? "" : " The Brave fallback is switched off."}`.trim(),
 		"Rogue Agent does not try to get past a bot check.",
-		`What you can do: (1) ask the user for the page address and use fetch_web_content on it; (2) ask the user to add a Brave Search API key (free tier at https://brave.com/search/api/) in Settings, General, Web search (or save it in ${BRAVE_API_KEY_FILE} in the app's settings folder), and search uses the documented API from then on; (3) ask the user to set up a SearXNG server they trust and enter its address in Settings, General, Web search (or set ROGUE_WEB_SEARCH_PROVIDER=searxng and ROGUE_SEARXNG_URL=<its address>, see CONFIG_GUIDE.md).`,
+		`What you can do: (1) ask the user for the page address and use fetch_web_content on it; (2) ask the user to choose "My OpenRouter key" in Settings, General, Web search (it reuses the OpenRouter key already saved, about half a cent a search), or to add a Brave Search API key there (Brave now needs a card; saved in ${BRAVE_API_KEY_FILE} in the app's settings folder); (3) ask the user to set up a SearXNG server they trust and enter its address in Settings, General, Web search (or set ROGUE_WEB_SEARCH_PROVIDER=searxng and ROGUE_SEARXNG_URL=<its address>, see CONFIG_GUIDE.md).`,
 	].join(" ");
 }
 
@@ -338,7 +426,7 @@ export function createWebSearchExecutor(
 					? "brave-api"
 					: envProvider === "duckduckgo"
 						? "duckduckgo"
-						: (saved.provider ?? undefined));
+						: envProvider === "openrouter" ? "openrouter" : (saved.provider ?? undefined));
 		const searxngUrl =
 			options.searxngUrl ?? (env.ROGUE_SEARXNG_URL?.trim() || saved.searxngUrl || undefined);
 
@@ -347,9 +435,66 @@ export function createWebSearchExecutor(
 		const key = explicitProvider === undefined || explicitProvider === "brave-api"
 			? braveKey()
 			: undefined;
+		const openRouter =
+			explicitProvider === undefined || explicitProvider === "openrouter"
+				? (options.openRouterAccess ?? (() => readOpenRouterAccess(env)))()
+				: undefined;
 		const provider: WebSearchProvider =
-			explicitProvider ?? (key ? "brave-api" : "duckduckgo");
-		if (provider === "brave-api") {
+			explicitProvider ??
+			(key ? "brave-api" : openRouter ? "openrouter" : "duckduckgo");
+		if (provider === "openrouter") {
+			if (!openRouter) {
+				throw new Error(
+					"Search provider is openrouter but no OpenRouter key is saved. Add it in Settings, Providers, or pick a different search option in Settings, General, Web search.",
+				);
+			}
+			providerLabel = "OpenRouter web search (your OpenRouter key)";
+			const controller = new AbortController();
+			const timer = setTimeout(() => controller.abort(), Math.max(timeoutMs, 30000));
+			const onAbort = () => controller.abort();
+			context.signal?.addEventListener("abort", onAbort);
+			try {
+				const response = await (options.fetchImpl ?? fetch)(
+					`${openRouter.baseUrl}/chat/completions`,
+					{
+						method: "POST",
+						headers: {
+							"Content-Type": "application/json",
+							Authorization: `Bearer ${openRouter.apiKey}`,
+							"User-Agent": userAgent,
+						},
+						body: JSON.stringify({
+							model:
+								options.openRouterModel ??
+								env.ROGUE_OPENROUTER_SEARCH_MODEL?.trim() ??
+								OPENROUTER_SEARCH_MODEL,
+							max_tokens: 64,
+							messages: [
+								{
+									role: "user",
+									content: `Search the web for: ${q}\nReply with just the word done.`,
+								},
+							],
+							tools: [
+								{
+									type: "openrouter:web_search",
+									parameters: { engine: "parallel", max_results: limit },
+								},
+							],
+						}),
+						signal: controller.signal,
+					},
+				);
+				if (!response.ok) throw new Error(openRouterErrorMessage(response.status));
+				const text = await response.text();
+				if (text.length > maxBytes * 4)
+					throw new Error("OpenRouter search response too large.");
+				items = parseOpenRouterSearchJson(text).slice(0, limit);
+			} finally {
+				clearTimeout(timer);
+				context.signal?.removeEventListener("abort", onAbort);
+			}
+		} else if (provider === "brave-api") {
 			if (!key) {
 				throw new Error(
 					`Search provider is brave-api but no key is set. Add a Brave Search API key in Settings, General, Web search, or put it in ${BRAVE_API_KEY_FILE} in the app's settings folder, or set ROGUE_BRAVE_SEARCH_API_KEY. Free keys: https://brave.com/search/api/`,

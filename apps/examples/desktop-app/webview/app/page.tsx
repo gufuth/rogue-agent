@@ -8,6 +8,12 @@ import {
 import { AttachmentDropZone } from "@cline/ui";
 import { normalizeTitle } from "@/components/utils";
 import { Loader2, LoaderCircle } from "lucide-react";
+import { ProgressPaneToggle } from "@/components/progress-pane-toggle";
+import { TemporaryChatToggle } from "@/components/temporary-chat-toggle";
+import { useProgressPaneOpen } from "@/lib/progress-pane-state";
+import { shouldShowBootScreen } from "@/lib/connection-gate";
+import { runSend } from "@/lib/run-send";
+import { paneSessionForThread } from "@/lib/desktop-app-state";
 import dynamic from "next/dynamic";
 import {
 	useCallback,
@@ -25,7 +31,6 @@ import {
 } from "@/components/agent-sidebar";
 import { HubUpdateRequiredDialog } from "@/components/hub-update-required-dialog";
 import {
-	ContinueWithAnotherModel,
 	RoutingBanner,
 	RoutingDiagnostics,
 	RoutingFooterRow,
@@ -59,6 +64,7 @@ import { WelcomeScreen } from "@/components/views/chat/welcome-chat";
 import { WelcomeSetupNotice } from "@/components/views/chat/welcome-setup-notice";
 import type { OnboardingStep } from "@/components/views/onboarding/onboarding-view";
 import { ExportDiagnosticsDialog } from "@/components/views/settings/export-diagnostics-dialog";
+import { setActiveExtensionsWorkspace } from "@/components/views/settings/extensions-view";
 import {
 	CUSTOMIZATION_SECTION_LABELS,
 	CUSTOMIZATION_SECTIONS,
@@ -77,7 +83,6 @@ import { AccountProvider, useAccount } from "@/contexts/account-context";
 import { WorkspaceProvider } from "@/contexts/workspace-context";
 import { getInitialChatConfig } from "@/hooks/chat-session/constants";
 import type { ProcessContext } from "@/hooks/chat-session/types";
-import { checkForUpdateAndNotify, useAppUpdate } from "@/hooks/use-app-update";
 import { useChatSession } from "@/hooks/use-chat-session";
 import { useJournalDiffSummary } from "@/hooks/use-journal-diff-summary";
 import type { CheckpointRestoreMode } from "@/lib/checkpoint-restore";
@@ -88,6 +93,7 @@ import { useRoutingEngine } from "@/hooks/use-routing-engine";
 import { useSessionAgents } from "@/hooks/use-session-agents";
 import { useSessionHistory } from "@/hooks/use-session-history";
 import { toast } from "@/hooks/use-toast";
+import { NO_REFUSALS, type RefusalStreak, stepRefusals } from "@/lib/refusal-streak";
 import { applyAppZoomAction, syncAppFontSize } from "@/lib/app-font-size";
 import { syncAppIcon } from "@/lib/app-icon";
 import type { ChatSessionConfig } from "@/lib/chat-schema";
@@ -103,10 +109,22 @@ import {
 	type DesktopAppView,
 	desktopAppReducer,
 } from "@/lib/desktop-app-state";
+import {
+	shouldCloseChangesView,
+	shouldCloseDiffView,
+} from "@/lib/changes-panel";
+import {
+	shouldClearAttachmentsOnHydrate,
+	shouldClearAttachmentsOnPaneReset,
+} from "@/lib/pane-attachments";
 import { desktopClient, openExternalUrl } from "@/lib/desktop-client";
 import { watchDesktopNotifications } from "@/lib/desktop-notifications";
+import { OPEN_CHANGES_EVENT } from "@/lib/open-changes";
+import { SEND_PROMPT_EVENT } from "@/lib/send-prompt-event";
 import { watchDesktopSpendBooking } from "@/lib/routing/spend-booking";
 import { BackgroundServersBar } from "@/components/background-servers-bar";
+import { RunProgressBar } from "@/components/run-progress-bar";
+import { summarizeRunEnd } from "@/lib/run-end";
 import {
 	subscribeToDesktopActions,
 	watchDesktopTrayStatus,
@@ -153,7 +171,11 @@ import {
 	type SessionHistoryItem,
 	type SessionMetadata,
 } from "@/lib/session-history";
-import { eventEnvironmentId, sessionKey } from "@/lib/session-identity";
+import {
+	eventEnvironmentId,
+	lookupSessionByRef,
+	sessionKey,
+} from "@/lib/session-identity";
 import { readImportedFromTool } from "@/lib/session-import";
 import { resolveSessionHeaderStatus } from "@/lib/session-status";
 import { syncHubAccent, syncHubTheme, watchSystemHubTheme } from "@/lib/theme";
@@ -345,6 +367,8 @@ export default function Home() {
 	const [initialThreadId] = useState(makeThreadId);
 	// Outlive keyed chat panes without re-rendering the app on every keystroke.
 	const { current: promptDrafts } = useRef(new Map<string, string>());
+	// Same for files chosen to attach (wave 13, item 22).
+	const { current: attachmentDrafts } = useRef(new Map<string, File[]>());
 	const [appState, dispatchApp] = useReducer(
 		desktopAppReducer<SettingsSection>,
 		initialThreadId,
@@ -409,7 +433,10 @@ export default function Home() {
 		for (const threadId of promptDrafts.keys()) {
 			if (!threadIds.has(threadId)) promptDrafts.delete(threadId);
 		}
-	}, [promptDrafts, threads]);
+		for (const threadId of attachmentDrafts.keys()) {
+			if (!threadIds.has(threadId)) attachmentDrafts.delete(threadId);
+		}
+	}, [attachmentDrafts, promptDrafts, threads]);
 	const { activeThreadId, settingsSection, view } = navigation.current;
 	const activeEnvironmentId =
 		activeRemoteEnvironment?.id ?? LOCAL_WORKSPACE_ENVIRONMENT_ID;
@@ -429,8 +456,6 @@ export default function Home() {
 	const handleNavigateForward = useCallback(() => {
 		dispatchApp({ type: "forward" });
 	}, []);
-
-	useAppUpdate();
 
 	useEffect(() => {
 		const onboarded = hasCompletedOnboarding();
@@ -985,9 +1010,6 @@ export default function Home() {
 					case "export-diagnostics":
 						setExportDiagnosticsOpen(true);
 						break;
-					case "check-for-updates":
-						void checkForUpdateAndNotify();
-						break;
 					case "zoom-in":
 					case "zoom-out":
 					case "zoom-reset":
@@ -1102,7 +1124,15 @@ export default function Home() {
 													? activeRemoteEnvironment
 													: null
 											}
-											historySession={activeThread.historySession}
+											historySession={paneSessionForThread(
+												activeThread,
+												activeThread.sessionId
+													? lookupSessionByRef(sessionHistory.sessionById, {
+															sessionId: activeThread.sessionId,
+															environmentId: activeThread.environmentId,
+														})
+													: undefined,
+											)}
 											liveHistorySession={
 												activeHistorySessionId
 													? sessionHistory.sessionById.get(
@@ -1112,6 +1142,7 @@ export default function Home() {
 											}
 											initialPromptDraft={activeThread.initialPromptDraft}
 											promptDrafts={promptDrafts}
+											attachmentDrafts={attachmentDrafts}
 											knownWorkspacePaths={historyWorkspacePaths}
 											onInitialPromptDraftConsumed={
 												handleInitialPromptDraftConsumed
@@ -1245,6 +1276,7 @@ let workspacesLoadedOnce = false;
 function ChatThreadPane({
 	threadId,
 	promptDrafts,
+	attachmentDrafts,
 	environmentId,
 	environmentProfiles,
 	environmentProfilesLoading,
@@ -1271,6 +1303,7 @@ function ChatThreadPane({
 }: {
 	threadId: string;
 	promptDrafts: Map<string, string>;
+	attachmentDrafts: Map<string, File[]>;
 	environmentId: string;
 	environmentProfiles: RemoteEnvironmentProfile[];
 	environmentProfilesLoading: boolean;
@@ -1348,6 +1381,8 @@ function ChatThreadPane({
 		lastFinishReason,
 		providerSignals,
 	} = useChatSession(environmentId);
+	// Counts the user's own Stop presses so a pending model takeover can be cancelled (wave 14, item 3).
+	const [userStopGeneration, setUserStopGeneration] = useState(0);
 	const routing = useRoutingEngine({
 		sessionId,
 		status,
@@ -1358,9 +1393,11 @@ function ChatThreadPane({
 		config,
 		totalCostUsd: summary.totalCostUsd,
 		estimatedCostUsd: summary.estimatedCostUsd,
+		hydrating: isHydratingSession,
 		setConfig,
 		sendPrompt,
 		abort,
+		userStopGeneration,
 	});
 	// Bind the runtime session to the thread so deleting it elsewhere (e.g.
 	// the sidebar) can close this pane even when it was not opened from history.
@@ -1372,10 +1409,30 @@ function ChatThreadPane({
 	const {
 		clearPromptForSend,
 		promptDraft,
+		recoveredDraft,
+		recoveredPendingSend,
 		setPromptInput,
 		handlePromptInputChange,
 	} = usePromptDraft(promptDrafts, threadId);
-	const [pendingAttachments, setPendingAttachments] = usePendingAttachments();
+	useEffect(() => {
+		if (!recoveredDraft) return;
+		toast(
+			recoveredPendingSend
+				? {
+						title: "A message did not finish sending",
+						description:
+							"We put it back in the box. It was not sent again. Add any attachments again, then press Send.",
+					}
+				: {
+						title: "We brought back your unsent text",
+						description: "Attachments are not recovered. Add them again if you need them.",
+					},
+		);
+	}, [recoveredDraft, recoveredPendingSend]);
+	const [pendingAttachments, setPendingAttachments] = usePendingAttachments(
+		attachmentDrafts,
+		threadId,
+	);
 	const [workInSelection, setWorkInSelection] =
 		useState<WorkIn>(readWorkInFromWindow);
 	const setWorkIn = useCallback((next: WorkIn) => {
@@ -1385,6 +1442,15 @@ function ChatThreadPane({
 	const [showDiffView, setShowDiffView] = useState(false);
 	// Rogue Agent: per-edit Changes panel with undo (journal-backed).
 	const [showChangesView, setShowChangesView] = useState(false);
+	// A file row or the end-of-run card asks to open the Changes panel.
+	useEffect(() => {
+		const open = () => {
+			setShowDiffView(false);
+			setShowChangesView(true);
+		};
+		window.addEventListener(OPEN_CHANGES_EVENT, open);
+		return () => window.removeEventListener(OPEN_CHANGES_EVENT, open);
+	}, []);
 	const [deletingSession, setDeletingSession] = useState(false);
 	const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 	const [renamingSession, setRenamingSession] = useState(false);
@@ -1988,10 +2054,15 @@ function ChatThreadPane({
 		if (resetThreadRef.current === threadId) {
 			return;
 		}
+		// A freshly mounted pane already holds this thread's saved files.
+		const clearFilesOnReset = shouldClearAttachmentsOnPaneReset(
+			resetThreadRef.current,
+			threadId,
+		);
 		resetThreadRef.current = threadId;
 		hydratedSessionRef.current = null;
 		manualTitleSessionRef.current = null;
-		setPendingAttachments([]);
+		if (clearFilesOnReset) setPendingAttachments([]);
 		setManualTitle("");
 		void reset();
 	}, [historySession, manualTitle, reset, threadId, setPendingAttachments]);
@@ -2003,6 +2074,7 @@ function ChatThreadPane({
 		if (hydratedSessionRef.current === historySession.sessionId) {
 			return;
 		}
+		const previouslyHydratedSessionId = hydratedSessionRef.current;
 		hydratedSessionRef.current = historySession.sessionId;
 		// Opening the current live session's sidebar row now reuses this pane.
 		// Don't reset its stream/attachments just to hydrate the same session.
@@ -2016,7 +2088,14 @@ function ChatThreadPane({
 			setPromptInput(initialPromptDraft);
 			onInitialPromptDraftConsumed?.(threadId);
 		}
-		setPendingAttachments([]);
+		if (
+			shouldClearAttachmentsOnHydrate(
+				previouslyHydratedSessionId,
+				historySession.sessionId,
+			)
+		) {
+			setPendingAttachments([]);
+		}
 		setManualTitle(getSessionMetadataTitle(historySession.metadata));
 		void hydrateSession(historySession);
 	}, [
@@ -2075,38 +2154,43 @@ function ChatThreadPane({
 	);
 
 	const handleSend = useCallback(
-		async (prompt: string) => {
-			const trimmed = prompt.trim();
-			if (!trimmed && pendingAttachments.length === 0) {
-				return;
-			}
-			if (isCloudSession && !sessionId && !config.repoUrl?.trim()) {
-				return;
-			}
-			if (routing.spendBlocked) {
-				// Daily cap reached: keep the draft and say why nothing was sent.
-				routing.showNotice(
-					"Daily spending limit reached. Raise it in Settings > Routing to keep going. Your message was not sent.",
-				);
-				return;
-			}
-			onThreadStarted?.(threadId);
-			// Also clear the injected draft: the composer cleared its local copy,
-			// but a stale non-empty draft would repopulate the input if the
-			// composer remounts (e.g. a transport blip re-showing the loader).
-			const restorePrompt = clearPromptForSend();
-			const toSend = [...pendingAttachments];
-			setPendingAttachments([]);
-			const promptTaken = await sendPrompt(trimmed, toSend, {
-				inNewWorktree: workIn === "worktree" && isNewThread,
-			});
-			// The prompt never reached the runtime (e.g. the provider connection
-			// failed): hand it back so the user can fix the provider and resend
-			// without retyping, but only if this pane still owns the unchanged draft.
-			if (!promptTaken && restorePrompt(trimmed)) {
-				handleAttachFiles(toSend);
-			}
-		},
+		(prompt: string): Promise<boolean> =>
+			// Wave 21: the body lives in lib/run-send.ts so a test drives the same
+			// code through the real composer. The answer must reach the composer.
+			runSend(prompt, {
+				attachments: pendingAttachments,
+				cloudMissingRepo:
+					isCloudSession && !sessionId && !config.repoUrl?.trim(),
+				// Daily cap reached: keep the draft; the banner says why.
+				spendBlocked: () => routing.spendGateBlocks(),
+				sessionId,
+				// The text is saved first (use-prompt-draft); it is dropped only once
+				// the runtime has accepted it, so a crash while the session starts or
+				// attachments are read cannot lose it (wave 13, item 4).
+				clearPromptForSend,
+				onThreadStarted: () => onThreadStarted?.(threadId),
+				// Wave 16 (B1): too many sends are still waiting to be confirmed.
+				showQueueFullToast: () =>
+					toast({
+						title: "Too many messages are still sending",
+						description:
+							"Your message is still in the box. Wait for the earlier ones to go through, then send it again.",
+					}),
+				// Wave 19 (f22): the saved copy was refused (waiting list full).
+				showCopyRefusedToast: () =>
+					toast({
+						title: "Too many messages are still sending",
+						description:
+							"The waiting list is full, so your message was kept in the box. Wait for the earlier ones to go through, then send it again.",
+					}),
+				clearAttachments: () => setPendingAttachments([]),
+				reattach: handleAttachFiles,
+				sendPrompt: (text, files, options) =>
+					sendPrompt(text, files, {
+						inNewWorktree: workIn === "worktree" && isNewThread,
+						...options,
+					}),
+			}),
 		[
 			clearPromptForSend,
 			config.repoUrl,
@@ -2150,22 +2234,36 @@ function ChatThreadPane({
 		},
 		[removePromptInQueue],
 	);
+	const refusalStreak = useRef<RefusalStreak>(NO_REFUSALS);
+	const stopRunRef = useRef<() => void>(() => {});
 	const handleApproveToolApproval = useCallback(
 		(requestId: string) => {
+			refusalStreak.current = stepRefusals(refusalStreak.current, { kind: "approve" }).streak;
 			void approveToolApproval(requestId);
 		},
 		[approveToolApproval],
 	);
 	const handleRejectToolApproval = useCallback(
 		(requestId: string) => {
+			const item = pendingToolApprovals.find((p) => p.requestId === requestId);
+			const step = stepRefusals(refusalStreak.current, {
+				kind: "reject",
+				toolName: item?.toolName ?? "",
+				input: item?.input,
+			});
+			refusalStreak.current = step.streak;
 			void rejectToolApproval(requestId);
+			if (step.stop) {
+				stopRunRef.current();
+				toast({ title: "Stopped: you said no 3 times", description: step.message ?? "" });
+			}
 		},
-		[rejectToolApproval],
+		[rejectToolApproval, pendingToolApprovals],
 	);
 	const handleAnswerAskQuestion = useCallback(
-		(requestId: string, answer: string) => {
-			void answerAskQuestion(requestId, answer);
-		},
+		// Returned, not dropped: the question card catches a failure and shows it
+		// inline, keeping the question so the answer can be sent again.
+		(requestId: string, answer: string) => answerAskQuestion(requestId, answer),
 		[answerAskQuestion],
 	);
 	const handleRestoreCheckpoint = useCallback(
@@ -2447,8 +2545,10 @@ function ChatThreadPane({
 		[setPendingAttachments],
 	);
 	const handleAbort = useCallback(() => {
+		setUserStopGeneration((n) => n + 1);
 		void abort();
 	}, [abort]);
+	stopRunRef.current = handleAbort;
 	const handleModelChange = useCallback(
 		(nextModel: string) => {
 			// The shared model picker only persists Local selections.
@@ -2503,17 +2603,28 @@ function ChatThreadPane({
 		},
 		[config.model, providerCredentials, routing, setConfig],
 	);
+	// Wave 21: return handleSend's answer. wrapping it in `void` threw it away,
+	// so the composer saw `undefined` and emptied the box even on a refusal.
 	const handleSendPrompt = useCallback(
-		(prompt: string) => void handleSend(prompt),
+		(prompt: string): Promise<boolean> => handleSend(prompt),
 		[handleSend],
 	);
+	// A transcript button ("Try to fix") asks for a plain message to be sent.
+	useEffect(() => {
+		const onSend = (event: Event) => {
+			const text = (event as CustomEvent<{ text?: string }>).detail?.text;
+			if (typeof text === "string" && text.trim()) void handleSendPrompt(text);
+		};
+		window.addEventListener(SEND_PROMPT_EVENT, onSend);
+		return () => window.removeEventListener(SEND_PROMPT_EVENT, onSend);
+	}, [handleSendPrompt]);
 	// "Summarize from here" cuts the chat back in place (the session id stays
 	// the same), then the digest goes out as the next message once the restore
 	// has settled.
 	const [pendingSummary, setPendingSummary] = useState<string | null>(null);
 	useEffect(() => {
 		if (!pendingSummary) return;
-		handleSendPrompt(pendingSummary);
+		void handleSendPrompt(pendingSummary);
 		setPendingSummary(null);
 	}, [pendingSummary, handleSendPrompt]);
 
@@ -2550,6 +2661,9 @@ function ChatThreadPane({
 					},
 		[diffFromWorkspace, journalDiff.summary, summary.additions, summary.deletions],
 	);
+	// The right-hand Progress pane: open or closed, remembered between runs.
+	const [progressPaneOpen, setProgressPaneOpen] = useProgressPaneOpen();
+	const routingCanContinue = routing.canContinueElsewhere && !routing.banner;
 	// The chip-opened diff follows the journal: files whose changes were all
 	// undone are dropped, so it matches the chip.
 	const journalFilteredDiffs = useMemo(
@@ -2681,14 +2795,24 @@ function ChatThreadPane({
 		],
 	);
 
+	// The diff view follows tool calls and closes when they show nothing. The
+	// Changes panel follows the edit journal, so a zero tool count never closes
+	// it; only a change of session does (wave 14, item 21).
 	useEffect(() => {
-		if (!hasDiffChanges) {
-			setShowDiffView(false);
+		if (shouldCloseDiffView(hasDiffChanges ? 1 : 0)) setShowDiffView(false);
+	}, [hasDiffChanges]);
+	const previousChangesSessionRef = useRef<string | null>(null);
+	useEffect(() => {
+		if (shouldCloseChangesView(previousChangesSessionRef.current, sessionId)) {
 			setShowChangesView(false);
 		}
-	}, [hasDiffChanges]);
+		previousChangesSessionRef.current = sessionId;
+	}, [sessionId]);
 
 	const resolvedWorkspaceRoot = config.workspaceRoot || config.cwd || "";
+	useEffect(() => {
+		setActiveExtensionsWorkspace(resolvedWorkspaceRoot);
+	}, [resolvedWorkspaceRoot]);
 	const workspaceContextValue = useMemo(
 		() => ({
 			workspaceRoot: resolvedWorkspaceRoot,
@@ -2713,7 +2837,14 @@ function ChatThreadPane({
 	const isAppReady =
 		chatTransportState === "connected" && providersLoaded && workspacesLoaded;
 
-	if (!isAppReady) {
+	// Only the first load gets the full-screen page. After that, a dropped
+	// connection keeps the transcript and Stop on screen with a notice.
+	const everReadyRef = useRef(false);
+	if (isAppReady) everReadyRef.current = true;
+
+	if (
+		shouldShowBootScreen({ ready: isAppReady, everReady: everReadyRef.current })
+	) {
 		return (
 			<div className="flex h-full flex-1 flex-col items-center justify-center gap-3 bg-background text-foreground">
 				<div className="h-5 w-5 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
@@ -2736,17 +2867,65 @@ function ChatThreadPane({
 	const spendMeter = (
 		<SpendMeter
 			dailyLimitUsd={routing.settings.dailySpendLimitUsd}
+			historyNotSaved={routing.spendHistoryNotSaved}
 			onOpenSettings={onOpenRoutingSettings}
 			spend={routing.spend}
 			totalBudgetUsd={routing.settings.totalBudgetUsd}
 		/>
 	);
+	// The Progress pane shows on a real conversation, never on the welcome
+	// screen or a cloud session, and only while it is open.
+	const paneVisible = !isWelcomeState && !isCloudSession && progressPaneOpen;
+	// What the finished run made, for the pane's card (or the thin line when it is closed).
+	const paneRunEnd = summarizeRunEnd(displayedMessages, displayedStatus);
+	const paneContextUsed = summary.tokensIn + summary.tokensOut;
+	const progressPane = paneVisible ? (
+		<RunProgressBar
+			extras={
+				<>
+					<BackgroundServersBar />
+					<RoutingDiagnostics
+						currentModel={config.model}
+						currentProvider={config.provider}
+						events={routing.events}
+					/>
+				</>
+			}
+			agentsRunning={agentActivity.running}
+			contextUsed={paneContextUsed}
+			contextWindow={modelContextWindow}
+			costUsd={summary.totalCostUsd}
+			messages={displayedMessages}
+			onStop={handleAbort}
+			runEnd={paneRunEnd}
+			pendingApprovals={pendingToolApprovals.length}
+			pendingQuestions={pendingAskQuestions.length}
+			status={displayedStatus}
+			streaming={Boolean(activeAssistantMessageId)}
+			variant="pane"
+		/>
+	) : null;
 	const composer = (
-		<div className="flex min-h-0 flex-col">
+		<div className="@container flex min-h-0 flex-col">
 			<div className="mx-auto flex w-full max-w-3xl justify-end px-3">
 				{isWelcomeState ? spendMeter : null}
 			</div>
-			<BackgroundServersBar />
+			{paneVisible ? null : <BackgroundServersBar />}
+			{paneVisible || isWelcomeState || isCloudSession ? null : (
+				<RunProgressBar
+					agentsRunning={agentActivity.running}
+					costUsd={summary.totalCostUsd}
+					messages={displayedMessages}
+					onOpenPane={() => setProgressPaneOpen(true)}
+					runEnd={paneRunEnd}
+					onStop={handleAbort}
+					pendingApprovals={pendingToolApprovals.length}
+					pendingQuestions={pendingAskQuestions.length}
+					status={displayedStatus}
+					streaming={Boolean(activeAssistantMessageId)}
+					variant="line"
+				/>
+			)}
 			<RoutingBanner
 				banner={routing.banner}
 				onDismiss={routing.dismissBanner}
@@ -2754,20 +2933,15 @@ function ChatThreadPane({
 				onTakeOver={(profileId) => void routing.takeOver(profileId)}
 			/>
 			<RoutingFooterRow
-				hasContent={
-					routing.events.length > 0 ||
-					(routing.canContinueElsewhere && !routing.banner)
-				}
+				hasContent={!paneVisible && routing.events.length > 0}
 			>
-				<RoutingDiagnostics
-					currentModel={config.model}
-					currentProvider={config.provider}
-					events={routing.events}
-				/>
-				<ContinueWithAnotherModel
-					onContinue={() => void routing.continueWithAnotherModel()}
-					visible={routing.canContinueElsewhere && !routing.banner}
-				/>
+				{paneVisible ? null : (
+					<RoutingDiagnostics
+						currentModel={config.model}
+						currentProvider={config.provider}
+						events={routing.events}
+					/>
+				)}
 			</RoutingFooterRow>
 			<ChatInputBar
 				readOnly={isCloudSessionExpired}
@@ -2817,12 +2991,25 @@ function ChatThreadPane({
 	return (
 		<WorkspaceProvider value={workspaceContextValue}>
 			<RunAnnouncer status={displayedStatus} />
+			{!isAppReady ? (
+				<div
+					className="pointer-events-none fixed inset-x-0 top-2 z-50 flex justify-center"
+					role="status"
+				>
+					<p className="rounded-md border border-border bg-background px-3 py-1 text-xs text-muted-foreground">
+						{chatTransportState === "unavailable"
+							? "Desktop backend unavailable. Your work is kept on screen."
+							: "Reconnecting. Your work is kept on screen."}
+					</p>
+				</div>
+			) : null}
 			{/* Requires `dragDropEnabled: false` on the Tauri window so the native shell does not swallow OS file drags. */}
+			<div className="flex h-full min-h-0 min-w-0 flex-1">
 			<AttachmentDropZone
 				className={
 					isWelcomeState
-						? "grid h-full min-h-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden"
-						: "grid h-full min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] overflow-hidden"
+						? "grid h-full min-h-0 min-w-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden"
+						: "grid h-full min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] overflow-hidden"
 				}
 				disabled={isCloudSessionExpired}
 				description={
@@ -2848,6 +3035,9 @@ function ChatThreadPane({
 								canDeleteSession={Boolean(activeSessionToDelete)}
 								deletingSession={deletingSession}
 								diff={isCloudSession ? undefined : headerDiff}
+								onContinueElsewhere={
+									routingCanContinue ? () => void routing.continueWithAnotherModel() : undefined
+								}
 								onDeleteSession={requestDeleteSession}
 								onNewThread={onNewThread}
 								onOpenDiff={handleOpenDiff}
@@ -2862,7 +3052,20 @@ function ChatThreadPane({
 								changesOpen={showChangesView}
 								onRenameTitle={handleRenameTitle}
 								renamingTitle={renamingSession}
+								progressToggle={
+									isCloudSession ? undefined : (
+										<ProgressPaneToggle
+											open={progressPaneOpen}
+											onToggle={() => setProgressPaneOpen(!progressPaneOpen)}
+										/>
+									)
+								}
 								spendMeter={spendMeter}
+								temporaryToggle={
+									isCloudSession ? undefined : (
+										<TemporaryChatToggle sessionId={displayedSessionId ?? undefined} />
+									)
+								}
 								status={headerStatus}
 								title={threadTitle}
 							/>
@@ -2963,16 +3166,21 @@ function ChatThreadPane({
 					}
 					composer={composer}
 					environmentSelector={
-						<EnvironmentSelector
-							activeEnvironmentId={environmentId}
-							cloudEnabled={cloudAgentsEnabled}
-							executionTarget={isCloudSession ? "cloud" : "local"}
-							onSelectExecutionTarget={handleSelectExecutionTarget}
-							loading={environmentProfilesLoading}
-							onAddSshHost={onAddSshHost}
-							onSelectEnvironment={onSelectEnvironment}
-							profiles={environmentProfiles}
-						/>
+						<>
+							<EnvironmentSelector
+								activeEnvironmentId={environmentId}
+								cloudEnabled={cloudAgentsEnabled}
+								executionTarget={isCloudSession ? "cloud" : "local"}
+								onSelectExecutionTarget={handleSelectExecutionTarget}
+								loading={environmentProfilesLoading}
+								onAddSshHost={onAddSshHost}
+								onSelectEnvironment={onSelectEnvironment}
+								profiles={environmentProfiles}
+							/>
+							{isCloudSession ? null : (
+								<TemporaryChatToggle sessionId={undefined} />
+							)}
+						</>
 					}
 					gitBranch={gitBranch}
 					notice={
@@ -3003,6 +3211,8 @@ function ChatThreadPane({
 					workIn={workIn}
 				/>
 			</AttachmentDropZone>
+			{progressPane}
+			</div>
 			<AlertDialog
 				open={deleteConfirmOpen}
 				onOpenChange={(open) => {

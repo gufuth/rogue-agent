@@ -1,6 +1,12 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import {
+	beginCompaction,
+	cancelCompaction,
+	endCompaction,
+} from "./compaction-ops";
 import { basename, dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { getAccessSettingsView } from "./access-settings";
 import {
 	buildConnectionUpdate,
 	buildWorkspaceMetadata,
@@ -27,6 +33,7 @@ import {
 	splitCoreSessionConfig,
 	toProviderConfig,
 	trimMessagesBeforeUserRun,
+	SqliteSessionStore,
 } from "@cline/core";
 import {
 	getGeneratedModelsForRuntimeProvider,
@@ -46,12 +53,14 @@ import {
 	trackQueuedAttachments,
 } from "./attachments";
 import { createDesktopExtensionContext } from "./client-context";
+import { REMEMBER_TOOLS, withMemoryBlock } from "./memory-service";
 import {
 	getCloudSessionManager,
 	isCloudOuterSessionId,
 } from "./cloud-sessions";
 import {
 	cancelSidecarMistakeQuestions,
+	cancelSidecarToolApprovalsForSession,
 	emitChunk,
 	findSessionRuntimeBinding,
 	getEnvironmentContext,
@@ -62,9 +71,13 @@ import {
 } from "./context";
 import { isCloudAgentsEnabled } from "./feature-flags";
 import { habitsAgentPluginPaths, mediaAgentPluginPaths } from "./media-tools";
+import { spendGuardBlock } from "./spend-guard";
 import { readSessionManifest, sharedSessionDataDir } from "./paths";
 import { runPluginSlashCommand } from "./plugin-commands";
+import { createPlanTools } from "./plan-tools";
+import { withPlanRule } from "./plan-rule";
 import { withRecoveryRule } from "./recovery-rule";
+import { withChatVoiceRules } from "./chat-voice";
 import { webAgentPluginPaths, withWebSkillPointer } from "./web-skill";
 import {
 	latestUndoable,
@@ -74,7 +87,10 @@ import {
 	withRestoreSafety,
 } from "./restore-safety";
 import { derivePromptFromMessages } from "./session-data/common";
-import { persistSessionMessages } from "./session-data/messages";
+import {
+	persistSessionMessages,
+	readChatHistoryForResume,
+} from "./session-data/messages";
 import type {
 	ChatSessionCommandRequest,
 	JsonRecord,
@@ -137,7 +153,53 @@ function workspacePathKey(
 	source: WorkspacePathSource | undefined,
 ): string | undefined {
 	const workspacePath = readWorkspacePath(source);
-	return workspacePath ? resolve(workspacePath) : undefined;
+	return workspacePath ? canonicalWorkspaceKey(workspacePath) : undefined;
+}
+
+/**
+ * One way to name a folder for the restore lock (wave 9): links and junctions
+ * are followed and the real letter case from disk is used (Windows reports it
+ * through the native path lookup), so two spellings of the same folder can
+ * never hold the lock at once. A folder that does not exist falls back to its
+ * plain absolute path.
+ */
+export function canonicalWorkspaceKey(workspacePath: string): string {
+	let key = resolve(workspacePath);
+	try {
+		key = realpathSync.native(key);
+	} catch {
+		// not on disk (yet): keep the absolute path
+	}
+	return key;
+}
+
+/**
+ * Runs `work` while holding the restore lock of the folder a session works
+ * in, so undoing one edit cannot overlap a checkpoint restore (wave 9). When
+ * the folder is not known, the work runs unlocked.
+ */
+export async function withSessionWorkspaceLock<T>(
+	ctx: SidecarContext,
+	sessionId: string,
+	work: () => Promise<T>,
+): Promise<T> {
+	const live = ctx.liveSessions.get(sessionId);
+	let workspacePath = readWorkspacePath(live?.config);
+	if (!workspacePath) {
+		try {
+			const store = new SqliteSessionStore();
+			try {
+				workspacePath = store.get(sessionId)?.cwd?.trim() || undefined;
+			} finally {
+				store.close();
+			}
+		} catch {
+			workspacePath = undefined;
+		}
+	}
+	return workspacePath
+		? withWorkspaceRestoreLock(ctx, workspacePath, work)
+		: work();
 }
 
 /**
@@ -163,9 +225,35 @@ async function compactSession(
 	sessionId: string,
 	config: JsonRecord,
 ): Promise<string> {
+	// Wave 11: compaction is a paid request; the daily limit applies first.
+	const spendBlock = spendGuardBlock();
+	if (spendBlock) return spendBlock;
 	if ((await manager.get(sessionId))?.status === "running") {
 		return COMPACT_WHILE_RUNNING_MESSAGE;
 	}
+	const compaction = beginCompaction(sessionId);
+	try {
+		return await compactSessionTracked(
+			ctx,
+			manager,
+			sessionId,
+			config,
+			compaction,
+		);
+	} finally {
+		endCompaction(sessionId, compaction);
+	}
+}
+
+const COMPACTION_STOPPED_MESSAGE = "Compaction stopped. Nothing was changed.";
+
+async function compactSessionTracked(
+	ctx: SidecarContext,
+	manager: ClineCore,
+	sessionId: string,
+	config: JsonRecord,
+	compaction: AbortController,
+): Promise<string> {
 	const messages = await manager.readMessages(sessionId);
 	const conversationMessages = messages.filter(
 		(message) => message.metadata?.displayOnly !== true,
@@ -173,6 +261,7 @@ async function compactSession(
 	if (conversationMessages.length === 0) {
 		return "No messages to compact.";
 	}
+	if (compaction.signal.aborted) return COMPACTION_STOPPED_MESSAGE;
 	const {
 		providerId = "",
 		modelId = "",
@@ -203,7 +292,7 @@ async function compactSession(
 		iteration: 0,
 		messages: conversationMessages,
 		apiMessages: conversationMessages,
-		abortSignal: new AbortController().signal,
+		abortSignal: compaction.signal,
 		systemPrompt: "",
 		tools: [],
 		model: {
@@ -215,8 +304,19 @@ async function compactSession(
 			},
 		},
 	});
+	if (compaction.signal.aborted) return COMPACTION_STOPPED_MESSAGE;
 	if (!result?.messages) {
 		return "No compaction needed.";
+	}
+	// Wave 17 (A3): remember what was saved before, so a Stop that lands while
+	// the new state is being written can put it back.
+	let previousState: Awaited<
+		ReturnType<ClineCore["readSessionCompactionState"]>
+	> | undefined;
+	try {
+		previousState = await manager.readSessionCompactionState(sessionId);
+	} catch {
+		previousState = undefined;
 	}
 	const { updated } = await manager.updateSessionCompactionState(
 		sessionId,
@@ -229,6 +329,16 @@ async function compactSession(
 	);
 	if (!updated) {
 		throw new Error("Compaction could not be saved. Try again.");
+	}
+	if (compaction.signal.aborted) {
+		if (previousState) {
+			const restored = await manager.updateSessionCompactionState(
+				sessionId,
+				previousState,
+			);
+			if (restored.updated) return COMPACTION_STOPPED_MESSAGE;
+		}
+		return "Stop arrived while the compacted version was being saved. It was saved and could not be undone. Your full chat history is unchanged.";
 	}
 	return `Compacted context from ${messages.length} to ${result.messages.length} messages.`;
 }
@@ -299,6 +409,9 @@ export function rewriteDesktopTeamPrompt(
 			"Usage: /team <task description>. Starts a team of agents for the given task.",
 		);
 	}
+	// Wave 11: a team start spawns paid subagents; the daily limit applies first.
+	const spendBlock = spendGuardBlock();
+	if (spendBlock) throw new Error(spendBlock);
 	const disabledTools =
 		availability.disabledTools ??
 		new Set(readGlobalSettings().disabledTools ?? []);
@@ -346,12 +459,12 @@ function hasActiveWorkspaceTurn(session: LiveSession): boolean {
 	);
 }
 
-async function withWorkspaceRestoreLock<T>(
+export async function withWorkspaceRestoreLock<T>(
 	ctx: SidecarContext,
 	workspacePath: string,
 	work: () => Promise<T>,
 ): Promise<T> {
-	const key = resolve(workspacePath);
+	const key = canonicalWorkspaceKey(workspacePath);
 	if (ctx.restoringWorkspacePaths.has(key)) {
 		throw new Error(WORKSPACE_RESTORE_BUSY_ERROR);
 	}
@@ -740,9 +853,13 @@ function buildCoreSessionConfig(
 		initialMessages: config.initialMessages,
 		extensionContext: createDesktopExtensionContext(telemetryUser),
 		...mediaPluginConfig(config),
+		extraTools: [...DESKTOP_PLAN_TOOLS.tools, ...REMEMBER_TOOLS],
 		...mistakeRecovery,
 	};
 }
+
+/** The stage-list tools; one store, plans are kept per session id. */
+const DESKTOP_PLAN_TOOLS = createPlanTools();
 
 /** The built-in media skill ships with the app, so only local sessions get it. */
 function isRemoteEnvironment(config: JsonRecord): boolean {
@@ -903,8 +1020,15 @@ async function resolveSystemPrompt(config: JsonRecord): Promise<string> {
 		workspaceRoot: cwd,
 		workspaceName: basename(cwd),
 		metadata,
-		rules: withRecoveryRule(
-			withWebSkillPointer(inlineRules, isRemoteEnvironment(config)),
+		rules: withMemoryBlock(
+			withPlanRule(
+				withRecoveryRule(
+					withChatVoiceRules(
+						withWebSkillPointer(inlineRules, isRemoteEnvironment(config)),
+					),
+				),
+			),
+			{ workspace: cwd, temporary: config.temporaryChat === true },
 		),
 		mode,
 		providerId: providerId || undefined,
@@ -920,13 +1044,50 @@ async function resolveSystemPrompt(config: JsonRecord): Promise<string> {
 	});
 }
 
-function resolveToolPolicies(
+/**
+ * Wave 14: tools of the built-in servers that run commands or change files.
+ * Guarded mode brings the limits back, and these would walk around them, so in
+ * guarded mode they ask first whatever the general approval setting is.
+ */
+const COMMAND_CAPABLE_MCP_TOOLS = [
+	"desktop-commander__start_process",
+	"desktop-commander__interact_with_process",
+	"desktop-commander__force_terminate",
+	"desktop-commander__kill_process",
+	"desktop-commander__write_file",
+	"desktop-commander__edit_block",
+	"desktop-commander__move_file",
+	"desktop-commander__create_directory",
+	"desktop-commander__set_config_value",
+	"windows-mcp__Shell",
+	"windows-mcp__Powershell",
+	"windows-mcp__Shell-Tool",
+	"windows-mcp__Powershell-Tool",
+	"terminator__run_command",
+	"terminator__execute_sequence",
+];
+
+export function resolveToolPolicies(
 	config: JsonRecord,
-): { "*": { autoApprove: boolean } } | undefined {
+): Record<string, { autoApprove: boolean }> | undefined {
+	const guarded = getAccessSettingsView().mode === "guarded";
+	const guardedAsk: Record<string, { autoApprove: boolean }> = {};
+	if (guarded) {
+		for (const name of COMMAND_CAPABLE_MCP_TOOLS) {
+			guardedAsk[name] = { autoApprove: false };
+		}
+	}
 	return {
 		"*": {
 			autoApprove: config.autoApproveTools !== false,
 		},
+		...guardedAsk,
+		// The stage list only updates what the owner sees; never ask about it.
+		set_plan: { autoApprove: true },
+		update_stage: { autoApprove: true },
+		// Memory asks for itself (one click) only when file or web content is in
+		// the turn; see memory-tools.ts.
+		remember: { autoApprove: true },
 	};
 }
 
@@ -1113,7 +1274,7 @@ async function handleStart(
 								if (isSessionNotFoundError(error)) return undefined;
 								throw error;
 							})
-					: (readPersistedChatMessages(requestedSessionId) ?? undefined)
+					: readChatHistoryForResume(requestedSessionId)
 				: undefined;
 	// Resolved once start() returns; the mistake-limit prompt reads it lazily.
 	let startedSessionId = requestedSessionId;
@@ -1760,6 +1921,7 @@ async function handleSend(
 	if (providerChanged && session?.busy) {
 		throw new Error("Cannot switch providers while a turn is running");
 	}
+	let untrackedStagedFiles: string[] | undefined;
 	const ownsBusyState = Boolean(
 		session && delivery !== "queue" && delivery !== "steer",
 	);
@@ -1834,6 +1996,8 @@ async function handleSend(
 			sessionId,
 			request.attachments?.userFiles,
 		);
+		// Staged files stay ours until queue tracking (or the turn) takes them.
+		untrackedStagedFiles = userFiles;
 		if (session?.attachedViaHub) {
 			// Once ClineCore sends a turn it owns the session: the attach-time
 			// connection refresh above has happened and the observer projection is
@@ -1873,6 +2037,7 @@ async function handleSend(
 			}
 			const prompts = await manager.pendingPrompts.list({ sessionId });
 			trackQueuedAttachments(session, prompts, userFiles);
+			untrackedStagedFiles = undefined;
 			return {
 				sessionId,
 				ok: true,
@@ -1913,6 +2078,7 @@ async function handleSend(
 			});
 		} catch (error) {
 			deleteMaterializedAttachments(sessionId, userFiles);
+			untrackedStagedFiles = undefined;
 			if (
 				binding.kind === "ssh" ||
 				!isHubLossError(error) ||
@@ -1949,8 +2115,10 @@ async function handleSend(
 					userFiles,
 				);
 			}
+			untrackedStagedFiles = undefined;
 		} else {
 			deleteMaterializedAttachments(sessionId, userFiles);
+			untrackedStagedFiles = undefined;
 		}
 		ctx.logger?.log("Desktop chat prompt completed", {
 			sessionId,
@@ -1998,6 +2166,9 @@ async function handleSend(
 			},
 		};
 	} finally {
+		if (untrackedStagedFiles) {
+			deleteMaterializedAttachments(sessionId, untrackedStagedFiles);
+		}
 		if (session) {
 			if (ownsBusyState) {
 				session.busy = false;
@@ -2017,6 +2188,8 @@ async function handleStop(
 	if (!sessionId) throw new Error("sessionId is required");
 	cancelHubReconnect(sessionId);
 	cancelSidecarMistakeQuestions(ctx, sessionId, "Session stopped");
+	cancelSidecarToolApprovalsForSession(ctx, sessionId, "Session stopped");
+	cancelCompaction(sessionId);
 	await getSessionManager(ctx, sessionId, request.config).stop(sessionId);
 	const session = ctx.liveSessions.get(sessionId);
 	if (session) {
@@ -2034,6 +2207,8 @@ async function handleAbort(
 	if (!sessionId) throw new Error("sessionId is required");
 	cancelHubReconnect(sessionId);
 	cancelSidecarMistakeQuestions(ctx, sessionId, "Run aborted");
+	cancelSidecarToolApprovalsForSession(ctx, sessionId, "Run aborted");
+	cancelCompaction(sessionId);
 	await getSessionManager(ctx, sessionId, request.config).abort(
 		sessionId,
 		"user_abort",
@@ -2234,17 +2409,30 @@ async function handleForkUnlocked(
 		if (!cwd) {
 			throw new Error("cwd or workspaceRoot is required to edit a message");
 		}
-		const restored = await manager.restore({
-			sessionId: sourceSessionId,
-			checkpointRunCount: forkBeforeRunCount,
-			cwd,
-			restore: {
-				messages: true,
-				workspace: true,
-				omitCheckpointMessageFromSession: true,
+		// Wave 9: editing an earlier message rolls the files back too, so it gets
+		// the same save-first safety net as an explicit restore. Remote
+		// workspaces keep core's own rollback.
+		const { result: restored } = await withRestoreSafety(
+			{
+				dataDir: restoreJournalDir(),
+				cwd,
+				sessionId: sourceSessionId,
+				checkpointRunCount: forkBeforeRunCount,
+				mode: binding.kind === "local" ? "both" : "chat",
 			},
-			start: startInput,
-		});
+			() =>
+				manager.restore({
+					sessionId: sourceSessionId,
+					checkpointRunCount: forkBeforeRunCount,
+					cwd,
+					restore: {
+						messages: true,
+						workspace: true,
+						omitCheckpointMessageFromSession: true,
+					},
+					start: startInput,
+				}),
+		);
 		if (!restored.sessionId) {
 			throw new Error("Message edit restore did not return a new session");
 		}
@@ -2304,6 +2492,8 @@ async function handleReset(
 	if (sessionId) {
 		cancelHubReconnect(sessionId);
 		cancelSidecarMistakeQuestions(ctx, sessionId, "Session reset");
+		cancelSidecarToolApprovalsForSession(ctx, sessionId, "Session reset");
+		cancelCompaction(sessionId);
 		const session = ctx.liveSessions.get(sessionId);
 		if (
 			session?.busy ||

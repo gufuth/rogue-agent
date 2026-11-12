@@ -73,6 +73,9 @@ type ConnectorPage<T> = {
 	nextToken: string;
 };
 
+/** Wave 14: how long one connectors web request may take before it is cut off. */
+export const CONNECTORS_REQUEST_TIMEOUT_MS = 30_000;
+
 async function requestConnectorsApi<T>(
 	method: "GET" | "POST" | "DELETE",
 	path: string,
@@ -111,6 +114,8 @@ async function requestConnectorsApi<T>(
 	try {
 		response = await fetch(`${auth.baseUrl}${CONNECTORS_API_PATH}${path}`, {
 			method,
+			// Wave 14: a server that never answers must not hang the screen.
+			signal: AbortSignal.timeout(CONNECTORS_REQUEST_TIMEOUT_MS),
 			headers: {
 				authorization: `Bearer ${auth.token}`,
 				...(options.body !== undefined

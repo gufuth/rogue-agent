@@ -7,8 +7,12 @@
  * what it will write (line size, count) and refuses ids that are not plain
  * session ids, so the command cannot be used to write elsewhere.
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync } from "node:fs";
+import {
+	appendBoundedLineSync,
+	ROUTING_LOG_LIMITS,
+	readTailText,
+} from "./bounded-log";
 import { sharedSessionArtifactPath } from "./paths";
 
 export const MAX_ROUTING_LINE_BYTES = 8 * 1024;
@@ -39,17 +43,16 @@ export function appendRoutingEvent(sessionId: unknown, event: unknown): void {
 	if (Buffer.byteLength(line) > MAX_ROUTING_LINE_BYTES) {
 		throw new Error("routing event too large");
 	}
-	const file = routingPath(sessionId);
-	mkdirSync(dirname(file), { recursive: true });
-	appendFileSync(file, `${line}\n`, "utf8");
+	// Wave 11: the file is size-limited and rotated, never grown without end.
+	appendBoundedLineSync(routingPath(sessionId), `${line}\n`, ROUTING_LOG_LIMITS);
 }
 
-export function readRoutingEvents(sessionId: unknown): unknown[] {
-	if (!isSafeSessionId(sessionId)) throw new Error("invalid session id");
-	const file = routingPath(sessionId);
-	if (!existsSync(file)) return [];
+/** Window read from the end of a file: room for the last 500 events at full size. */
+const ROUTING_TAIL_BYTES = MAX_ROUTING_EVENTS_READ * MAX_ROUTING_LINE_BYTES;
+
+function parseLines(text: string): unknown[] {
 	const out: unknown[] = [];
-	for (const line of readFileSync(file, "utf8").split("\n")) {
+	for (const line of text.split("\n")) {
 		if (!line.trim()) continue;
 		try {
 			out.push(JSON.parse(line));
@@ -57,5 +60,20 @@ export function readRoutingEvents(sessionId: unknown): unknown[] {
 			// A torn last line from a crash is skipped, not fatal.
 		}
 	}
-	return out.slice(-MAX_ROUTING_EVENTS_READ);
+	return out;
+}
+
+export function readRoutingEvents(sessionId: unknown): unknown[] {
+	if (!isSafeSessionId(sessionId)) throw new Error("invalid session id");
+	const file = routingPath(sessionId);
+	if (!existsSync(file)) return [];
+	// Only the end of the file is read (bounded), then the newest rotated file
+	// if the live one holds fewer than the last 500 events.
+	let events = parseLines(readTailText(file, ROUTING_TAIL_BYTES));
+	for (let n = 1; events.length < MAX_ROUTING_EVENTS_READ && n <= ROUTING_LOG_LIMITS.keep; n++) {
+		const older = `${file}.${n}`;
+		if (!existsSync(older)) break;
+		events = [...parseLines(readTailText(older, ROUTING_TAIL_BYTES)), ...events];
+	}
+	return events.slice(-MAX_ROUTING_EVENTS_READ);
 }

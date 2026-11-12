@@ -156,8 +156,11 @@ async function main() {
 	console.log("\nDone.");
 }
 
+let exitCode = 0;
+
 main()
 	.catch((err) => {
+		exitCode = 1;
 		console.error("FAILED:", err.message);
 		console.log("\n=== Stderr lines ===");
 		for (const line of stderrLines) {
@@ -172,5 +175,5 @@ main()
 	})
 	.finally(() => {
 		child?.kill("SIGTERM");
-		process.exit(0);
+		process.exit(exitCode);
 	});

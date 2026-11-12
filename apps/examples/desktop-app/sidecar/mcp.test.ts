@@ -223,7 +223,10 @@ describe("tool server approval", () => {
 		}
 	});
 
-	it("saving one server first does not leave the others waiting", async () => {
+	// Wave 16 (A1), adapted old test: this used to expect [true, true], i.e.
+	// saving one server approved every other server in the file. Approving one
+	// server now approves only that one; the older server waits for its own OK.
+	it("saving one server first approves only that server", async () => {
 		const tempRoot = await mkdtemp(join(tmpdir(), "rogue-mcp-first-"));
 		const settingsPath = join(tempRoot, "settings", "cline_mcp_settings.json");
 		const previous = process.env.CLINE_MCP_SETTINGS_PATH;
@@ -244,7 +247,10 @@ describe("tool server approval", () => {
 			});
 			const servers = ((await handleCommand(ctx, "list_mcp_servers", {})) as JsonRecord)
 				.servers as JsonRecord[];
-			expect(servers.map((s) => s.approved)).toEqual([true, true]);
+			expect(servers.map((s) => [s.name, s.approved])).toEqual([
+				["old", false],
+				["fresh", true],
+			]);
 		} finally {
 			if (previous === undefined) delete process.env.CLINE_MCP_SETTINGS_PATH;
 			else process.env.CLINE_MCP_SETTINGS_PATH = previous;

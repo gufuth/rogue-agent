@@ -145,7 +145,8 @@ export interface ReconcileDeps {
 	platform?: NodeJS.Platform;
 	readDiscoveryPid: () => Promise<number | undefined>;
 	isPidAlive: (pid: number) => boolean;
-	hasLiveSessions: () => Promise<boolean>;
+	/** Wave 14: "unknown" (could not be asked) is never treated as idle. */
+	hasLiveSessions: () => Promise<boolean | "unknown">;
 	/** Graceful stop through the bundled CLI (`hub stop`). Resolves true when the hub is gone. */
 	stopHub: () => Promise<boolean>;
 	/** Last resort, only called for a daemon the marker identifies as ours. */
@@ -167,7 +168,8 @@ export async function reconcileHubOwnership(
 	const fingerprint = envFingerprint(deps.env, deps.platform);
 	const hubBusy =
 		hubAlive && !(marker?.ownerPid === deps.selfPid)
-			? await deps.hasLiveSessions().catch(() => false)
+			? // Unknown counts as busy: a hub that cannot be asked is not proven idle.
+				(await deps.hasLiveSessions().catch(() => "unknown" as const)) !== false
 			: false;
 	const decision = decideHubOwnership({
 		marker,
@@ -204,6 +206,8 @@ export interface ClaimDeps {
 	env: Record<string, string | undefined>;
 	platform?: NodeJS.Platform;
 	readDiscoveryPid: () => Promise<number | undefined>;
+	/** Needed to tell a live owner from one that has exited. */
+	isPidAlive?: (pid: number) => boolean;
 	now?: () => Date;
 }
 
@@ -212,6 +216,17 @@ export async function claimHubOwnership(deps: ClaimDeps): Promise<HubOwnerMarker
 	const hubPid = await deps.readDiscoveryPid();
 	if (hubPid === undefined) return undefined;
 	const existing = readHubOwnerMarker(deps.markerPath);
+	// Wave 11: never overwrite the marker of an owner that is still running.
+	// The real caller always passes isPidAlive; a caller that cannot check keeps
+	// the earlier behaviour (adopt).
+	if (
+		existing &&
+		existing.hubPid === hubPid &&
+		existing.ownerPid !== deps.selfPid &&
+		deps.isPidAlive?.(existing.ownerPid) === true
+	) {
+		return existing;
+	}
 	const fingerprint = envFingerprint(deps.env, deps.platform);
 	const marker: HubOwnerMarker = {
 		ownerPid: deps.selfPid,
@@ -228,7 +243,7 @@ export async function claimHubOwnership(deps: ClaimDeps): Promise<HubOwnerMarker
 export interface ReleaseDeps {
 	markerPath: string;
 	selfPid: number;
-	hasLiveSessions: () => Promise<boolean>;
+	hasLiveSessions: () => Promise<boolean | "unknown">;
 	stopHub: () => Promise<boolean>;
 	log: (message: string, details?: Record<string, unknown>) => void;
 }
@@ -240,8 +255,14 @@ export interface ReleaseDeps {
 export async function releaseHubOwnership(deps: ReleaseDeps): Promise<"stopped" | "kept" | "not-owner"> {
 	const marker = readHubOwnerMarker(deps.markerPath);
 	if (!marker || marker.ownerPid !== deps.selfPid) return "not-owner";
-	if (await deps.hasLiveSessions().catch(() => false)) {
-		deps.log("Hub left running: it still has live sessions", { hubPid: marker.hubPid });
+	const activity = await deps.hasLiveSessions().catch(() => "unknown" as const);
+	if (activity !== false) {
+		deps.log(
+			activity === "unknown"
+				? "Hub left running: its sessions could not be checked"
+				: "Hub left running: it still has live sessions",
+			{ hubPid: marker.hubPid },
+		);
 		return "kept";
 	}
 	const stopped = await deps.stopHub().catch(() => false);

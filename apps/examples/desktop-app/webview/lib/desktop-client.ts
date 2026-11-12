@@ -5,17 +5,19 @@ import type {
 	AgendaTaskListInput,
 	AgendaTaskRecord,
 	AgendaTaskRunRecord,
-	DesktopDebugLogPayload,
 	HubTaskCreateInput,
 	HubTaskUpdateInput,
 } from "@cline/shared";
 import type {
+	DesktopDebugLogPayload,
 	DesktopTransportEvent,
 	DesktopTransportMessage,
 	DesktopTransportRequest,
 	DesktopTransportResponse,
 	DesktopTransportState,
 } from "@/lib/desktop-transport";
+import { redactSecrets } from "@/lib/routing/redact";
+import { TRANSPORT_CLOSED_MESSAGE } from "@/lib/transport-errors";
 
 // Lazily import the Tauri invoke API only when available. When running in
 // sidecar/web mode (without Tauri), this module may not exist or the bridge
@@ -152,9 +154,21 @@ export type DesktopErrorReport = {
  */
 const ERROR_REPORT_FIELD_LIMIT = 500;
 
+/**
+ * Free text in an error report: keys and tokens are removed first (on a
+ * generous slice so a key cannot be cut in half and slip through), then the
+ * text is cut to the field limit.
+ */
+function safeReportText(value: string): string {
+	return redactSecrets(value.slice(0, ERROR_REPORT_FIELD_LIMIT * 40)).slice(
+		0,
+		ERROR_REPORT_FIELD_LIMIT,
+	);
+}
+
 function boundedReportString(value: unknown): string | undefined {
 	return typeof value === "string" && value.trim()
-		? value.slice(0, ERROR_REPORT_FIELD_LIMIT)
+		? safeReportText(value)
 		: undefined;
 }
 
@@ -332,7 +346,9 @@ class DesktopClient {
 		report: DesktopErrorReport,
 	): Promise<boolean> {
 		const error = report.error;
-		const errorMessage = error instanceof Error ? error.message : String(error);
+		const errorMessage = safeReportText(
+			error instanceof Error ? error.message : String(error),
+		);
 		const errorType = error instanceof Error ? error.name : "Error";
 		const dedupeKey = `${report.operation}:${report.command ?? ""}:${errorType}:${errorMessage}`;
 		const now = Date.now();
@@ -531,7 +547,7 @@ class DesktopClient {
 						return;
 					}
 					this.setTransportState("reconnecting");
-					this.rejectPending("Desktop backend transport closed");
+					this.rejectPending(TRANSPORT_CLOSED_MESSAGE);
 					this.scheduleReconnect();
 				};
 			});

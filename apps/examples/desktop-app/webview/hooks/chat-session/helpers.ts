@@ -406,12 +406,10 @@ export function inferHydratedChatStatus(
 	if (meaningfulMessages.length === 0) {
 		return mapHistoryStatusToChatStatus(fallback);
 	}
-	if (fallback === "running") {
-		const lastMeaningful = meaningfulMessages[meaningfulMessages.length - 1];
-		if (lastMeaningful?.role === "assistant") {
-			return "completed";
-		}
-	}
+	// Wave 10: the record's status is the authority. Trailing assistant
+	// narration used to flip a running record to "completed"; a run that
+	// failed or is still going must not read as finished because the last
+	// message happens to be from the assistant.
 	return mapHistoryStatusToChatStatus(fallback);
 }
 

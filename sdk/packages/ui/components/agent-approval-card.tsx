@@ -11,6 +11,9 @@ export interface AgentApprovalCardProps {
 	meta?: ReactNode;
 	onApprove: () => void;
 	onReject: () => void;
+	/** Plain-words hover tips for the two buttons. */
+	approveTip?: string;
+	rejectTip?: string;
 	responding?: AgentApprovalAction;
 	title: ReactNode;
 }
@@ -34,6 +37,8 @@ export function AgentApprovalCard({
 	meta,
 	onApprove,
 	onReject,
+	approveTip,
+	rejectTip,
 	responding,
 	title,
 }: AgentApprovalCardProps) {
@@ -77,6 +82,7 @@ export function AgentApprovalCard({
 					className="cline-ui-agent-approval-card__button cline-ui-agent-approval-card__button--approve inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-cline-ui-md border-0 bg-cline-ui-primary px-3 font-cline-ui-medium text-cline-ui-primary-foreground transition-[color,background-color,border-color,box-shadow] duration-150 ease-[ease] [&:hover]:bg-cline-ui-primary/90 focus-visible:outline-3 focus-visible:outline-cline-ui-ring/50 focus-visible:outline-offset-0 disabled:pointer-events-none disabled:opacity-50"
 					disabled={isPending}
 					onClick={onApprove}
+					title={approveTip}
 					type="button"
 				>
 					{responding === "approve" ? (
@@ -92,6 +98,7 @@ export function AgentApprovalCard({
 					className="cline-ui-agent-approval-card__button cline-ui-agent-approval-card__button--reject inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-cline-ui-md border border-cline-ui-border bg-cline-ui-background px-3 font-cline-ui-medium text-cline-ui-foreground shadow-xs transition-[color,background-color,border-color,box-shadow] duration-150 ease-[ease] [&:hover]:bg-cline-ui-accent [&:hover]:text-cline-ui-accent-foreground focus-visible:outline-3 focus-visible:outline-cline-ui-ring/50 focus-visible:outline-offset-0 disabled:pointer-events-none disabled:opacity-50 cline-ui-dark:border-cline-ui-input cline-ui-dark:bg-cline-ui-input/30 cline-ui-dark:[&:hover]:bg-cline-ui-input/50"
 					disabled={isPending}
 					onClick={onReject}
+					title={rejectTip}
 					type="button"
 				>
 					{responding === "reject" ? (

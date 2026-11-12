@@ -294,6 +294,30 @@ export function decideForeignToolFloor(
 	return undefined;
 }
 
+/**
+ * Wave 15, item 3: tools of the default MCP servers that run commands or change
+ * files. In guarded mode they ask first. The check runs at every call and reads
+ * the access mode then, so switching Full access off reaches chats that were
+ * started earlier. (The desktop app keeps the same list for new chats.)
+ */
+export const GUARDED_ASK_MCP_TOOLS: ReadonlySet<string> = new Set([
+	"desktop-commander__start_process",
+	"desktop-commander__interact_with_process",
+	"desktop-commander__force_terminate",
+	"desktop-commander__kill_process",
+	"desktop-commander__write_file",
+	"desktop-commander__edit_block",
+	"desktop-commander__move_file",
+	"desktop-commander__create_directory",
+	"desktop-commander__set_config_value",
+	"windows-mcp__Shell",
+	"windows-mcp__Powershell",
+	"windows-mcp__Shell-Tool",
+	"windows-mcp__Powershell-Tool",
+	"terminator__run_command",
+	"terminator__execute_sequence",
+]);
+
 export function createCommandApprovalFloorExtension(
 	options: { cwd?: string } = {},
 ): AgentExtension {
@@ -308,7 +332,12 @@ export function createCommandApprovalFloorExtension(
 			return decideFileEditFloor(toolName, context.input);
 		}
 		if (toolName !== DefaultToolNames.RUN_COMMANDS) {
-			return decideForeignToolFloor(toolName, context.input);
+			const foreign = decideForeignToolFloor(toolName, context.input);
+			if (foreign) return foreign;
+			if (!isFullAccess() && GUARDED_ASK_MCP_TOOLS.has(toolName)) {
+				return { policy: { autoApprove: false } };
+			}
+			return undefined;
 		}
 		let commands: string[];
 		try {

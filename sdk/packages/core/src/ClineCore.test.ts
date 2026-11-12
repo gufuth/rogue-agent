@@ -864,3 +864,33 @@ Summarize the local event.
 		expect(result.sessionId).toBe("restored-session");
 	});
 });
+
+describe("wave 14: ClineCore.dispose", () => {
+	it("still closes the host when automation cleanup throws, then reports the error", async () => {
+		const hostDispose = vi.fn(async () => {});
+		createRuntimeHostMock.mockResolvedValue({
+			runtimeAddress: undefined,
+			startSession: vi.fn(),
+			runTurn: vi.fn(),
+			restoreSession: vi.fn(),
+			abort: vi.fn(),
+			stopSession: vi.fn(),
+			dispose: hostDispose,
+			getSession: vi.fn(),
+			listSessions: vi.fn(),
+			deleteSession: vi.fn(),
+			updateSession: vi.fn(),
+			readSessionMessages: vi.fn(),
+			dispatchHookEvent: vi.fn(),
+			subscribe: vi.fn(() => () => {}),
+		});
+		const core = await ClineCore.create();
+		(core as unknown as { automationService: unknown }).automationService = {
+			dispose: async () => {
+				throw new Error("automation cleanup failed");
+			},
+		};
+		await expect(core.dispose()).rejects.toThrow(/automation cleanup failed/);
+		expect(hostDispose).toHaveBeenCalledTimes(1);
+	});
+});

@@ -1,3 +1,5 @@
+import { closeAllBrowsers } from "../../extensions/tools/executors/web-browser";
+
 /**
  * Kept below the caller-side retirement wait so a current daemon exits through
  * its own cleanup deadline before an older caller considers force retirement.
@@ -99,7 +101,13 @@ export function createHubDaemonShutdownCoordinator(
 			try {
 				// Defer invocation one microtask so `shutdownPromise` is assigned
 				// before cleanup can synchronously re-enter `request()`.
-				await Promise.resolve().then(() => options.cleanup());
+				// Close the Chrome tab the agent opened while its connection is still
+					// up. Side by side with the cleanup, because the whole shutdown has
+					// a 2 s deadline; a failure here never blocks the cleanup.
+					await Promise.all([
+						closeAllBrowsers().catch(() => undefined),
+						Promise.resolve().then(() => options.cleanup()),
+					]);
 			} catch (error) {
 				requestedExitCode = Math.max(requestedExitCode, 1);
 				options.onCleanupError?.(error);

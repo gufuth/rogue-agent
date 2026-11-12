@@ -1,9 +1,23 @@
 "use client";
 
-import { AgentApprovalCard } from "@cline/ui";
-import { Clock3, ShieldAlert } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Clock3, Loader2, ShieldAlert } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { useOptionalWorkspaceRoot } from "@/contexts/workspace-context";
-import { describeApprovalTouch } from "@/lib/approval-touch-line";
+import {
+	approvalButtonLabels,
+	approvalReason,
+	describeApprovalQuestion,
+	describeApprovalTouch,
+} from "@/lib/approval-touch-line";
+
+/** Put the cursor in the message box so the owner can say what to do instead. */
+function focusMessageBox(): void {
+	if (typeof document === "undefined") return;
+	requestAnimationFrame(() => {
+		document.querySelector<HTMLTextAreaElement>('textarea[role="combobox"]')?.focus();
+	});
+}
 
 export type ToolApprovalRequestItem = {
 	requestId: string;
@@ -39,65 +53,168 @@ function formatApprovalInput(input: unknown): string {
 	}
 }
 
+/** The raw request, closed by default so the card stays short and the buttons stay in view. */
+export function ShowTheCommand({ input }: { input: unknown }) {
+	return (
+		<details className="mt-1" data-testid="approval-command">
+			<summary
+				className="cursor-pointer select-none text-[calc(11rem/15)] text-muted-foreground hover:text-foreground"
+				title="The exact command or data Rogue Agent wants to run. You do not need it to decide."
+			>
+				Show the command
+			</summary>
+			<pre className="cline-chat-selectable mt-1 max-h-44 max-w-full overflow-auto whitespace-pre-wrap rounded-md border border-border bg-surface p-2 font-mono text-[calc(11rem/15)] text-foreground">
+				{formatApprovalInput(input)}
+			</pre>
+		</details>
+	);
+}
+
+/** Keys or clicks that land in the first moments after a card appears are ignored. */
+export const APPROVAL_ARM_DELAY_MS = 400;
+
+function useArmedIds(ids: readonly string[], delayMs: number): ReadonlySet<string> {
+	const [armed, setArmed] = useState<ReadonlySet<string>>(() => new Set());
+	const key = ids.join("|");
+	useEffect(() => {
+		if (delayMs <= 0) {
+			setArmed(new Set(ids));
+			return;
+		}
+		const timers = ids
+			.filter((id) => !armed.has(id))
+			.map((id) =>
+				window.setTimeout(() => setArmed((prev) => new Set([...prev, id])), delayMs),
+			);
+		return () => {
+			for (const t of timers) window.clearTimeout(t);
+		};
+		// biome-ignore lint/correctness/useExhaustiveDependencies: keyed by the id list
+	}, [key, delayMs]);
+	return armed;
+}
+
 export function ToolApprovalPanel({
 	items,
 	pendingActions,
 	requestErrors,
 	onApprove,
 	onReject,
+	armDelayMs = APPROVAL_ARM_DELAY_MS,
 }: {
 	items: ToolApprovalRequestItem[];
 	pendingActions: Record<string, "approving" | "rejecting">;
 	requestErrors: Record<string, string>;
 	onApprove: (requestId: string) => void;
 	onReject: (requestId: string) => void;
+	armDelayMs?: number;
 }) {
+	const armed = useArmedIds(
+		items.map((item) => item.requestId),
+		armDelayMs,
+	);
 	const workspaceRoot = useOptionalWorkspaceRoot();
 	return (
-		<section className="rounded-xl border border-orange-400/40 bg-orange-500/5 p-3">
+		<section
+			className="rounded-xl border border-calm-ask/35 bg-calm-ask/12 p-3"
+			data-testid="approval-panel"
+		>
 			<div className="flex items-center gap-2 text-sm font-medium text-foreground">
-				<ShieldAlert className="h-4 w-4 text-orange-500" />
-				Tool approval required
+				<ShieldAlert className="h-4 w-4 text-calm-ask" />
+				Okay to go ahead?
 			</div>
 			<p className="mt-1 text-xs text-muted-foreground">
-				Review each tool call and approve or reject it before execution.
+				Rogue Agent is asking before it does this. Nothing happens until you choose.
 			</p>
 			<div className="mt-3 flex flex-col gap-2">
 				{items.map((item) => {
 					const pendingAction = pendingActions[item.requestId];
 					const error = requestErrors[item.requestId];
+						const touch = {
+							toolName: item.toolName,
+							input: item.input,
+							workspaceRoot,
+						};
+						const reason = approvalReason(item.input);
+						const labels = approvalButtonLabels(item.toolName, item.input);
+						const busy = pendingAction !== undefined || !armed.has(item.requestId);
 					return (
-						<AgentApprovalCard
-							description={
-								<span data-testid="approval-touch-line">
-									{describeApprovalTouch({
-										toolName: item.toolName,
-										input: item.input,
-										workspaceRoot,
-									})}
-								</span>
-							}
-							detail={formatApprovalInput(item.input)}
-							error={error}
-							key={item.requestId}
-							meta={
-								<>
-									<Clock3 className="h-3 w-3" />
-									{formatApprovalTimestamp(item.createdAt)}
-								</>
-							}
-							onApprove={() => onApprove(item.requestId)}
-							onReject={() => onReject(item.requestId)}
-							responding={
-								pendingAction === "approving"
-									? "approve"
-									: pendingAction === "rejecting"
-										? "reject"
-										: undefined
-							}
-							title={item.toolName}
-						/>
-					);
+							<section
+								aria-busy={busy || undefined}
+								className="rounded-lg border border-border bg-background/70 p-3"
+								data-testid="approval-card"
+								key={item.requestId}
+							>
+								<div className="flex items-start justify-between gap-2">
+									<h3
+										className="text-sm font-medium text-foreground"
+										data-testid="approval-question"
+									>
+										{describeApprovalQuestion(touch)}
+									</h3>
+									<span className="inline-flex shrink-0 items-center gap-1 text-[calc(11rem/15)] text-muted-foreground">
+										<Clock3 className="h-3 w-3" />
+										{formatApprovalTimestamp(item.createdAt)}
+									</span>
+								</div>
+								<div className="mt-1 text-xs text-muted-foreground">
+									<span data-testid="approval-touch-line">
+										{describeApprovalTouch(touch)}
+									</span>
+									{reason ? (
+										<span className="mt-0.5 block" data-testid="approval-reason">
+											Why: {reason}
+										</span>
+									) : null}
+									<ShowTheCommand input={item.input} />
+								</div>
+								{error ? (
+									<div className="mt-2 text-xs text-destructive" role="alert">
+										{error}
+									</div>
+								) : null}
+								<div className="mt-3 flex flex-wrap items-center gap-2">
+									<Button
+										disabled={busy}
+										onClick={() => onReject(item.requestId)}
+										size="sm"
+										title="Skip this step. Nothing changes on your computer."
+										type="button"
+										variant="outline"
+									>
+										{pendingAction === "rejecting" ? (
+											<Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+										) : null}
+										{labels.reject}
+									</Button>
+									<Button
+										disabled={busy}
+										onClick={() => onApprove(item.requestId)}
+										size="sm"
+										title="Let it do this now. It runs right away."
+										type="button"
+									>
+										{pendingAction === "approving" ? (
+											<Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+										) : null}
+										{labels.approve}
+									</Button>
+									<Button
+										disabled={busy}
+										onClick={() => {
+											onReject(item.requestId);
+											focusMessageBox();
+										}}
+										size="sm"
+										title="Skip this step, then type what you want instead in the message box."
+										type="button"
+										variant="ghost"
+									>
+										No, tell it what to do differently
+									</Button>
+								</div>
+							</section>
+						);
 				})}
 			</div>
 		</section>

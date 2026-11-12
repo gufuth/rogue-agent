@@ -11,6 +11,7 @@ import {
 	readCloudRepositorySelection,
 	writeCloudRepositorySelection,
 } from "@/lib/cloud-repositories";
+import { WELCOME_HEADLINES } from "@/lib/welcome-headline";
 import { WelcomeScreen } from "./welcome-chat";
 
 const { invokeMock, subscribeMock, accountRef, openExternalUrlMock } =
@@ -476,16 +477,31 @@ describe("WelcomeScreen", () => {
 		).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 	});
 
-	it("shows the owner-chosen subtitle under the heading", async () => {
+	it("keeps the hero to a headline and one line, with the context row below the composer", async () => {
 		await renderWelcomeScreen({
 			gitBranch: "main",
 			workspaceRoot: "/projects/project-1",
 			workspaces: ["/projects/project-1"],
 		});
 
-		const sub = container.querySelector('[data-testid="welcome-sub"]');
-		expect(sub?.textContent).toBe("Hand me the task. Go do something else.");
-		expect(container.textContent).not.toContain("Give it the task");
+		expect(container.querySelector('[data-testid="welcome-sub"]')).toBeNull();
+		expect(container.textContent).not.toContain("Hand me the task");
+		const hero = container.querySelector("[data-welcome-hero]");
+		expect(hero?.querySelectorAll("h1, p").length).toBeLessThanOrEqual(2);
+		const context = container.querySelector('[data-testid="welcome-context"]');
+		expect(context).not.toBeNull();
+		expect(hero?.contains(context as Node)).toBe(false);
+	});
+
+	it("shows a headline from the rotating bank", async () => {
+		await renderWelcomeScreen({
+			gitBranch: "main",
+			workspaceRoot: "/projects/project-1",
+			workspaces: ["/projects/project-1"],
+		});
+
+		const heading = container.querySelector("h1");
+		expect(WELCOME_HEADLINES).toContain(heading?.textContent ?? "");
 	});
 
 	it("does not render static prompt suggestions", async () => {
@@ -542,6 +558,26 @@ describe("WelcomeScreen", () => {
 		expect(onOpenSession).toHaveBeenCalledWith("task-session-1");
 	});
 
+	it("says so when a task's session cannot be opened", async () => {
+		const running = agendaTask({
+			status: "in_progress",
+			lastSessionId: "task-session-9",
+		});
+		listAgendaTasksMock.mockResolvedValue([running]);
+		const onOpenSession = vi.fn().mockRejectedValue(new Error("session store is locked"));
+
+		await renderWelcomeScreen({
+			workspaceRoot: "/projects/project-1",
+			workspaces: ["/projects/project-1"],
+			onOpenSession,
+		});
+		await clickButton("Review PR checks");
+
+		expect(onOpenSession).toHaveBeenCalledWith("task-session-9");
+		expect(container.textContent).toContain("Could not open");
+		expect(container.textContent).toContain("session store is locked");
+	});
+
 	it("shows workspace follow-up items", async () => {
 		listAgendaTasksMock.mockResolvedValue([
 			agendaTask({
@@ -584,7 +620,7 @@ describe("WelcomeScreen", () => {
 		});
 
 		const heading = container.querySelector("h1");
-		expect(heading?.textContent).toBe("What should I take care of?");
+		expect(WELCOME_HEADLINES).toContain(heading?.textContent ?? "");
 		expect(heading?.classList.contains("sr-only")).toBe(false);
 		expect(container.querySelector("[data-welcome-hero]")).not.toBeNull();
 		await clickButton("project-1");

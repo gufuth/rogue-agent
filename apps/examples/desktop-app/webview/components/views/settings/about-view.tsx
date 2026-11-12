@@ -56,6 +56,28 @@ function UpdateRow() {
 }
 
 /**
+ * Wave 15: the support line. No email address and no service: the owner takes
+ * the log folder and the exported file to Claude Code.
+ */
+function SupportRow() {
+	return (
+		<div
+			className="flex flex-col gap-1 border-b py-4"
+			data-testid="about-support"
+		>
+			<p className="text-base font-semibold text-foreground">
+				If something breaks
+			</p>
+			<p className="text-sm text-muted-foreground">
+				Logs are kept in <code>%LOCALAPPDATA%\RogueAgent\cline</code>. In
+				Settings, General, Diagnostics, press Export to save a file you can
+				attach. Bring the log folder and that file to Claude Code.
+			</p>
+		</div>
+	);
+}
+
+/**
  * The identity pair from the Build 14 brand package: the Alias R is the
  * signature (Windows icon, taskbar), the operative is its character. An
  * editorial composition on the dark Agent Stage, the same in light and dark,
@@ -105,6 +127,14 @@ export function AboutContent() {
 				icon={AboutMark}
 				meta={
 					<span className="flex items-center gap-2">
+						{appVersion ? (
+							<span
+								className="font-mono text-base text-muted-foreground"
+								data-testid="about-version"
+							>
+								{`Version ${appVersion}`}
+							</span>
+						) : null}
 						<span
 							className="font-mono text-base text-muted-foreground"
 							data-testid="about-build"
@@ -123,6 +153,7 @@ export function AboutContent() {
 			<section className="max-w-344">
 				<IdentityRow />
 				<UpdateRow />
+				<SupportRow />
 				<div className="flex flex-col gap-1 border-b py-4">
 					<p className="text-base font-semibold text-foreground">
 						Built on open source

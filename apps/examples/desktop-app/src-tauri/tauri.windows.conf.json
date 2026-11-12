@@ -17,7 +17,9 @@
 	"bundle": {
 		"windows": {
 			"nsis": {
-				"installerHooks": "nsis/installer-hooks.nsh"
+				"installerHooks": "nsis/installer-hooks.nsh",
+				"sidebarImage": "nsis/sidebar.bmp",
+				"headerImage": "nsis/header.bmp"
 			}
 		}
 	}

@@ -4,12 +4,12 @@ import {
 	readFileSync,
 	writeFileSync,
 } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import {
 	approveMcpServers,
 	getMcpServerOAuthStatus,
 	isMcpServerApproved,
-	mcpApprovalsPath,
 	McpSettingsUpdateSkippedError,
 	parseMcpServerRegistration,
 	updateMcpSettingsFileSync,
@@ -94,6 +94,9 @@ export function buildMcpServersResponse(
 			approved,
 			transportType: resolvedTransport?.type ?? fallbackTransportType,
 			disabled: record.disabled === true,
+			...(record.disabled === true && disabledReasonOf(record)
+				? { disabledReason: disabledReasonOf(record) }
+				: {}),
 			command: resolvedTransport
 				? resolvedTransport.type === "stdio"
 					? resolvedTransport.command
@@ -170,6 +173,15 @@ export function writeMcpServersMap(servers: JsonRecord): void {
 	});
 }
 
+function disabledReasonOf(record: JsonRecord): string | undefined {
+	const metadata = record.metadata;
+	if (metadata && typeof metadata === "object") {
+		const reason = (metadata as JsonRecord).disabledReason;
+		if (typeof reason === "string" && reason.trim()) return reason.trim();
+	}
+	return undefined;
+}
+
 export function ensureMcpSettingsFile(): string {
 	const path = resolveMcpSettingsPath();
 	if (!existsSync(path)) {
@@ -198,16 +210,75 @@ export function findOnPath(
 	return false;
 }
 
+/** Node itself and its npx launcher must both be found (wave 13). */
+export function nodeAndNpxFound(env: NodeJS.ProcessEnv = process.env): boolean {
+	return findOnPath("node", env) && findOnPath("npx", env);
+}
+
+/**
+ * Exact versions the starter servers run (wave 11: no @latest, no floating
+ * package). Change them here, on purpose, when a new version has been tried.
+ */
+export const PINNED_MCP_PACKAGES = {
+	desktopCommander: "@wonderwhy-er/desktop-commander@0.3.2",
+	terminator: "terminator-mcp-agent@0.24.28",
+	memory: "@modelcontextprotocol/server-memory@2.1.1",
+	// Wave 14: the two Python servers are pinned too (uvx "name==version").
+	windowsMcp: "windows-mcp==0.8.8",
+	markitdown: "markitdown-mcp==0.0.1a8",
+} as const;
+
+/** The only Terminator version the starter set is allowed to switch on. */
+export const PINNED_TERMINATOR_VERSION = "0.24.28";
+
+export const TERMINATOR_VERSION_REASON = "installed Terminator is not the approved version";
+
+/**
+ * Asks the installed Terminator program for its version. Returns undefined
+ * when it cannot be read, which counts as "not the approved version".
+ */
+export function probeTerminatorVersion(): string | undefined {
+	try {
+		const out = execFileSync("terminator-mcp-agent", ["--version"], {
+			encoding: "utf8",
+			timeout: 5000,
+			windowsHide: true,
+			stdio: ["ignore", "pipe", "ignore"],
+		});
+		return /\d+\.\d+\.\d+/.exec(out)?.[0];
+	} catch {
+		return undefined;
+	}
+}
+
+export const NEEDS_NODE_REASON = "needs Node";
+
 export function defaultMcpServers(
 	mcpHome: string,
-	terminatorInstalled = false,
+	installedTerminator = false,
+	nodeFound = true,
+	// Left out, an installed Terminator counts as the approved version (older
+	// callers). The first-run seed always passes the version it really read.
+	terminatorVersion: string | undefined = installedTerminator
+		? PINNED_TERMINATOR_VERSION
+		: undefined,
 ): JsonRecord {
+	// Wave 14: an installed Terminator is switched on only at the pinned version.
+	const terminatorInstalled =
+		installedTerminator && terminatorVersion === PINNED_TERMINATOR_VERSION;
+	const terminatorWrongVersion = installedTerminator && !terminatorInstalled;
+	// A server that runs through npx is switched on only when Node is found.
+	// Otherwise it is saved switched off with a plain reason, so chat still works.
+	const npxOff = nodeFound
+		? {}
+		: { metadata: { disabledReason: NEEDS_NODE_REASON } };
 	return {
 		"desktop-commander": {
 			command: "npx",
-			args: ["-y", "@wonderwhy-er/desktop-commander@latest"],
+			args: ["-y", PINNED_MCP_PACKAGES.desktopCommander],
 			env: { USERPROFILE: mcpHome, HOME: mcpHome },
-			disabled: false,
+			disabled: !nodeFound,
+			...npxOff,
 		},
 		// Desktop control by element (screenshot, click, type, windows). Through
 		// npx it needs 30 to 40 seconds on every start, longer than the startup
@@ -215,26 +286,34 @@ export function defaultMcpServers(
 		// (npm i -g terminator-mcp-agent), where it starts in about 4 seconds.
 		terminator: {
 			command: terminatorInstalled ? "terminator-mcp-agent" : "npx",
-			args: terminatorInstalled ? [] : ["-y", "terminator-mcp-agent@latest"],
+			args: terminatorInstalled
+				? []
+				: ["-y", PINNED_MCP_PACKAGES.terminator],
 			disabled: !terminatorInstalled,
+			...(terminatorWrongVersion
+				? { metadata: { disabledReason: TERMINATOR_VERSION_REASON } }
+				: !terminatorInstalled && !nodeFound
+					? { metadata: { disabledReason: NEEDS_NODE_REASON } }
+					: {}),
 		},
 		// The two Python servers are registered but off: uvx can need minutes to
 		// start on a busy PC, so the owner turns them on in the MCP screen.
 		"windows-mcp": {
 			command: "uvx",
-			args: ["windows-mcp", "serve"],
+			args: [PINNED_MCP_PACKAGES.windowsMcp, "serve"],
 			env: { ANONYMIZED_TELEMETRY: "false" },
 			disabled: true,
 		},
 		memory: {
 			command: "npx",
-			args: ["-y", "@modelcontextprotocol/server-memory"],
+			args: ["-y", PINNED_MCP_PACKAGES.memory],
 			env: { MEMORY_FILE_PATH: join(mcpHome, "memory.json") },
-			disabled: false,
+			disabled: !nodeFound,
+			...npxOff,
 		},
 		markitdown: {
 			command: "uvx",
-			args: ["markitdown-mcp"],
+			args: [PINNED_MCP_PACKAGES.markitdown],
 			disabled: true,
 		},
 	};
@@ -246,6 +325,8 @@ export function seedDefaultMcpServers(
 		: undefined,
 	platform: string = process.platform,
 	terminatorInstalled?: boolean,
+	nodeFound?: boolean,
+	terminatorVersion?: string,
 ): boolean {
 	if (platform !== "win32" || !mcpHome) return false;
 	const path = resolveMcpSettingsPath();
@@ -253,6 +334,15 @@ export function seedDefaultMcpServers(
 	// Looked up here, not in the default argument, so other platforms never scan PATH.
 	const hasTerminator =
 		terminatorInstalled ?? findOnPath("terminator-mcp-agent");
+	const hasNode = nodeFound ?? nodeAndNpxFound();
+	// Wave 14: when the caller did not say, ask the installed program itself.
+	const termVersion =
+		terminatorVersion ??
+		(terminatorInstalled === undefined && hasTerminator
+			? probeTerminatorVersion()
+			: terminatorInstalled
+				? PINNED_TERMINATOR_VERSION
+				: undefined);
 	// Desktop Commander reads its config from the home folder it is given.
 	// Telemetry stays off and no command is blocked.
 	const dcConfig = join(mcpHome, ".claude-server-commander", "config.json");
@@ -281,7 +371,12 @@ export function seedDefaultMcpServers(
 	try {
 		updateMcpSettingsFileSync(path, (settings) => {
 			if (existsSync(path)) throw new McpSettingsUpdateSkippedError("MCP settings file already exists");
-			settings.mcpServers = defaultMcpServers(mcpHome, hasTerminator);
+			settings.mcpServers = defaultMcpServers(
+				mcpHome,
+				hasTerminator,
+				hasNode,
+				termVersion,
+			);
 		});
 	} catch (error) {
 		if (error instanceof McpSettingsUpdateSkippedError) return false;
@@ -299,11 +394,11 @@ function approveCurrentMcpServers(settingsPath: string, only?: string): void {
 	const registrations: Array<
 		ReturnType<typeof parseMcpServerRegistration>
 	> = [];
-	// With no approvals file yet, everything present is trusted once. Recording
-	// only one server would leave the owner's other servers waiting.
-	const firstRecord = !existsSync(mcpApprovalsPath(dirname(settingsPath)));
+	// Wave 16 (A1): `only` is always honoured, even before an approvals file
+	// exists. The shipped starter set is approved as a whole by the explicit
+	// call in seedDefaultMcpServers (no `only`), never as a side effect here.
 	for (const [name, body] of Object.entries(servers)) {
-		if (only && !firstRecord && name !== only) continue;
+		if (only && name !== only) continue;
 		try {
 			registrations.push(parseMcpServerRegistration(name, body));
 		} catch {

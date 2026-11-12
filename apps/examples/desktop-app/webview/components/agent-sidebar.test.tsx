@@ -3,6 +3,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { localDay, SPEND_LEDGER_SLOT } from "@/lib/routing/spend-ledger";
+import { formatSpendToday } from "@/lib/routing/spend-today";
 import {
 	AgentSidebar,
 	getSessionOverviewItems,
@@ -1516,7 +1518,7 @@ describe("AgentSidebar project list", () => {
 		);
 	}
 
-	it("opens on project rows with a needs-you dot and today's spend, and no separate Needs you list", async () => {
+	it("opens on project rows with a needs-you dot, and no separate Needs you list", async () => {
 		const failed = {
 			...makeThread("alpha", 1),
 			status: "failed",
@@ -1531,7 +1533,8 @@ describe("AgentSidebar project list", () => {
 		expect(projectRowNames()).toEqual(["alpha", "beta"]);
 		const alpha = container.querySelector('[data-project-row="alpha"]');
 		expect(alpha?.querySelector('[aria-label="1 waiting on you"]')).not.toBeNull();
-		expect(alpha?.textContent).toContain("about $0.42 today");
+		// Spend is one figure for the whole app, not a guess per project.
+		expect(alpha?.textContent).not.toContain("today");
 		const beta = container.querySelector('[data-project-row="beta"]');
 		expect(beta?.querySelector('[role="img"]')).toBeNull();
 		// The per-project dot replaces the flat "Needs you" section here.
@@ -1691,27 +1694,23 @@ describe("AgentSidebar project list", () => {
 		expect(projectRowNames()).toEqual(["beta", "gamma", "alpha"]);
 	});
 
-	it("lights the dot for a run that finished while it was not open", async () => {
+	it("does not call a finished, unopened run \"Needs you\" (wave 8)", async () => {
 		const finished = { ...makeThread("alpha", 1), status: "completed" };
 		const stillRunning = { ...makeThread("beta", 1), status: "running" };
 		await renderProjects([finished, stillRunning], {
 			unread: [finished.id, stillRunning.id],
 		});
 		const alpha = container.querySelector('[data-project-row="alpha"]');
-		expect(alpha?.querySelector('[aria-label="1 waiting on you"]')).not.toBeNull();
-		expect(alpha?.textContent).toContain("Needs you");
+		expect(alpha?.querySelector('[aria-label$="waiting on you"]')).toBeNull();
+		expect(alpha?.textContent).not.toContain("Needs you");
 		const beta = container.querySelector('[data-project-row="beta"]');
 		expect(beta?.querySelector('[aria-label$="waiting on you"]')).toBeNull();
 		expect(beta?.textContent).toContain("Working");
 	});
 
-	it("always shows today's spend, $0.00 when nothing started today", async () => {
-		const yesterday = new Date(Date.now() - 36 * 3600_000).toISOString();
-		await renderProjects([
-			{ ...makeThread("alpha", 1), startedAt: yesterday, totalCostUsd: 0.4 },
-		]);
-		expect(
-			container.querySelector('[data-project-row="alpha"]')?.textContent,
-		).toContain("$0.00 today");
+	it("shows no money in the sidebar (cost lives in the top bar and on the Done card)", async () => {
+		await renderProjects([{ ...makeThread("alpha", 1), totalCostUsd: 0.4 }]);
+		expect(container.querySelector('[data-testid="sidebar-spend-today"]')).toBeNull();
+		expect(container.textContent).not.toMatch(/Spent \$/);
 	});
 });

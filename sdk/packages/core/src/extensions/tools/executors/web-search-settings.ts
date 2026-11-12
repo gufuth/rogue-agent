@@ -49,6 +49,7 @@ const PROVIDERS: ReadonlySet<string> = new Set([
 	"duckduckgo",
 	"brave-api",
 	"searxng",
+	"openrouter",
 ]);
 
 function cleanText(value: unknown): string | null {
@@ -124,7 +125,7 @@ export function saveWebSearchSettings(
 	keyAlreadySet: boolean,
 ): WebSearchSettings {
 	if (!PROVIDERS.has(input.provider)) {
-		throw new Error("Choose one of the three search options.");
+		throw new Error("Choose one of the search options.");
 	}
 	const newKey = cleanText(input.braveApiKey);
 	if (newKey && /\s/.test(newKey)) {

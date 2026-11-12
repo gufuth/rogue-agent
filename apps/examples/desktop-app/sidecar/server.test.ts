@@ -141,7 +141,9 @@ describe("sidecar HTTP origin checks", () => {
 		);
 	});
 
-	it("does not grant approval authority to a spoofed trusted origin", async () => {
+	// Wave 11: a spoofed trusted origin with no secret is now refused outright
+	// (it used to connect without approval authority).
+	it("refuses a spoofed trusted origin that has no secret", async () => {
 		const server = createTestServer();
 		await createHandler()(
 			new Request("http://127.0.0.1:3126/transport", {
@@ -150,9 +152,7 @@ describe("sidecar HTTP origin checks", () => {
 			server,
 		);
 
-		expect(server.upgrade).toHaveBeenCalledWith(expect.any(Request), {
-			data: { canApproveTools: false },
-		});
+		expect(server.upgrade).not.toHaveBeenCalled();
 	});
 });
 

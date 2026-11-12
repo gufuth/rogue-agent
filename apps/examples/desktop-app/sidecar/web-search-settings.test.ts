@@ -73,10 +73,10 @@ describe("web search settings commands", () => {
 
 	it("rejects bad requests in plain words and does not echo the key in errors", () => {
 		expect(() => setWebSearchSettings({ provider: "bing" }, dir, {})).toThrow(
-			/three search options/,
+			/search options/,
 		);
 		expect(() => setWebSearchSettings(undefined, dir, {})).toThrow(
-			/three search options/,
+			/search options/,
 		);
 		expect(() =>
 			setWebSearchSettings({ provider: "searxng", searxngUrl: 5 }, dir, {}),

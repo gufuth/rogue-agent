@@ -91,7 +91,7 @@ describe("web search settings store", () => {
 		).toThrow(/no spaces/);
 		expect(() =>
 			saveWebSearchSettings(dir, { provider: "bing" as never }, false),
-		).toThrow(/three search options/);
+		).toThrow(/search options/);
 		// Removing the key while choosing Brave also needs a key.
 		expect(() =>
 			saveWebSearchSettings(dir, { provider: "brave-api", clearBraveKey: true }, true),

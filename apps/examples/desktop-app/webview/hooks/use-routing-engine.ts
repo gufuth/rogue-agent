@@ -22,6 +22,7 @@ import type {
 	ChatSessionConfig,
 	ChatSessionStatus,
 } from "@/lib/chat-schema";
+import { buildToolPresentation } from "@/components/views/chat/messages/tool-summaries";
 import {
 	getModelProfile,
 	type ModelProfile,
@@ -80,9 +81,20 @@ type Params = {
 	totalCostUsd: number;
 	/** Part of totalCostUsd priced from the catalog (no OpenRouter figure). */
 	estimatedCostUsd?: number;
+	/**
+	 * True while a saved chat is being loaded. The status reads "starting"
+	 * then, but nothing is running: the cost that appears is history, not
+	 * today's spend (wave 13, item 9).
+	 */
+	hydrating?: boolean;
 	setConfig: Dispatch<SetStateAction<ChatSessionConfig>>;
 	sendPrompt: (prompt: string) => Promise<boolean>;
 	abort: () => Promise<void>;
+	/**
+	 * Counts presses of the user's own Stop button (never the app's internal
+	 * aborts). A press cancels any pending takeover or retry (wave 14, item 3).
+	 */
+	userStopGeneration?: number;
 	/**
 	 * Runtime notices about the model layer: its own request retries and
 	 * provider content filters (bugs 5 and 11). Oldest first.
@@ -95,6 +107,20 @@ const BUSY: ReadonlySet<ChatSessionStatus> = new Set([
 	"running",
 	"stopping",
 ]);
+
+/**
+ * True when a tool call in the current turn started and never reported back.
+ * Its outcome is unknown, so a resend could run the same command twice.
+ */
+function toolsInFlightInCurrentTurn(messages: readonly ChatMessage[]): boolean {
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const m = messages[i];
+		if (!m) continue;
+		if (m.role === "user") return false;
+		if (m.role === "tool" && buildToolPresentation(m).inProgress) return true;
+	}
+	return false;
+}
 
 function browserStorage(): Storage | null {
 	try {
@@ -109,7 +135,7 @@ function makeEngine(getSettings: () => RoutingSettings) {
 		store: createSidecarRoutingStore({ storage: browserStorage() }),
 	});
 	const controller = createRoutingController({ log, settings: getSettings });
-	const ledger = createSpendLedger({ storage: browserStorage() });
+	const ledger = createSpendLedger({ storage: browserStorage(), shared: true });
 	return { log, controller, ledger };
 }
 
@@ -123,6 +149,7 @@ export function useRoutingEngine(params: Params) {
 		config,
 		totalCostUsd,
 		estimatedCostUsd,
+		hydrating,
 		providerSignals,
 	} = params;
 	const settings = useSyncExternalStore(
@@ -162,7 +189,20 @@ export function useRoutingEngine(params: Params) {
 
 	// Internal aborts (takeover, spend stop) must not look like a user Stop.
 	const internalAbortRef = useRef(false);
-	const pendingSendRef = useRef<{ prompt: string; model: string } | null>(null);
+	const pendingSendRef = useRef<{
+		prompt: string;
+		model: string;
+		stopGeneration: number;
+		/** Wave 15 (B2): the chat the takeover started in. */
+		sessionId: string;
+	} | null>(null);
+	// Wave 15 (B5): a handoff the runtime did not accept, kept until it is sent.
+	const unsentHandoffRef = useRef<{ prompt: string; sessionId: string } | null>(
+		null,
+	);
+	const userStopGeneration = params.userStopGeneration ?? 0;
+	const userStopGenRef = useRef(userStopGeneration);
+	userStopGenRef.current = userStopGeneration;
 	const handledErrorRef = useRef<string | null>(null);
 	const stallFlaggedRef = useRef<string | null>(null);
 	const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -285,6 +325,23 @@ export function useRoutingEngine(params: Params) {
 		[],
 	);
 
+	// One check for every way a message can reach the model. The Send button,
+	// a retry and a hand-off to another model all ask it, so none can go around
+	// the daily limit. It reads the ledger now, not a value from an earlier render.
+	const spendGateBlocks = useCallback(() => {
+		const limit = settingsRef.current.dailySpendLimitUsd;
+		if (limit === null) return false;
+		const today = ledger.snapshot().todayUsd;
+		if (today < limit) return false;
+		setBanner({
+			kind: "spend",
+			headline: `Daily spending limit reached ($${today.toFixed(2)} of $${limit.toFixed(2)}). Nothing was sent. Raise the limit in Settings > Routing to keep going.`,
+			retry: null,
+			candidates: [],
+		});
+		return true;
+	}, [ledger]);
+
 	const takeOver = useCallback(
 		async (
 			profileId: ModelProfileId,
@@ -302,9 +359,15 @@ export function useRoutingEngine(params: Params) {
 				profileId: profile.profileId,
 			};
 			clearRetryTimer();
+			// Captured before the abort: a Stop pressed from here on cancels this.
+			const stopGenerationAtSchedule = userStopGenRef.current;
 			if (BUSY.has(p.status)) {
 				internalAbortRef.current = true;
 				await p.abort();
+			}
+			if (userStopGenRef.current !== stopGenerationAtSchedule) {
+				internalAbortRef.current = false;
+				return false;
 			}
 			const imageSupport = profile.verifiedCapabilities.imageInput.status;
 			const result = controller.beginTakeover({
@@ -357,6 +420,8 @@ export function useRoutingEngine(params: Params) {
 			pendingSendRef.current = {
 				prompt: result.prompt,
 				model: profile.openRouterModelId,
+				stopGeneration: stopGenerationAtSchedule,
+				sessionId: p.sessionId,
 			};
 			setBanner({
 				kind: "info",
@@ -377,8 +442,50 @@ export function useRoutingEngine(params: Params) {
 		if (!pending || config.model !== pending.model || BUSY.has(status)) return;
 		pendingSendRef.current = null;
 		internalAbortRef.current = false;
-		void sendPrompt(pending.prompt);
-	}, [config.model, sendPrompt, status]);
+		// The takeover belongs to the chat it started in (wave 15, B2).
+		if (pending.sessionId !== paramsRef.current.sessionId) return;
+		// The user pressed Stop after this takeover was scheduled.
+		if (pending.stopGeneration !== userStopGenRef.current) return;
+		if (spendGateBlocks()) return;
+		// Wave 15 (B5): keep the handoff until the runtime accepts it.
+		unsentHandoffRef.current = {
+			prompt: pending.prompt,
+			sessionId: pending.sessionId,
+		};
+		void sendPrompt(pending.prompt).then(
+			(accepted) => {
+				const kept = unsentHandoffRef.current;
+				if (!kept || kept.prompt !== pending.prompt) return;
+				if (accepted) {
+					unsentHandoffRef.current = null;
+					return;
+				}
+				if (paramsRef.current.sessionId !== kept.sessionId) {
+					unsentHandoffRef.current = null;
+					return;
+				}
+				setBanner({
+					kind: "failure",
+					headline:
+						"Switching models did not go through. Your task is unchanged. Try again to send it to the new model.",
+					retry: { delayMs: 0 },
+					candidates: [],
+				});
+			},
+			() => undefined,
+		);
+	}, [config.model, sendPrompt, spendGateBlocks, status]);
+
+	// A takeover or an unsent handoff never follows the person into another chat.
+	useEffect(() => {
+		if (pendingSendRef.current && pendingSendRef.current.sessionId !== sessionId) {
+			pendingSendRef.current = null;
+			internalAbortRef.current = false;
+		}
+		if (unsentHandoffRef.current && unsentHandoffRef.current.sessionId !== sessionId) {
+			unsentHandoffRef.current = null;
+		}
+	}, [sessionId]);
 
 	// Called with no argument (or a click event) by the button: a user retry.
 	// The timer passes "auto" so the log says the app retried (bug 8).
@@ -386,6 +493,24 @@ export function useRoutingEngine(params: Params) {
 		const p = paramsRef.current;
 		if (!p.sessionId) return false;
 		clearRetryTimer();
+		if (spendGateBlocks()) return false;
+		const unsent = unsentHandoffRef.current;
+		if (unsent && unsent.sessionId === p.sessionId) {
+			setBanner(null);
+			const accepted = await p.sendPrompt(unsent.prompt);
+			if (accepted) {
+				unsentHandoffRef.current = null;
+			} else {
+				setBanner({
+					kind: "failure",
+					headline:
+						"Switching models did not go through. Your task is unchanged. Try again to send it to the new model.",
+					retry: { delayMs: 0 },
+					candidates: [],
+				});
+			}
+			return accepted;
+		}
 		const r = controller.recordRetryStarted(
 			p.sessionId,
 			currentRef.current,
@@ -395,7 +520,7 @@ export function useRoutingEngine(params: Params) {
 		if (!r.allowed) return false;
 		setBanner(null);
 		return p.sendPrompt(RETRY_CONTINUATION_PROMPT);
-	}, [clearRetryTimer, controller, refreshEvents]);
+	}, [clearRetryTimer, controller, refreshEvents, spendGateBlocks]);
 
 	// A new run has started, so a failure, "continuing with" or decline banner
 	// no longer describes the session (they used to stay until Dismiss, and
@@ -441,7 +566,7 @@ export function useRoutingEngine(params: Params) {
 								intervalsMs: signal.intervalsMs,
 							}
 						: null;
-				// Build 25: the live "Provider busy" line in the run strip is gone
+				// Build 25: the live "The AI service is busy" line in the run strip is gone
 				// once the resend goes through, so a turn that needed it looked
 				// like any other. Leave one short note; a failure banner wins.
 				if (signal.outcome === "recovered") {
@@ -506,7 +631,7 @@ export function useRoutingEngine(params: Params) {
 			sessionId,
 			current: currentRef.current,
 			error: { message: failureText },
-			toolsInFlight: false,
+			toolsInFlight: toolsInFlightInCurrentTurn(messages),
 			...(attempts
 				? {
 						providerAttempts: {
@@ -628,6 +753,22 @@ export function useRoutingEngine(params: Params) {
 		refreshEvents();
 	}, [clearRetryTimer, controller, refreshEvents, sessionId, status]);
 
+	// A user Stop invalidates a pending takeover and retry timer at once, even
+	// while the takeover's own abort still holds internalAbortRef (wave 14, 3).
+	const seenStopGenRef = useRef(userStopGeneration);
+	useEffect(() => {
+		if (seenStopGenRef.current === userStopGeneration) return;
+		seenStopGenRef.current = userStopGeneration;
+		clearRetryTimer();
+		pendingSendRef.current = null;
+		internalAbortRef.current = false;
+		if (sessionId && !controller.isCancelled(sessionId)) {
+			controller.cancel(sessionId, currentRef.current);
+			setBanner(null);
+			refreshEvents();
+		}
+	}, [clearRetryTimer, controller, refreshEvents, sessionId, userStopGeneration]);
+
 	useEffect(() => clearRetryTimer, [clearRetryTimer]);
 
 	// Calls in other sessions are booked as they finish (spend-booking.ts);
@@ -645,6 +786,10 @@ export function useRoutingEngine(params: Params) {
 		sessionId: null,
 		total: 0,
 	});
+	// Lowering the limit mid-run must apply at once, so it is a dependency.
+	const dailyLimitUsd = settings.dailySpendLimitUsd;
+	const busySeenRef = useRef<Set<string>>(new Set());
+	const [spendHistoryNotSaved, setSpendHistoryNotSaved] = useState(false);
 	useEffect(() => {
 		const owner = costOwnerRef.current;
 		const switched = owner.sessionId !== sessionId;
@@ -654,8 +799,15 @@ export function useRoutingEngine(params: Params) {
 			setSpend(ledger.snapshot());
 			return;
 		}
-		const snap = ledger.observe(sessionId, totalCostUsd, estimatedCostUsd);
+		// A total only counts as today's spend once a run has been seen working
+		// in this window. A reopened chat shows its saved history as a jump, and
+		// that history has no date, so it must never land on today.
+		if (BUSY.has(status) && !hydrating) busySeenRef.current.add(sessionId);
+		const snap = ledger.observe(sessionId, totalCostUsd, estimatedCostUsd, {
+			live: busySeenRef.current.has(sessionId),
+		});
 		setSpend(snap);
+		setSpendHistoryNotSaved(!ledger.isSaving());
 		const limit = settingsRef.current.dailySpendLimitUsd;
 		if (limit !== null && snap.todayUsd >= limit && BUSY.has(status)) {
 			const res = controller.checkSpend(
@@ -678,7 +830,9 @@ export function useRoutingEngine(params: Params) {
 		}
 	}, [
 		controller,
+		dailyLimitUsd,
 		estimatedCostUsd,
+		hydrating,
 		ledger,
 		refreshEvents,
 		sessionId,
@@ -750,6 +904,9 @@ export function useRoutingEngine(params: Params) {
 			sessionId: p.sessionId,
 			current: currentRef.current,
 			signal: null,
+			// Wave 15 (B3): an explicit click is allowed after Stop; the automatic
+			// paths stay blocked.
+			explicitUser: true,
 		});
 		refreshEvents();
 		const target =
@@ -822,6 +979,8 @@ export function useRoutingEngine(params: Params) {
 			setBanner({ kind: "info", headline, retry: null, candidates: [] }),
 		spend,
 		spendBlocked,
+		spendGateBlocks,
+		spendHistoryNotSaved,
 		takeOver,
 		retryNow,
 		offerContinue,

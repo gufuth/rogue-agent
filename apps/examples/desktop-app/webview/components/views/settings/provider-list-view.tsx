@@ -458,7 +458,7 @@ export function ProviderListContent({
 // Provider DETAIL content
 // -----------------------------------------------------------
 
-function ConfigFieldRow({
+export function ConfigFieldRow({
 	field,
 	value,
 	provider,
@@ -478,12 +478,20 @@ function ConfigFieldRow({
 	const valueText = fieldValueToString(value);
 	const isSecret = field.type === "password" || field.secret;
 	const providerKeyUrl = getProviderApiKeyUrl(provider);
+	const baseId = useId();
+	const labelId = `${baseId}-label`;
+	const descriptionId = field.description ? `${baseId}-description` : undefined;
 	return (
 		<div className="grid min-h-18 grid-cols-[minmax(12rem,0.55fr)_minmax(16rem,0.45fr)] items-center gap-6 border-b py-4 max-[900px]:grid-cols-1 max-[900px]:gap-3">
 			<header>
-				<h3 className="text-lg font-semibold text-foreground">{field.label}</h3>
+				<h3 className="text-lg font-semibold text-foreground" id={labelId}>
+						{field.label}
+					</h3>
 				{field.description ? (
-					<p className="mt-1 text-base leading-relaxed text-muted-foreground">
+					<p
+						className="mt-1 text-base leading-relaxed text-muted-foreground"
+						id={descriptionId}
+					>
 						{field.description}
 					</p>
 				) : null}
@@ -507,6 +515,7 @@ function ConfigFieldRow({
 				<div className="flex items-center justify-end">
 					<span className="text-sm text-muted-foreground">{field.label}</span>
 					<Switch
+						aria-describedby={descriptionId}
 						aria-label={field.label}
 						checked={Boolean(value)}
 						onCheckedChange={(checked) => onCommit(checked)}
@@ -514,6 +523,8 @@ function ConfigFieldRow({
 				</div>
 			) : field.type === "select" ? (
 				<select
+					aria-describedby={descriptionId}
+					aria-labelledby={labelId}
 					className="h-9 w-full rounded border border-border bg-background px-3 text-sm text-foreground outline-none focus:ring-1 focus:ring-ring"
 					onChange={(event) => onCommit(event.target.value)}
 					value={valueText}
@@ -531,6 +542,8 @@ function ConfigFieldRow({
 						<LinkIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
 					) : null}
 					<Input
+						aria-describedby={descriptionId}
+						aria-labelledby={labelId}
 						className={EMBEDDED_INPUT_CLASS}
 						onBlur={() => onCommit(valueText)}
 						onChange={(event) => onDraftChange(event.target.value)}

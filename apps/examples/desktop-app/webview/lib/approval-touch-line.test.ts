@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeApprovalTouch } from "./approval-touch-line";
+import { approvalReason, describeApprovalQuestion, describeApprovalTouch } from "./approval-touch-line";
 
 const run = (command: unknown, workspaceRoot = "C:\\work\\proj") =>
 	describeApprovalTouch({
@@ -49,5 +49,49 @@ describe("describeApprovalTouch", () => {
 					"*** Begin Patch\n*** Delete File: old.txt\n*** Update File: b.txt\n*** End Patch",
 			}),
 		).toBe("This will delete old.txt, change b.txt.");
+	});
+
+	it("never prints script fragments in a delete sentence", () => {
+		const line = describeApprovalTouch({
+			toolName: "run_commands",
+			input: {
+				commands: [
+					"Remove-Item -Path (Join-Path $dir 'verify.mjs'), (Join-Path $dir 'x.test.mjs') -Force",
+				],
+			},
+			workspaceRoot: "C:\work\proj",
+		});
+		expect(line).toContain("This will delete");
+		expect(line).toContain("verify.mjs");
+		expect(line).not.toMatch(/[$()]|Join-Path|,,/);
+	});
+
+	it("falls back to plain words when no file can be named", () => {
+		const line = describeApprovalTouch({
+			toolName: "run_commands",
+			input: { commands: ["Remove-Item -Path (Join-Path $dir $name) -Force"] },
+		});
+		expect(line).toBe(
+			"This will delete files. The command works out which ones as it runs.",
+		);
+	});
+});
+
+describe("approval question and reason", () => {
+	it("asks one plain question", () => {
+		expect(describeApprovalQuestion({ toolName: "run_commands", input: { commands: ["python -m http.server"] } })).toBe(
+			"Allow Rogue Agent to start a web server?",
+		);
+		expect(describeApprovalQuestion({ toolName: "run_commands", input: { commands: ["frobnicate"] } })).toBe(
+			"Allow Rogue Agent to run a command on your computer?",
+		);
+	});
+
+	it("shows a reason only when the model gave one", () => {
+		expect(approvalReason({ commands: ["ls"] })).toBeNull();
+		expect(approvalReason({ commands: ["ls"], reason: "Cleaning up the test folder" })).toBe(
+			"Cleaning up the test folder",
+		);
+		expect(approvalReason({ reason: "x".repeat(300) })?.length).toBeLessThanOrEqual(140);
 	});
 });

@@ -635,10 +635,12 @@ export function createBrowserTool(
 			"In full access mode (the default) http, https and file addresses open, including localhost and private networks; guarded mode allows only public http/https. Downloads are blocked. " +
 			"Never submit orders, payments, posts or sign-ins unless the user asked for exactly that. " +
 			"Never type a password: set visible to true so the user can sign in themselves, then continue. " +
+			"When the page needs the user's accounts (a site they are signed in to), set mychrome to true to work in a new tab of their own Chrome; if it reports Chrome is not set up, pass the instructions to the user. In their Chrome, only read and click what the task needs, never change account settings, and never send, post, buy or delete unless they asked for exactly that. " +
+			"Use action find with text to search a long page for a word instead of scrolling. " +
 			"Use screenshot to look at layout, then read_files on the saved path. Use close when finished. " +
 			WEB_TOOL_DESCRIPTION_RULE,
 		inputSchema: zodToJsonSchema(BrowserInputSchema),
-		timeoutMs: timeoutMs * 3,
+		timeoutMs: timeoutMs * 5,
 		retryable: false,
 		maxRetries: 0,
 		execute: async (input, context) => {
@@ -647,8 +649,8 @@ export function createBrowserTool(
 			try {
 				const result = await withTimeout(
 					executor(validated, context),
-					timeoutMs * 2,
-					`Browser action timed out after ${timeoutMs * 2}ms`,
+					timeoutMs * 4,
+					`Browser action timed out after ${timeoutMs * 4}ms`,
 				);
 				return { query, result, success: true };
 			} catch (error) {

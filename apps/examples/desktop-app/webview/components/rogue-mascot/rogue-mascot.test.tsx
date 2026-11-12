@@ -228,7 +228,7 @@ describe("AgentStatus provider retry countdown", () => {
 		delayMs: 3000,
 	};
 	const label =
-		"Provider busy. Waiting 3 s, then retrying (attempt 4 of 6).";
+		"The AI service is busy. Waiting 3 s, then retrying (attempt 4 of 6).";
 
 	afterEach(() => {
 		vi.useRealTimers();
@@ -265,19 +265,19 @@ describe("AgentStatus provider retry countdown", () => {
 
 		await act(async () => vi.advanceTimersByTime(1000));
 		expect(countdownText()).toBe(
-			"Provider busy. Waiting 2 s, then retrying (attempt 4 of 6).",
+			"The AI service is busy. Waiting 2 s, then retrying (attempt 4 of 6).",
 		);
 		await act(async () => vi.advanceTimersByTime(1000));
 		expect(countdownText()).toContain("Waiting 1 s");
 		await act(async () => vi.advanceTimersByTime(1000));
 		expect(countdownText()).toBe(
-			"Provider busy. Retrying (attempt 4 of 6).",
+			"The AI service is busy. Retrying (attempt 4 of 6).",
 		);
 		// At 0 the one timer is gone and the copy never goes negative.
 		expect(vi.getTimerCount()).toBe(baseline - 1);
 		await act(async () => vi.advanceTimersByTime(5000));
 		expect(countdownText()).toBe(
-			"Provider busy. Retrying (attempt 4 of 6).",
+			"The AI service is busy. Retrying (attempt 4 of 6).",
 		);
 	});
 
@@ -415,7 +415,7 @@ describe("AgentStatus still-thinking count-up (build 19)", () => {
 	it("gives way to a provider retry countdown", async () => {
 		vi.useFakeTimers();
 		vi.setSystemTime(10_000);
-		const retryLabel = "Provider busy. Retrying.";
+		const retryLabel = "The AI service is busy. Retrying.";
 		await act(async () =>
 			root.render(
 				<AgentStatus
@@ -490,7 +490,7 @@ describe("AgentStatus", () => {
 	it("gives the wide Working pose its own bay and the live text the right panel", async () => {
 		await act(async () =>
 			root.render(
-				<AgentStatus state="working" workingDetail="Running a tool" />,
+				<AgentStatus state="working" workingDetail="Working on it" />,
 			),
 		);
 		const module = container.querySelector('[data-testid="agent-status"]');
@@ -501,14 +501,14 @@ describe("AgentStatus", () => {
 			'.ra-status-module__content [role="status"]',
 		);
 		expect(live?.getAttribute("aria-live")).toBe("polite");
-		expect(live?.textContent).toContain("Running a tool");
+		expect(live?.textContent).toContain("Working on it");
 	});
 
 	it("shows the away figure while the agent works and the window lost focus, then crossfades back", async () => {
 		vi.useFakeTimers();
 		hasFocus = false;
 		await act(async () =>
-			root.render(<AgentStatus state="working" workingDetail="Running a tool" />),
+			root.render(<AgentStatus state="working" workingDetail="Working on it" />),
 		);
 		// Away only after 8 s of continuous blur.
 		expect(
@@ -534,7 +534,7 @@ describe("AgentStatus", () => {
 		// Away changes the title only; the real step stays in the detail.
 		expect(
 			module?.querySelector('[data-testid="agent-status-detail"]')?.textContent,
-		).toBe("Running a tool");
+		).toBe("Working on it");
 		expect(module?.textContent).not.toContain("The run is still active.");
 		expect(module?.textContent).not.toContain("Working while you are away");
 
@@ -702,7 +702,7 @@ describe("AgentStatus character line (copy integration v2)", () => {
 	it("shows an earned quip only while working", async () => {
 		await act(async () =>
 			root.render(
-				<AgentStatus flavor="The past has paperwork." state="working" workingDetail="Checking commit history." />,
+				<AgentStatus flavor="The past has paperwork." state="working" workingDetail="Checking the saved history." />,
 			),
 		);
 		expect(flavorText()).toBe("The past has paperwork.");
@@ -729,7 +729,7 @@ describe("AgentStatus character line (copy integration v2)", () => {
 	it("cannot be selected or copied with the transcript", async () => {
 		await act(async () =>
 			root.render(
-				<AgentStatus flavor="The past has paperwork." state="working" workingDetail="Checking commit history." />,
+				<AgentStatus flavor="The past has paperwork." state="working" workingDetail="Checking the saved history." />,
 			),
 		);
 		const flavor = container.querySelector('[data-testid="agent-status-flavor"]');
@@ -749,7 +749,7 @@ describe("AgentStatus character line (copy integration v2)", () => {
 		try {
 			await act(async () =>
 				root.render(
-					<AgentStatus flavor="The past has paperwork." onFlavorExposed={exposed} state="working" workingDetail="Checking commit history." />,
+					<AgentStatus flavor="The past has paperwork." onFlavorExposed={exposed} state="working" workingDetail="Checking the saved history." />,
 				),
 			);
 			const flavor = container.querySelector('[data-testid="agent-status-flavor"]');
@@ -773,7 +773,7 @@ describe("AgentStatus character line (copy integration v2)", () => {
 		try {
 			await act(async () =>
 				root.render(
-					<AgentStatus flavor="The past has paperwork." onFlavorExposed={exposed} state="working" workingDetail="Checking commit history." />,
+					<AgentStatus flavor="The past has paperwork." onFlavorExposed={exposed} state="working" workingDetail="Checking the saved history." />,
 				),
 			);
 			await act(async () => {
@@ -796,7 +796,7 @@ describe("AgentStatus character line (copy integration v2)", () => {
 		try {
 			await act(async () =>
 				root.render(
-					<AgentStatus flavor="The past has paperwork." onFlavorExposed={exposed} state="working" workingDetail="Checking commit history." />,
+					<AgentStatus flavor="The past has paperwork." onFlavorExposed={exposed} state="working" workingDetail="Checking the saved history." />,
 				),
 			);
 			await act(async () => {
@@ -811,7 +811,7 @@ describe("AgentStatus character line (copy integration v2)", () => {
 	it("is cut at once when approval arrives", async () => {
 		await act(async () =>
 			root.render(
-				<AgentStatus flavor="The past has paperwork." state="working" workingDetail="Checking commit history." />,
+				<AgentStatus flavor="The past has paperwork." state="working" workingDetail="Checking the saved history." />,
 			),
 		);
 		expect(flavorText()).toBe("The past has paperwork.");
@@ -828,7 +828,7 @@ describe("AgentStatus character line (copy integration v2)", () => {
 					flavor="The past has paperwork."
 					retryCountdown={{ label: "x", wait: { attempt: 1, maxAttempts: 3, delayMs: 5000 }, receivedAt: Date.now() } as never}
 					state="working"
-					workingDetail="Provider busy."
+					workingDetail="The AI service is busy."
 				/>,
 			),
 		);

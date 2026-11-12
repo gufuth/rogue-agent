@@ -30,6 +30,7 @@ import {
 	type SessionAgentRunState,
 } from "@/lib/session-agents";
 import { sessionStatusColor, sessionStatusTone } from "@/lib/session-status";
+import { CHAT_LEVELS, useChatLevel } from "@/lib/chat-level";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
 import {
@@ -49,6 +50,8 @@ type AgentHeaderProps = {
 	onRenameTitle?: (nextTitle: string) => Promise<void> | void;
 	onNewThread?: () => void;
 	onDeleteSession?: () => void;
+	/** Rogue Agent: hands the task to the next model; shown in the overflow menu. */
+	onContinueElsewhere?: () => void;
 	canDeleteSession?: boolean;
 	deletingSession?: boolean;
 	onOpenDiff?: () => void;
@@ -59,6 +62,10 @@ type AgentHeaderProps = {
 	status?: ChatSessionStatus;
 	/** Rogue Agent: live spend vs daily cap, shown in the header. */
 	spendMeter?: ReactNode;
+	/** Rogue Agent: the button that opens and closes the right-hand Progress pane. */
+	progressToggle?: ReactNode;
+	/** Wave 22: the Temporary chat switch. */
+	temporaryToggle?: ReactNode;
 	diff?: {
 		additions: number;
 		deletions: number;
@@ -81,6 +88,7 @@ function AgentHeaderImpl({
 	onRenameTitle,
 	onNewThread,
 	onDeleteSession,
+	onContinueElsewhere,
 	canDeleteSession,
 	deletingSession,
 	onOpenDiff,
@@ -89,6 +97,8 @@ function AgentHeaderImpl({
 	showSessionActions = true,
 	status,
 	spendMeter,
+	progressToggle,
+	temporaryToggle,
 	diff,
 	agentActivity,
 	agents,
@@ -99,8 +109,10 @@ function AgentHeaderImpl({
 	parentSession,
 	onOpenParentSession,
 }: AgentHeaderProps) {
+	const [level, setLevel] = useChatLevel();
 	const [isEditingTitle, setIsEditingTitle] = useState(false);
 	const [titleInput, setTitleInput] = useState("");
+	const [titleError, setTitleError] = useState<string | null>(null);
 	const [titleEditorWidth, setTitleEditorWidth] = useState<number>();
 	const additions = diff?.additions ?? 0;
 	const deletions = diff?.deletions ?? 0;
@@ -127,11 +139,13 @@ function AgentHeaderImpl({
 			setIsEditingTitle(false);
 			return;
 		}
-		setIsEditingTitle(false);
+		setTitleError(null);
 		try {
 			await onRenameTitle(nextTitle);
+			setIsEditingTitle(false);
 		} catch {
-			// Keep the existing title when update fails.
+			// Stay in the editor with what was typed, so nothing is lost.
+			setTitleError("Could not rename this chat. Try again.");
 		}
 	};
 
@@ -144,6 +158,8 @@ function AgentHeaderImpl({
 				showSessionActions ? (
 					<>
 						{spendMeter}
+						{temporaryToggle}
+						{progressToggle}
 						<AgentActivityStatus
 							activity={agentActivity}
 							agents={agents}
@@ -167,7 +183,7 @@ function AgentHeaderImpl({
 								Changes
 							</Button>
 						)}
-						{additions !== 0 && (
+						{hasChanges && (
 							<Button
 								aria-label={`Open diff: ${additions} additions, ${deletions} deletions`}
 								className={cn(
@@ -183,8 +199,10 @@ function AgentHeaderImpl({
 								type="button"
 								variant="secondary"
 							>
-								<span className="text-chart-2">+{additions}</span>
-								<span className="text-destructive">-{deletions}</span>
+								<span className="text-calm-done">+{additions}</span>
+								<span className={deletions > 0 ? "text-calm-fail" : "text-calm-t3"}>
+									-{deletions}
+								</span>
 							</Button>
 						)}
 						{/* A child agent run leads back to its parent instead of starting a
@@ -230,7 +248,7 @@ function AgentHeaderImpl({
 				</span>
 			) : isEditingTitle ? (
 				<form
-					className="m-0 min-w-0 max-w-full"
+					className="relative m-0 min-w-0 max-w-full"
 					onSubmit={(event) => {
 						event.preventDefault();
 						void submitTitle();
@@ -244,16 +262,28 @@ function AgentHeaderImpl({
 						onBlur={() => {
 							void submitTitle();
 						}}
-						onChange={(event) => setTitleInput(event.target.value)}
+						onChange={(event) => {
+							setTitleInput(event.target.value);
+							setTitleError(null);
+						}}
 						onKeyDown={(event) => {
 							if (event.key === "Escape") {
 								event.preventDefault();
 								setTitleInput(threadTitle);
+								setTitleError(null);
 								setIsEditingTitle(false);
 							}
 						}}
 						value={titleInput}
 					/>
+					{titleError ? (
+						<p
+							className="absolute left-0 top-full z-10 mt-0.5 text-xs text-destructive"
+							role="alert"
+						>
+							{titleError}
+						</p>
+					) : null}
 				</form>
 			) : (
 				<button
@@ -292,7 +322,28 @@ function AgentHeaderImpl({
 						<MoreHorizontal className="size-3" />
 					</Button>
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="start" className="w-44">
+				<DropdownMenuContent align="start" className="w-56">
+					{onContinueElsewhere ? (
+						<DropdownMenuItem
+							data-testid="continue-another-model"
+							onClick={onContinueElsewhere}
+							title="Hands this task, with its history, to the next model. Use it if the answer was a refusal or went nowhere."
+						>
+							<span>Continue with another model</span>
+						</DropdownMenuItem>
+					) : null}
+					<p className="px-2 pt-1 text-[11px] text-muted-foreground">How much the chat says</p>
+					{CHAT_LEVELS.map((entry) => (
+						<DropdownMenuItem
+							data-testid={`chat-level-${entry.id}`}
+							key={entry.id}
+							onClick={() => setLevel(entry.id)}
+							title={entry.hint}
+						>
+							<Check aria-hidden="true" className={cn("size-4", level === entry.id ? "opacity-100" : "opacity-0")} />
+							<span>{entry.label}</span>
+						</DropdownMenuItem>
+					))}
 					<DropdownMenuItem
 						className="text-destructive focus:text-destructive"
 						disabled={!canDeleteSession || deletingSession}

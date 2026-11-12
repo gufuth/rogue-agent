@@ -66,10 +66,10 @@ async function click(el: Element | null | undefined) {
 }
 
 describe("WebSearchSettings", () => {
-	it("defaults to the free option and explains each choice in plain words", async () => {
+	it("defaults to the OpenRouter option and explains each choice in plain words", async () => {
 		await render();
 		expect(invoke).toHaveBeenCalledWith("get_web_search_settings");
-		expect(radio("duckduckgo")?.checked).toBe(true);
+		expect(radio("openrouter")?.checked).toBe(true);
 		const text = container.textContent ?? "";
 		expect(text).toContain("Free, no key");
 		expect(text).toContain("Brave API key");
@@ -84,7 +84,7 @@ describe("WebSearchSettings", () => {
 		expect(group?.querySelector("legend")?.textContent).toBe(
 			"Web search provider",
 		);
-		for (const id of ["duckduckgo", "brave-api", "searxng"]) {
+		for (const id of ["openrouter", "duckduckgo", "brave-api", "searxng"]) {
 			const label = container.querySelector<HTMLLabelElement>(
 				`label[for="web-search-${id}"]`,
 			);

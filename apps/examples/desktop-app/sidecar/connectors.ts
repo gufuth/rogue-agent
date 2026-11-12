@@ -188,6 +188,89 @@ export function connectorChannelsPayload(): WebviewConnectorChannelsResponse {
 	return { available, active: listActiveConnectors() };
 }
 
+/** Wave 14: a connect or stop command gets this long, and this much output. */
+const CONNECT_COMMAND_TIMEOUT_MS = 120_000;
+const CONNECT_COMMAND_MAX_BYTES = 1_000_000;
+
+function killProcessTree(pid: number | undefined): void {
+	if (!pid) return;
+	try {
+		if (process.platform === "win32") {
+			// /T takes everything the command started with it.
+			spawn("taskkill", ["/PID", String(pid), "/T", "/F"], {
+				stdio: "ignore",
+				windowsHide: true,
+			}).on("error", () => undefined);
+		} else {
+			process.kill(pid, "SIGKILL");
+		}
+	} catch {
+		// already gone
+	}
+}
+
+export async function runBoundedProcess(
+	launcher: string,
+	childArgs: string[],
+	options: {
+		cwd: string;
+		env: NodeJS.ProcessEnv;
+		timeoutMs?: number;
+		maxBytes?: number;
+	},
+): Promise<{
+	code: number;
+	stdout: string;
+	stderr: string;
+	timedOut: boolean;
+	truncated: boolean;
+}> {
+	const maxBytes = options.maxBytes ?? CONNECT_COMMAND_MAX_BYTES;
+	const child = spawn(launcher, childArgs, {
+		cwd: options.cwd,
+		env: options.env,
+		stdio: ["ignore", "pipe", "pipe"],
+		windowsHide: true,
+	});
+	let stdout = "";
+	let stderr = "";
+	let timedOut = false;
+	let truncated = false;
+	const keep = (current: string, chunk: unknown): string => {
+		if (current.length >= maxBytes) {
+			truncated = true;
+			return current;
+		}
+		const next = current + String(chunk);
+		if (next.length > maxBytes) {
+			truncated = true;
+			return next.slice(0, maxBytes);
+		}
+		return next;
+	};
+	child.stdout?.setEncoding("utf8");
+	child.stderr?.setEncoding("utf8");
+	child.stdout?.on("data", (chunk) => {
+		stdout = keep(stdout, chunk);
+	});
+	child.stderr?.on("data", (chunk) => {
+		stderr = keep(stderr, chunk);
+	});
+	const timer = setTimeout(() => {
+		timedOut = true;
+		killProcessTree(child.pid);
+	}, options.timeoutMs ?? CONNECT_COMMAND_TIMEOUT_MS);
+	try {
+		const code = await new Promise<number>((resolve, reject) => {
+			child.on("error", reject);
+			child.on("close", (exitCode) => resolve(exitCode ?? (timedOut ? 1 : 0)));
+		});
+		return { code: timedOut && code === 0 ? 1 : code, stdout, stderr, timedOut, truncated };
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 async function runCliConnectCommand(
 	workspaceRoot: string,
 	args: string[],
@@ -197,27 +280,19 @@ async function runCliConnectCommand(
 	stderr: string;
 }> {
 	const { launcher, childArgs } = buildCliConnectCommand(workspaceRoot, args);
-	const child = spawn(launcher, childArgs, {
+	const result = await runBoundedProcess(launcher, childArgs, {
 		cwd: workspaceRoot,
 		env: withResolvedClineBuildEnv(process.env),
-		stdio: ["ignore", "pipe", "pipe"],
-		windowsHide: true,
 	});
-	let stdout = "";
-	let stderr = "";
-	child.stdout?.setEncoding("utf8");
-	child.stderr?.setEncoding("utf8");
-	child.stdout?.on("data", (chunk) => {
-		stdout += String(chunk);
-	});
-	child.stderr?.on("data", (chunk) => {
-		stderr += String(chunk);
-	});
-	const code = await new Promise<number>((resolve, reject) => {
-		child.on("error", reject);
-		child.on("close", (exitCode) => resolve(exitCode ?? 0));
-	});
-	return { code, stdout, stderr };
+	if (result.timedOut) {
+		return {
+			code: result.code || 1,
+			stdout: result.stdout,
+			stderr: `${result.stderr}
+The connector command took too long and was stopped.`.trim(),
+		};
+	}
+	return { code: result.code, stdout: result.stdout, stderr: result.stderr };
 }
 
 async function waitForConnectorState(

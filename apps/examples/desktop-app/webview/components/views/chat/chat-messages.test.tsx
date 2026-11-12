@@ -30,6 +30,8 @@ let root: Root;
 beforeEach(() => {
 	resetPacingForTests();
 	Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+	// These tests describe every row and thought; wave 7's default level (Quiet) hides some.
+	window.localStorage.setItem("ra.chatLevel", "everything");
 	HTMLElement.prototype.scrollTo = vi.fn();
 	container = document.createElement("div");
 	document.body.appendChild(container);
@@ -278,7 +280,7 @@ describe("ChatMessages tool disclosures", () => {
 			expect(container.querySelector('[aria-label="Interrupted"]')).not.toBeNull();
 			// While its run is live the same call still reads as running.
 			await renderMessages([tool], { status: "running" });
-			expect(container.textContent ?? "").toContain("Running command");
+			expect(container.textContent ?? "").toContain("Waiting a moment");
 			expect(container.textContent ?? "").not.toContain("Interrupted");
 		},
 	);
@@ -577,9 +579,9 @@ describe("ChatMessages tool disclosures", () => {
 		// One row per call — the multi-file read keeps its own count, and each
 		// edit stands alone; nothing merges across calls.
 		expect(container.querySelectorAll(".cline-chat-tool")).toHaveLength(5);
-		expect(container.textContent).toContain("Read 2 files");
+		expect(container.textContent).toContain("Read: one.ts, two.ts");
 		for (const path of ["one.ts", "two.ts", "three.ts", "four.ts"]) {
-			expect(container.textContent).toContain(`Edited file ${path}`);
+			expect(container.textContent).toContain(`Edited ${path} (+1 -1)`);
 		}
 		expect(container.textContent).not.toContain("·");
 	});
@@ -599,15 +601,26 @@ describe("ChatMessages tool disclosures", () => {
 			},
 		]);
 
-		const trigger = [...container.querySelectorAll("button")].find((element) =>
-			element.textContent?.includes("Ran command bun run test"),
+		// One plain sentence, with the raw command only as a small muted hint.
+		const row = container.querySelector('[data-testid="command-row"]');
+		expect(row?.textContent).toContain("Ran the tests");
+		expect(
+			container.querySelector('[data-testid="command-hint"]')?.textContent,
+		).toBe("bun run test");
+		// The command and its output live in a CLOSED "Technical details" toggle
+		// inside the row, which is itself closed until asked for.
+		await act(async () =>
+			container.querySelector<HTMLButtonElement>("button.cline-chat-tool-trigger, .cline-chat-tool button")?.click(),
 		);
-		expect(trigger).toBeDefined();
-		await act(async () => trigger?.click());
-		expect(container.textContent).toContain("45 tests passed");
+		const tech = container.querySelector<HTMLDetailsElement>(
+			'[data-testid="tech-details"]',
+		);
+		expect(tech?.open).toBe(false);
+		expect(tech?.textContent).toContain("Technical details");
+		expect(tech?.textContent).toContain("45 tests passed");
 	});
 
-	it("pre-expands tool groups that contain edit diffs", async () => {
+	it("keeps edit diffs closed behind Show code", async () => {
 		await renderMessages([
 			{
 				id: "edit-open",
@@ -643,13 +656,18 @@ describe("ChatMessages tool disclosures", () => {
 		const [editBlock, readBlock] = [
 			...container.querySelectorAll(".cline-chat-tool"),
 		];
-		// The edit group's diff panel is visible without a click…
+		// The edit row is one line and its diff stays closed until asked for…
+		expect(editBlock?.textContent).toContain("Edited open.ts (+1 -1)");
+		expect(
+			container.querySelector('[data-testid="file-change-row"]')?.textContent,
+		).toContain("Open changes");
+		expect(editBlock?.textContent).not.toContain("Show code");
 		expect(
 			editBlock
 				?.querySelector(".cline-chat-disclosure-content-motion")
 				?.getAttribute("data-state"),
-		).toBe("open");
-		// …while the read group stays collapsed.
+		).toBe("closed");
+		// …and so does the read group.
 		expect(
 			readBlock
 				?.querySelector(".cline-chat-disclosure-content-motion")
@@ -657,7 +675,7 @@ describe("ChatMessages tool disclosures", () => {
 		).toBe("closed");
 	});
 
-	it("opens a streaming group when an edit diff arrives after mount", async () => {
+	it("does not open a streaming group when an edit diff arrives after mount", async () => {
 		const read: ChatMessage = {
 			id: "stream-read",
 			sessionId: "session-1",
@@ -677,8 +695,7 @@ describe("ChatMessages tool disclosures", () => {
 				?.getAttribute("data-state"),
 		).toBe("closed");
 
-		// The edit call joins the same group mid-stream; the diff should
-		// surface without a click.
+		// The edit call joins the same group mid-stream; the diff stays closed.
 		await renderMessages([
 			read,
 			{
@@ -697,7 +714,7 @@ describe("ChatMessages tool disclosures", () => {
 			[
 				...container.querySelectorAll(".cline-chat-disclosure-content-motion"),
 			].some((panel) => panel.getAttribute("data-state") === "open"),
-		).toBe(true);
+		).toBe(false);
 	});
 
 	it("summarizes spawned teammates and expands their agent IDs", async () => {
@@ -870,9 +887,9 @@ describe("ChatMessages tool disclosures", () => {
 		const labels = [...container.querySelectorAll(".cline-chat-tool")].map(
 			(row) => row.textContent ?? "",
 		);
-		expect(labels[0]).toContain("Read file before.ts");
-		expect(labels[1]).toContain("Edited file change.ts");
-		expect(labels[2]).toContain("Read file after.ts");
+		expect(labels[0]).toContain("Read: before.ts");
+		expect(labels[1]).toContain("Edited change.ts (+1 -1)");
+		expect(labels[2]).toContain("Read: after.ts");
 	});
 
 	it("starts a new tool group after non-tool content", async () => {
@@ -900,8 +917,8 @@ describe("ChatMessages tool disclosures", () => {
 			tool("second", 3),
 		]);
 
-		expect(container.textContent).toContain("Read file first.ts");
-		expect(container.textContent).toContain("Read file second.ts");
+		expect(container.textContent).toContain("Read: first.ts");
+		expect(container.textContent).toContain("Read: second.ts");
 	});
 
 	it("normalizes payload-backed configured subagent names", async () => {
@@ -932,7 +949,7 @@ describe("ChatMessages tool disclosures", () => {
 			),
 		]);
 
-		expect(container.textContent).toContain("Ran 2 commands");
+		expect(container.textContent).toContain("Ran 2 steps");
 		expect(container.textContent?.match(/Spawned agent/g)).toHaveLength(3);
 		expect(container.textContent).not.toContain("subagent_subagent");
 	});
@@ -1088,12 +1105,12 @@ describe("ChatMessages tool disclosures", () => {
 		);
 
 		const restoreButton = container.querySelector<HTMLButtonElement>(
-			'button[aria-label="Restore checkpoint"]',
+			'button[aria-label="Go back to this point"]',
 		);
 		await act(async () => restoreButton?.click());
 
 		expect(onRestoreCheckpoint).not.toHaveBeenCalled();
-		expect(document.body.textContent).toContain("Revert to this checkpoint?");
+		expect(document.body.textContent).toContain("Go back to this point?");
 
 		const confirmButton = [...document.body.querySelectorAll("button")].find(
 			(button) => button.textContent === "Revert",
@@ -1139,7 +1156,7 @@ describe("ChatMessages tool disclosures", () => {
 			{ onRestoreCheckpoint, onSummarized },
 		);
 		const restoreButton = container.querySelector<HTMLButtonElement>(
-			'button[aria-label="Restore checkpoint"]',
+			'button[aria-label="Go back to this point"]',
 		);
 		await act(async () => restoreButton?.click());
 		const pick = [...document.body.querySelectorAll("button")].find((b) =>
@@ -1210,7 +1227,7 @@ describe("ChatMessages tool disclosures", () => {
 		const open = async () => {
 			await act(async () =>
 				container
-					.querySelector<HTMLButtonElement>('button[aria-label="Restore checkpoint"]')
+					.querySelector<HTMLButtonElement>('button[aria-label="Go back to this point"]')
 					?.click(),
 			);
 			await act(async () => {
@@ -2480,7 +2497,7 @@ describe("ChatMessages work collapse", () => {
 			"button.cline-chat-work-trigger",
 		) as HTMLButtonElement | null;
 		expect(trigger?.textContent).toContain(
-			"Worked for 4s and made 2 tool calls",
+			"Worked for 0:04 · Read: bug.ts, edited bug.ts",
 		);
 		expect(trigger?.getAttribute("aria-expanded")).toBe("false");
 		// Collapsed content is lazy: the tool rows do not render until opened.
@@ -2521,7 +2538,7 @@ describe("ChatMessages work collapse", () => {
 		// The line sits outside the toggle button, so the label is unchanged.
 		expect(
 			container.querySelector("button.cline-chat-work-trigger")?.textContent,
-		).toContain("Worked for 4s and made 2 tool calls");
+		).toContain("Worked for 0:04 · Read: bug.ts, edited bug.ts");
 	});
 
 	it("keeps the live run's rows visible while the session is active", async () => {
@@ -2758,18 +2775,19 @@ describe("ChatMessages thinking indicator", () => {
 				[runUser, toolMessage("read_files", { paths: ["a.ts"] }, null)],
 				{ status: "running" },
 			);
-			expect(stripDetail()).toBe("Reading files");
+			expect(strip()).toBeNull(); // the Progress pane says this now
 			await renderMessages(
 				[runUser, toolMessage("mystery_tool", {}, null)],
 				{ status: "running" },
 			);
-			expect(stripDetail()).toBe("Running a tool");
+			expect(strip()).toBeNull(); // the Progress pane says this now
 		});
 
 		it("shows the commit-history line while git log runs", async () => {
 			await renderMessages([runUser, ...warm, gitLog()], { status: "running" });
-			expect(stripDetail()).toBe("Checking commit history.");
-			expect(stripFlavor()).toBe("The past has paperwork.");
+			expect(stripDetail()).toBe("Checking the saved history.");
+			// Wave 8: no joke line mid-run.
+			expect(stripFlavor()).toBeUndefined();
 		});
 
 		it("drops an inspection line the moment its call ends", async () => {
@@ -2783,7 +2801,7 @@ describe("ChatMessages thinking indicator", () => {
 			await renderMessages([runUser, ...warm.slice(0, 2), gitLog()], {
 				status: "running",
 			});
-			expect(stripDetail()).toBe("Checking commit history.");
+			expect(stripDetail()).toBe("Checking the saved history.");
 			expect(stripFlavor()).toBeUndefined();
 			await act(async () => root.unmount());
 			root = createRoot(container);
@@ -2791,15 +2809,15 @@ describe("ChatMessages thinking indicator", () => {
 			await renderMessages([runUser, ...warm, gitLog(T + 11)], {
 				status: "running",
 			});
-			expect(stripDetail()).toBe("Checking commit history.");
+			expect(stripDetail()).toBe("Checking the saved history.");
 			expect(stripFlavor()).toBeUndefined();
 		});
 
 		it("keeps the quip out of the live region and hidden from screen readers", async () => {
 			await renderMessages([runUser, ...warm, gitLog()], { status: "running" });
 			const flavor = container.querySelector('[data-testid="agent-status-flavor"]');
-			expect(flavor?.getAttribute("aria-hidden")).toBe("true");
-			expect(flavor?.closest('[aria-live]')).toBeNull();
+			// Wave 8: the joke line is not shown at all while a run is working.
+			expect(flavor).toBeNull();
 			expect(
 				container.querySelector('[aria-live="polite"]')?.textContent,
 			).not.toContain("paperwork");
@@ -2810,22 +2828,22 @@ describe("ChatMessages thinking indicator", () => {
 			const before = JSON.stringify(messages);
 			await renderMessages(messages, { status: "running" });
 			await expose();
-			expect(stripFlavor()).toBe("The past has paperwork.");
+			// Wave 8: no joke line mid-run.
+			expect(stripFlavor()).toBeUndefined();
 			expect(JSON.stringify(messages)).toBe(before);
 			// Everything outside the status strip is the transcript.
 			const transcript = container.cloneNode(true) as HTMLElement;
 			const cloneStrip = transcript.querySelector('[data-testid="agent-status"]');
-			expect(cloneStrip).not.toBeNull();
 			cloneStrip?.remove();
 			expect(transcript.textContent).toContain("Hello");
 			expect(transcript.textContent).not.toContain("paperwork");
-			expect(window.localStorage.getItem(PACING_KEY)).not.toContain("paperwork");
+			expect(window.localStorage.getItem(PACING_KEY) ?? "").not.toContain("paperwork");
 		});
 
 		it("is fully plain when Character lines is switched off", async () => {
 			window.localStorage.setItem("rogue.characterLines", "off");
 			await renderMessages([runUser, ...warm, gitLog()], { status: "running" });
-			expect(stripDetail()).toBe("Running a command");
+			expect(strip()).toBeNull(); // the Progress pane says this now
 			expect(stripFlavor()).toBeUndefined();
 		});
 
@@ -2834,7 +2852,7 @@ describe("ChatMessages thinking indicator", () => {
 				status: "running",
 				isScheduledRun: true,
 			});
-			expect(stripDetail()).toBe("Checking commit history.");
+			expect(stripDetail()).toBe("Checking the saved history.");
 			expect(stripFlavor()).toBeUndefined();
 		});
 
@@ -2849,7 +2867,7 @@ describe("ChatMessages thinking indicator", () => {
 			await renderMessages([runUser, ...warm, toolMessage("run_commands", call, null)], {
 				status: "running",
 			});
-			expect(stripDetail()).toBe("Running a command");
+			expect(strip()).toBeNull(); // the Progress pane says this now
 			await renderMessages([runUser, ...warm, toolMessage("run_commands", call, failed)], {
 				status: "running",
 			});
@@ -2864,7 +2882,8 @@ describe("ChatMessages thinking indicator", () => {
 				{ status: "running" },
 			);
 			expect(stripDetail()).toBe("Tests passed.");
-			expect(stripFlavor()).toBe("The alibi holds.");
+			// Wave 8: no joke line mid-run.
+			expect(stripFlavor()).toBeUndefined();
 			expect(strip()?.getAttribute("data-mascot-state")).toBe("working");
 		});
 
@@ -2884,15 +2903,17 @@ describe("ChatMessages thinking indicator", () => {
 		it("shows each id once per session, counted only once seen", async () => {
 			const branch = toolMessage("run_commands", { commands: ["git switch -c topic"] }, ok);
 			await renderMessages([runUser, ...warm, branch], { status: "running" });
-			expect(stripDetail()).toBe("Branch created.");
-			expect(stripFlavor()).toBe("Best to keep things compartmentalized.");
+			expect(stripDetail()).toBe("Made a separate copy to work in.");
+			// Wave 8: no joke line mid-run.
+			expect(stripFlavor()).toBeUndefined();
 			await expose();
-			expect(readPacing().views[FLAVORS.branch.id]).toBe(1);
+			// Wave 8: a line that is never shown is never counted.
+			expect(readPacing().views[FLAVORS.branch.id]).toBeUndefined();
 			vi.setSystemTime(T + 60_000 + 5 * 60_000);
 			const again = toolMessage("run_commands", { commands: ["git checkout -b other"] }, ok, T + 20);
 			await renderMessages([runUser, ...warm, branch, again], { status: "running" });
 			// The fact is real and stays; the quip has had its turn.
-			expect(stripDetail()).toBe("Branch created.");
+			expect(stripDetail()).toBe("Made a separate copy to work in.");
 			expect(stripFlavor()).toBeUndefined();
 		});
 
@@ -2900,7 +2921,8 @@ describe("ChatMessages thinking indicator", () => {
 			await renderMessages([runUser, ...warm, gitLog()], { status: "running" });
 			await expose();
 			await renderMessages([runUser, ...warm, gitLog()], { status: "running" });
-			expect(stripFlavor()).toBe("The past has paperwork.");
+			// Wave 8: no joke line mid-run.
+			expect(stripFlavor()).toBeUndefined();
 		});
 
 		it("allows two quips per session at most, 90 s apart", async () => {
@@ -2910,7 +2932,7 @@ describe("ChatMessages thinking indicator", () => {
 			);
 			writePacing(sessionState);
 			await renderMessages([runUser, ...warm, gitLog()], { status: "running" });
-			expect(stripDetail()).toBe("Checking commit history.");
+			expect(stripDetail()).toBe("Checking the saved history.");
 			expect(stripFlavor()).toBeUndefined();
 		});
 
@@ -2930,9 +2952,9 @@ describe("ChatMessages thinking indicator", () => {
 			expect(stripDetail()).toBe("Stopping");
 			await renderMessages([runUser, ...warm, tests], {
 				status: "running",
-				activityLabel: "Provider busy. Retrying (attempt 3 of 6).",
+				activityLabel: "The AI service is busy. Retrying (attempt 3 of 6).",
 			});
-			expect(stripDetail()).toBe("Provider busy. Retrying (attempt 3 of 6).");
+			expect(stripDetail()).toBe("The AI service is busy. Retrying (attempt 3 of 6).");
 			expect(stripFlavor()).toBeUndefined();
 		});
 
@@ -2970,16 +2992,16 @@ describe("ChatMessages thinking indicator", () => {
 				status: "running",
 				workspaceKey: "C:/repo-a",
 			});
-			expect(stripDetail()).toBe("Mapping the codebase.");
+			expect(stripDetail()).toBe("Looking at how the project is laid out.");
 			await act(async () => root.unmount());
 			root = createRoot(container);
 			await renderMessages([runUser, ...warm, tree], {
 				status: "running",
 				workspaceKey: "C:/repo-a",
 			});
-			expect(stripDetail()).toBe("Running a command");
+			expect(strip()).toBeNull(); // the Progress pane says this now
 			await renderMessages([runUser, ...warm, tree], { status: "running" });
-			expect(stripDetail()).toBe("Running a command");
+			expect(strip()).toBeNull(); // the Progress pane says this now
 		});
 
 		it("says Connection restored only on real output after a retry, then resets", async () => {
@@ -2992,7 +3014,7 @@ describe("ChatMessages thinking indicator", () => {
 			};
 			await renderMessages([runUser], {
 				status: "running",
-				activityLabel: "Provider busy. Retrying (attempt 2 of 6).",
+				activityLabel: "The AI service is busy. Retrying (attempt 2 of 6).",
 			});
 			// The label clearing is not proof the resend worked.
 			await renderMessages([runUser], { status: "running" });
@@ -3002,17 +3024,18 @@ describe("ChatMessages thinking indicator", () => {
 				streamingMessageId: "assistant-1",
 			});
 			expect(stripDetail()).toBe("Connection restored.");
-			expect(stripFlavor()).toBe("The line is clear again.");
+			// Wave 8: no joke line mid-run.
+			expect(stripFlavor()).toBeUndefined();
 			await expose();
-			expect(readPacing().restoredDay).not.toBeNull();
 			await act(async () => {
 				vi.advanceTimersByTime(6000);
 			});
-			expect(stripDetail()).toBe("Writing the answer");
+			expect(strip()).toBeNull(); // the Progress pane says this now
 			// A new run never inherits it.
 			const nextUser: ChatMessage = { ...userMessage, id: "user-2", createdAt: T + 30 };
 			await renderMessages([runUser, assistant, nextUser], { status: "running" });
-			expect(stripDetail()).toBe("Thinking");
+			expect(stripDetail()).not.toBe("Connection restored.");
+			expect(stripFlavor()).not.toBe("The line is clear again.");
 		});
 
 		it("says Connection restored at most once a day", async () => {
@@ -3026,13 +3049,13 @@ describe("ChatMessages thinking indicator", () => {
 			};
 			await renderMessages([runUser], {
 				status: "running",
-				activityLabel: "Provider busy. Retrying (attempt 2 of 6).",
+				activityLabel: "The AI service is busy. Retrying (attempt 2 of 6).",
 			});
 			await renderMessages([runUser, assistant], {
 				status: "running",
 				streamingMessageId: "assistant-1",
 			});
-			expect(stripDetail()).toBe("Writing the answer");
+			expect(strip()).toBeNull(); // the Progress pane says this now
 		});
 
 		describe("Done line (S09-04)", () => {
@@ -3045,14 +3068,16 @@ describe("ChatMessages thinking indicator", () => {
 			});
 			const finished = { status: "completed" as const, lastFinishReason: "completed" };
 
-			it("shows only after a clean run of at least two minutes", async () => {
+			// Calm screen (research/ui_calm_and_color_v1.md): the Done card says
+			// the run is finished, so the mascot "I have a result" card is gone
+			// and with it the Done quip.
+			it("no longer draws a mascot card after a clean run of two minutes", async () => {
 				await renderMessages([runUser, ...warm, answer(T + 130_000)], finished);
-				expect(strip()?.getAttribute("data-mascot-state")).toBe("done");
-				expect(stripFlavor()).toBe("You have the last word.");
+				expect(strip()).toBeNull();
 			});
-			it("is plain after a short run", async () => {
+			it("draws no mascot card after a short run either", async () => {
 				await renderMessages([runUser, ...warm, answer(T + 60_000)], finished);
-				expect(strip()?.getAttribute("data-mascot-state")).toBe("done");
+				expect(strip()).toBeNull();
 				expect(stripFlavor()).toBeUndefined();
 			});
 			it("is plain when a tool failed in the run", async () => {
@@ -3074,12 +3099,12 @@ describe("ChatMessages thinking indicator", () => {
 	it("names a pending provider resend in the Working strip", async () => {
 		await renderMessages([userMessage], {
 			status: "running",
-			activityLabel: "Provider busy. Retrying (attempt 3 of 6).",
+			activityLabel: "The AI service is busy. Retrying (attempt 3 of 6).",
 		});
 		expect(strip()?.getAttribute("data-mascot-state")).toBe("working");
 		expect(strip()?.textContent).toContain("Working");
 		expect(stripDetail()).toBe(
-			"Provider busy. Retrying (attempt 3 of 6).",
+			"The AI service is busy. Retrying (attempt 3 of 6).",
 		);
 	});
 
@@ -3099,13 +3124,13 @@ describe("ChatMessages thinking indicator", () => {
 		expect(strip()?.getAttribute("data-mascot-state")).toBe("approval");
 		expect(strip()?.textContent).toContain("Waiting for your approval");
 		expect(
-			container.querySelector(".cline-ui-agent-approval-card"),
+			container.querySelector('[data-testid="approval-card"]'),
 		).not.toBeNull();
 	});
 
 	it("counts the resend wait down only while that wait is the activity label", async () => {
 		const label =
-			"Provider busy. Waiting 8 s, then retrying (attempt 4 of 6).";
+			"The AI service is busy. Waiting 8 s, then retrying (attempt 4 of 6).";
 		const providerRetryCountdown = {
 			wait: {
 				phase: "started" as const,
@@ -3189,15 +3214,25 @@ describe("ChatMessages tool approvals", () => {
 			},
 		);
 
-		const card = container.querySelector(".cline-ui-agent-approval-card");
-		expect(card?.textContent).toContain("execute_command");
-		expect(card?.textContent).toContain('"command": "pwd"');
-
-		const [approve, reject] = card?.querySelectorAll("button") ?? [];
-		await act(async () => approve?.click());
+		const card = container.querySelector('[data-testid="approval-card"]');
+		// A question in plain words; every button says what it does.
+		expect(
+			card?.querySelector('[data-testid="approval-question"]')?.textContent,
+		).toMatch(/^Allow Rogue Agent to .+\?$/);
+		const button = (label: string) =>
+			[...(card?.querySelectorAll("button") ?? [])].find(
+				(b) => b.textContent === label,
+			);
+		// A click in the first moments after the card appears is ignored.
+		await act(async () => button("Yes, do it")?.click());
+		expect(onApprove).not.toHaveBeenCalled();
+		await act(async () => {
+			await new Promise((r) => setTimeout(r, 450));
+		});
+		await act(async () => button("Yes, do it")?.click());
 		expect(onApprove).toHaveBeenCalledWith("req-1");
 
-		await act(async () => reject?.click());
+		await act(async () => button("Don't do it")?.click());
 		expect(onReject).toHaveBeenCalledWith("req-1");
 	});
 
@@ -3417,5 +3452,37 @@ describe("ChatMessages app notes (LIVE_APP_TESTS_7 new bugs 5 and 7)", () => {
 		expect(
 			container.querySelectorAll('.cline-chat-message[data-role="user"]'),
 		).toHaveLength(1);
+	});
+});
+
+describe("ChatMessages try to fix", () => {
+	const failed = (): ChatMessage => ({
+		id: "cmd-fail",
+		sessionId: "session-1",
+		role: "tool",
+		content: JSON.stringify({
+			toolName: "run_commands",
+			input: { commands: ["npm test"] },
+			isError: true,
+			result: { error: "exit 1" },
+		}),
+		createdAt: 1,
+	});
+
+	it("offers one click to ask for another way, once the run has stopped", async () => {
+		const seen: string[] = [];
+		const listener = (e: Event) => seen.push((e as CustomEvent<{ text: string }>).detail.text);
+		window.addEventListener("rogue:send-prompt", listener);
+		await renderMessages([failed()], { status: "completed" });
+		const button = container.querySelector<HTMLButtonElement>('[data-testid="try-to-fix"]');
+		expect(button).not.toBeNull();
+		await act(async () => button?.click());
+		window.removeEventListener("rogue:send-prompt", listener);
+		expect(seen).toEqual(["That step did not work. Try another way."]);
+	});
+
+	it("does not show the button while the run is still going", async () => {
+		await renderMessages([failed()], { status: "running" });
+		expect(container.querySelector('[data-testid="try-to-fix"]')).toBeNull();
 	});
 });

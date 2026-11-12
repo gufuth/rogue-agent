@@ -5,6 +5,7 @@ import {
 	mkdirSync,
 	readdirSync,
 	realpathSync,
+	rmdirSync,
 	rmSync,
 	statSync,
 } from "node:fs";
@@ -17,9 +18,11 @@ import {
 	isAbsolute,
 	join,
 	posix,
+	resolve as resolvePath,
 	sep,
 } from "node:path";
 import { isDeepStrictEqual, promisify } from "node:util";
+import { isCompacting } from "./compaction-ops";
 import type {
 	ClineAccountActionRequest,
 	CoreSettingsSnapshot,
@@ -48,6 +51,9 @@ import {
 	identifyAccount,
 	isModelToolEnabledGlobally,
 	listBackgroundCommands,
+	listListeningServers,
+	readHubPid,
+	stopListeningServer,
 	listHookConfigFiles,
 	listLocalProviders,
 	normalizeOAuthProvider,
@@ -70,6 +76,7 @@ import {
 	saveVoiceInputSettings,
 	setAutoUpdateEnabledGlobally,
 	setMcpServerDisabled,
+	resolveClineDataDir,
 	setTelemetryOptOutGlobally,
 	stopBackgroundCommand,
 	transcribeConfiguredVoiceInput,
@@ -138,12 +145,15 @@ import {
 	writeMediaToolsSettings,
 } from "./media-tools";
 import { getAccessSettingsView, setAccessSettings } from "./access-settings";
+import { setEngineRetry } from "./provider-retry-default";
 import {
 	getToolOutputSettingsView,
 	setToolOutputSettings,
 } from "./tool-output-settings";
 import { spendBreakdown } from "./spend-breakdown";
 import { readProjectNotes, writeProjectNotes } from "./project-notes";
+import { clearBrowserData, getBrowserSettingsView } from "./browser-settings";
+import { memoryCommands } from "./memory-service";
 import { getWebSearchSettingsView, setWebSearchSettings } from "./web-search-settings";
 import {
 	identifyDesktopFeatureFlagsAccount,
@@ -174,10 +184,13 @@ import {
 	cancelProviderOAuthLogin,
 	runCancellableProviderOAuthLogin,
 } from "./oauth-login";
+import { setSpendGuard } from "./spend-guard";
 import {
+	assertSafeSessionId,
 	findArtifactUnderDir,
 	readSessionManifest,
 	rootSessionIdFrom,
+	sessionDeleteTargets,
 	sessionLogPath,
 	sharedSessionDataDir,
 } from "./paths";
@@ -193,6 +206,7 @@ import { appendRoutingEvent, readRoutingEvents } from "./routing-store";
 import { listSessionAgents } from "./session-data/agents";
 import { readSessionHooks } from "./session-data/artifacts";
 import {
+	closeStoreQuietly,
 	compareSessionRecordsByStartedAtDesc,
 	derivePromptFromMessages,
 	normalizeSessionTitle,
@@ -410,8 +424,51 @@ async function getCommandSessionBinding(
 // launch arbitrary local handlers.
 const OPENABLE_URL_PROTOCOLS = new Set(["https:", "http:", "mailto:", "tel:"]);
 
+/**
+ * A path the "Open the result" button may open: absolute, present, and either
+ * a folder or a web page. Nothing else (no programs, scripts or shortcuts) is
+ * ever launched from this button.
+ */
+export function resolveOpenablePath(rawPath: string): string {
+	const trimmed = rawPath.trim();
+	if (!trimmed || !isAbsolute(trimmed)) throw new Error("An absolute path is required.");
+	const resolved = resolvePath(trimmed);
+	if (!existsSync(resolved)) throw new Error(`Not found: ${resolved}`);
+	const isDir = statSync(resolved).isDirectory();
+	if (!isDir && !/\.html?$/i.test(resolved)) {
+		throw new Error("Only a folder or a web page can be opened this way.");
+	}
+	return resolved;
+}
+
 // Fall back to cached rows rather than stall the sidebar on the cloud API.
 const CLOUD_DISCOVERY_BUDGET_MS = 2_000;
+
+/**
+ * Starts the computer's own opener (Explorer, open, xdg-open) and waits only
+ * until it has started. A missing program emits an async "error" event;
+ * without a listener that would end the whole sidecar, so it becomes a plain
+ * message instead. Exit codes are ignored on purpose: explorer.exe reports 1
+ * even when it opened the folder.
+ */
+function launchOpener(command: string, args: string[]): Promise<void> {
+	return new Promise((resolve, reject) => {
+		let child: ReturnType<typeof spawn>;
+		try {
+			child = spawn(command, args, { detached: true, stdio: "ignore" });
+		} catch {
+			reject(new Error("We could not open that on this computer."));
+			return;
+		}
+		child.once("error", () => {
+			reject(new Error("We could not open that on this computer."));
+		});
+		child.once("spawn", () => {
+			child.unref();
+			resolve();
+		});
+	});
+}
 
 function openUrlInDefaultBrowser(url: string): Promise<void> {
 	const platform = process.platform;
@@ -629,6 +686,24 @@ async function getSessionFromSidecarManager(
 	environmentId?: string,
 ): Promise<JsonRecord | undefined> {
 	const store = new SqliteSessionStore();
+	try {
+		return await getSessionFromSidecarManagerWithStore(
+			ctx,
+			sessionId,
+			store,
+			environmentId,
+		);
+	} finally {
+		closeStoreQuietly(store);
+	}
+}
+
+async function getSessionFromSidecarManagerWithStore(
+	ctx: SidecarContext,
+	sessionId: string,
+	store: SqliteSessionStore,
+	environmentId?: string,
+): Promise<JsonRecord | undefined> {
 	const binding = environmentId
 		? getRuntimeBinding(ctx, environmentId)
 		: await findSessionRuntimeBinding(ctx, sessionId);
@@ -677,9 +752,21 @@ async function listSessionsFromSidecarManager(
 	ctx: SidecarContext,
 	limit: number,
 ): Promise<unknown> {
+	const store = new SqliteSessionStore();
+	try {
+		return await listSessionsFromSidecarManagerWithStore(ctx, limit, store);
+	} finally {
+		closeStoreQuietly(store);
+	}
+}
+
+async function listSessionsFromSidecarManagerWithStore(
+	ctx: SidecarContext,
+	limit: number,
+	store: SqliteSessionStore,
+): Promise<unknown> {
 	const max = Math.max(1, Math.floor(limit));
 	const byId = new Map<string, JsonRecord>();
-	const store = new SqliteSessionStore();
 
 	for (const binding of ctx.runtimeBindings.values()) {
 		try {
@@ -966,16 +1053,22 @@ function isTaskWorktreePath(path: string): boolean {
 }
 
 /**
- * Removes a worktree created by `createGitWorktree`, discarding any
- * uncommitted work in it, and deletes its `cline/<id>` branch. Only that
- * generated branch is deleted: if the task switched the worktree to another
- * branch, that branch (and its commits) is kept. Paths outside
+ * Removes a worktree created by `createGitWorktree` and its generated
+ * `cline/<id>` branch, but only when nothing would be lost (wave 9). A
+ * worktree with files that were never saved to a commit, or whose generated
+ * branch holds commits that exist nowhere else, is kept and the reason is
+ * returned so the screen can say so. Git never gets `--force`, and the folder
+ * is never deleted by hand when git declines. Paths outside
  * `~/.cline/worktrees` are left alone. Best-effort: failures are logged.
  */
 async function removeTaskWorktree(
 	ctx: SidecarContext,
 	worktreePath: string,
-): Promise<{ path: string; repoRoot?: string }> {
+): Promise<{
+	path: string;
+	repoRoot?: string;
+	kept?: { path: string; reason: string };
+}> {
 	const git = (args: string[]) =>
 		execFileAsync("git", ["-C", worktreePath, ...args], {
 			encoding: "utf8",
@@ -989,25 +1082,94 @@ async function removeTaskWorktree(
 			"--git-common-dir",
 		]);
 		repoRoot = dirname(commonDir);
+		const unsaved = (await git(["status", "--porcelain"]))
+			.split(/\r?\n/)
+			.filter((line) => line.trim().length > 0).length;
+		if (unsaved > 0) {
+			return {
+				path: worktreePath,
+				repoRoot,
+				kept: {
+					path: worktreePath,
+					reason: `It still has ${unsaved} change${unsaved === 1 ? "" : "s"} that ${unsaved === 1 ? "was" : "were"} not saved.`,
+				},
+			};
+		}
+		// Commits that live only on the generated branch (no other branch and no
+		// remote has them) would vanish with it.
+		const onlyHere = Number(
+			await git([
+				"rev-list",
+				"--count",
+				"HEAD",
+				"--not",
+				`--exclude=${branch}`,
+				"--branches",
+				"--remotes",
+			]).catch(() => "0"),
+		);
+		const branchOnlyHere = Number(
+			await execFileAsync(
+				"git",
+				[
+					"-C",
+					repoRoot,
+					"rev-list",
+					"--count",
+					branch,
+					"--not",
+					`--exclude=${branch}`,
+					"--branches",
+					"--remotes",
+				],
+				{ encoding: "utf8" },
+			)
+				.then((result) => result.stdout.trim())
+				.catch(() => "0"),
+		);
+		const lost = Math.max(onlyHere, branchOnlyHere);
+		if (lost > 0) {
+			return {
+				path: worktreePath,
+				repoRoot,
+				kept: {
+					path: worktreePath,
+					reason: `It has ${lost} commit${lost === 1 ? "" : "s"} that exist nowhere else.`,
+				},
+			};
+		}
 		// Run from the main repo, not from inside the worktree: on Windows a
 		// git process whose working directory is the worktree cannot delete
-		// that folder, so the remove fails and the branch delete never runs.
+		// that folder. No --force: git itself refuses a worktree with changes.
 		await execFileAsync(
 			"git",
-			["-C", repoRoot, "worktree", "remove", "--force", worktreePath],
+			["-C", repoRoot, "worktree", "remove", worktreePath],
 			{ encoding: "utf8" },
 		);
-		await execFileAsync("git", ["-C", repoRoot, "branch", "-D", branch], {
+		await execFileAsync("git", ["-C", repoRoot, "branch", "-d", branch], {
 			encoding: "utf8",
 		}).catch(() => undefined);
+		// The `<id>` folder that held the worktree is only cleared when it is
+		// empty; a non-empty one is left alone.
+		try {
+			rmdirSync(dirname(worktreePath));
+		} catch {
+			// not empty or already gone
+		}
 	} catch (error) {
 		ctx.logger?.error?.("Failed to remove task worktree", {
 			worktreePath,
 			error,
 		});
+		return {
+			path: worktreePath,
+			repoRoot,
+			kept: {
+				path: worktreePath,
+				reason: "It could not be removed safely, so it was left in place.",
+			},
+		};
 	}
-	// The `<id>` directory that held the worktree.
-	removePathIfExists(dirname(worktreePath), { recursive: true });
 	return { path: worktreePath, repoRoot };
 }
 
@@ -1927,6 +2089,19 @@ export async function handleCommand(
 
 	// ── Per-edit changes: list, diff, undo (Rogue Agent recovery) ────
 	if (FILE_CHANGE_COMMANDS.has(command)) {
+		// Undoing edits changes files in the workspace, so it takes the same
+		// lock a checkpoint restore does (wave 9).
+		const sessionId = typeof args?.sessionId === "string" ? args.sessionId : "";
+		if (
+			sessionId &&
+			(command === "file_change_revert" ||
+				command === "file_changes_revert_all")
+		) {
+			const { withSessionWorkspaceLock } = await import("./chat-session");
+			return await withSessionWorkspaceLock(ctx, sessionId, () =>
+				handleFileChangeCommand(command, args),
+			);
+		}
 		return await handleFileChangeCommand(command, args);
 	}
 
@@ -2210,7 +2385,9 @@ export async function handleCommand(
 			null;
 		const runningSessionCount = Array.from(ctx.liveSessions.entries()).filter(
 			([sessionId, session]) =>
-				(session.busy || session.status === "running") &&
+				(session.busy ||
+					session.status === "running" ||
+					isCompacting(sessionId)) &&
 				(session.environmentId ??
 					ctx.sessionEnvironmentIds.get(sessionId) ??
 					LOCAL_ENVIRONMENT_ID) === binding.environmentId,
@@ -2621,42 +2798,48 @@ export async function handleCommand(
 		const binding = await getCommandSessionBinding(ctx, sessionId, args);
 		if (!binding) throw new Error(`Session ${sessionId} not found`);
 		const store = new SqliteSessionStore();
-		const asRecord = (value: unknown): JsonRecord =>
-			value && typeof value === "object" && !Array.isArray(value)
-				? (value as JsonRecord)
-				: {};
-		const existingSession = await binding.sessionManager.get(sessionId);
-		const existing =
-			binding.kind === "local" ? store.get(sessionId) : undefined;
-		const merged: JsonRecord = {
-			...(binding.kind === "local"
-				? asRecord(readSessionManifest(sessionId)?.metadata)
-				: {}),
-			...asRecord(existingSession?.metadata),
-			...asRecord(existing?.metadata),
-		};
-		for (const [key, value] of Object.entries(patch as JsonRecord)) {
-			if (value === null) delete merged[key];
-			else merged[key] = value;
+		try {
+			const asRecord = (value: unknown): JsonRecord =>
+				value && typeof value === "object" && !Array.isArray(value)
+					? (value as JsonRecord)
+					: {};
+			const existingSession = await binding.sessionManager.get(sessionId);
+			const existing =
+				binding.kind === "local" ? store.get(sessionId) : undefined;
+			const merged: JsonRecord = {
+				...(binding.kind === "local"
+					? asRecord(readSessionManifest(sessionId)?.metadata)
+					: {}),
+				...asRecord(existingSession?.metadata),
+				...asRecord(existing?.metadata),
+			};
+			for (const [key, value] of Object.entries(patch as JsonRecord)) {
+				if (value === null) delete merged[key];
+				else merged[key] = value;
+			}
+			const result = await binding.sessionManager.update(sessionId, {
+				metadata: merged,
+			});
+			if (!result.updated) throw new Error(`Session ${sessionId} not found`);
+			// Annotating a session is not session activity. updateSession stamps
+			// updated_at, which clients sort and label rows by, so a pin would
+			// otherwise make an old session look like it just ran.
+			if (binding.kind === "local" && existing?.updatedAt) {
+				store.run("UPDATE sessions SET updated_at = ? WHERE session_id = ?", [
+					existing.updatedAt,
+					sessionId,
+				]);
+			}
+			return merged;
+		} finally {
+			closeStoreQuietly(store);
 		}
-		const result = await binding.sessionManager.update(sessionId, {
-			metadata: merged,
-		});
-		if (!result.updated) throw new Error(`Session ${sessionId} not found`);
-		// Annotating a session is not session activity. updateSession stamps
-		// updated_at, which clients sort and label rows by, so a pin would
-		// otherwise make an old session look like it just ran.
-		if (binding.kind === "local" && existing?.updatedAt) {
-			store.run("UPDATE sessions SET updated_at = ? WHERE session_id = ?", [
-				existing.updatedAt,
-				sessionId,
-			]);
-		}
-		return merged;
 	}
 	if (command === "delete_chat_session" || command === "delete_cli_session") {
 		const sessionId = String(args?.sessionId ?? args?.session_id ?? "").trim();
 		if (!sessionId) throw new Error("session id is required");
+		// Wave 9: one strict check before the id touches any path.
+		assertSafeSessionId(sessionId);
 		const cloud = getCloudSessionManager(ctx);
 		if (cloud.isCloudSession(sessionId)) {
 			await cloud.delete(sessionId);
@@ -2664,133 +2847,123 @@ export async function handleCommand(
 		}
 		ctx.logger?.log("Deleting desktop chat session", { command, sessionId });
 		const store = new SqliteSessionStore();
-		const row = store.get(sessionId);
-		const manifest = readSessionManifest(sessionId);
-		const sessionCwd =
-			row?.cwd?.trim() ||
-			(typeof manifest?.cwd === "string" ? manifest.cwd.trim() : "");
-		const binding = await getCommandSessionBinding(ctx, sessionId, args);
-		let deleted = false;
-		let deleteError: Error | null = null;
 		try {
-			if (binding) {
-				deleted = await binding.sessionManager.delete(sessionId);
-			} else {
-				const backend = await resolveSessionBackend({ backendMode: "local" });
-				const deleteSession = (
-					backend as {
-						deleteSession: (
-							sessionId: string,
-							cascade?: boolean,
-						) => Promise<boolean | { deleted: boolean }>;
-					}
-				).deleteSession.bind(backend);
-				const deleteResult = await deleteSession(sessionId, true);
-				deleted =
-					typeof deleteResult === "boolean"
-						? deleteResult
-						: deleteResult.deleted;
+			const row = store.get(sessionId);
+			const manifest = readSessionManifest(sessionId);
+			const sessionCwd =
+				row?.cwd?.trim() ||
+				(typeof manifest?.cwd === "string" ? manifest.cwd.trim() : "");
+			const binding = await getCommandSessionBinding(ctx, sessionId, args);
+			let deleted = false;
+			let deleteError: Error | null = null;
+			try {
+				if (binding) {
+					deleted = await binding.sessionManager.delete(sessionId);
+				} else {
+					const backend = await resolveSessionBackend({ backendMode: "local" });
+					const deleteSession = (
+						backend as {
+							deleteSession: (
+								sessionId: string,
+								cascade?: boolean,
+							) => Promise<boolean | { deleted: boolean }>;
+						}
+					).deleteSession.bind(backend);
+					const deleteResult = await deleteSession(sessionId, true);
+					deleted =
+						typeof deleteResult === "boolean"
+							? deleteResult
+							: deleteResult.deleted;
+				}
+			} catch (error) {
+				deleteError = error instanceof Error ? error : new Error(String(error));
 			}
-		} catch (error) {
-			deleteError = error instanceof Error ? error : new Error(String(error));
-		}
-		if (binding?.kind !== "ssh" && store.delete(sessionId, true)) {
-			deleted = true;
-		}
-		ctx.liveSessions.delete(sessionId);
-		ctx.sessionEnvironmentIds.delete(sessionId);
-		if (binding?.kind === "ssh") {
-			if (!deleted && deleteError) throw deleteError;
+			if (binding?.kind !== "ssh" && store.delete(sessionId, true)) {
+				deleted = true;
+			}
+			ctx.liveSessions.delete(sessionId);
+			ctx.sessionEnvironmentIds.delete(sessionId);
+			if (binding?.kind === "ssh") {
+				if (!deleted && deleteError) throw deleteError;
+				if (deleted) {
+					broadcastEvent(ctx, "session_deleted", {
+						sessionId,
+						command,
+						deleted: true,
+					});
+				}
+				return deleted;
+			}
+			// Wave 9: only folders and files proven to sit inside the session data
+			// folder are removed; recorded paths from damaged records are skipped.
+			const targets = sessionDeleteTargets(sessionId, [
+				row?.messagesPath,
+				typeof manifest?.messages_path === "string" ? manifest.messages_path : null,
+			]);
+			for (const path of [sessionLogPath(sessionId)]) {
+				if (removePathIfExists(path, { recursive: true })) {
+					deleted = true;
+				}
+			}
+			for (const dir of targets.dirs) {
+				if (removePathIfExists(dir, { recursive: true })) {
+					deleted = true;
+				}
+			}
+			for (const path of targets.files) {
+				if (removePathIfExists(path)) {
+					deleted = true;
+				}
+			}
+			for (const suffix of ["messages.json"]) {
+				const fileName = `${sessionId}.${suffix}`;
+				const found = findArtifactUnderDir(
+					join(sharedSessionDataDir(), rootSessionIdFrom(sessionId)),
+					fileName,
+					4,
+				);
+				if (found && removePathIfExists(found)) {
+					deleted = true;
+				}
+			}
+			if (!deleted && deleteError) {
+				ctx.logger?.error?.("Failed to delete desktop chat session", {
+					sessionId,
+					error: deleteError,
+				});
+				throw deleteError;
+			}
+			ctx.logger?.log("Desktop chat session delete completed", {
+				sessionId,
+				deleted,
+			});
+			// A task worktree goes with its task, unless another session still
+			// lives in (or under) it, e.g. a second thread started while it was
+			// the workspace. Only the exact `<home>/<id>/<repo>` shape qualifies,
+			// since removal also deletes the `<id>` parent directory.
+			const removedWorktree =
+				deleted &&
+				isTaskWorktreePath(sessionCwd) &&
+				!store.list(10_000).some((other) => {
+					const cwd = other.cwd?.trim() ?? "";
+					return cwd === sessionCwd || cwd.startsWith(sessionCwd + sep);
+				})
+					? await removeTaskWorktree(ctx, sessionCwd)
+					: undefined;
 			if (deleted) {
 				broadcastEvent(ctx, "session_deleted", {
 					sessionId,
 					command,
 					deleted: true,
+					removedWorktree: removedWorktree?.kept ? undefined : removedWorktree,
+					keptWorktree: removedWorktree?.kept,
 				});
 			}
 			return deleted;
+		} finally {
+			// Release the database file; an open handle keeps it locked on Windows.
+			closeStoreQuietly(store);
 		}
-		const directoryCandidates = new Set<string>([
-			join(sharedSessionDataDir(), sessionId),
-		]);
-		for (const path of [
-			row?.messagesPath,
-			typeof manifest?.messages_path === "string"
-				? manifest.messages_path
-				: null,
-		]) {
-			if (typeof path === "string" && path.trim().length > 0) {
-				directoryCandidates.add(dirname(path));
-			}
-		}
-		for (const path of [sessionLogPath(sessionId)]) {
-			if (removePathIfExists(path, { recursive: true })) {
-				deleted = true;
-			}
-		}
-		for (const dir of directoryCandidates) {
-			if (removePathIfExists(dir, { recursive: true })) {
-				deleted = true;
-			}
-		}
-		for (const path of [
-			row?.messagesPath,
-			typeof manifest?.messages_path === "string"
-				? manifest.messages_path
-				: null,
-			join(sharedSessionDataDir(), sessionId, `${sessionId}.json`),
-		].filter((v): v is string => typeof v === "string" && v.length > 0)) {
-			if (removePathIfExists(path)) {
-				deleted = true;
-			}
-		}
-		for (const suffix of ["messages.json"]) {
-			const fileName = `${sessionId}.${suffix}`;
-			const found = findArtifactUnderDir(
-				join(sharedSessionDataDir(), rootSessionIdFrom(sessionId)),
-				fileName,
-				4,
-			);
-			if (found && removePathIfExists(found)) {
-				deleted = true;
-			}
-		}
-		if (!deleted && deleteError) {
-			store.close();
-			ctx.logger?.error?.("Failed to delete desktop chat session", {
-				sessionId,
-				error: deleteError,
-			});
-			throw deleteError;
-		}
-		ctx.logger?.log("Desktop chat session delete completed", {
-			sessionId,
-			deleted,
-		});
-		// A task worktree goes with its task, unless another session still
-		// lives in (or under) it, e.g. a second thread started while it was
-		// the workspace. Only the exact `<home>/<id>/<repo>` shape qualifies,
-		// since removal also deletes the `<id>` parent directory.
-		const removedWorktree =
-			deleted &&
-			isTaskWorktreePath(sessionCwd) &&
-			!store.list(10_000).some((other) => {
-				const cwd = other.cwd?.trim() ?? "";
-				return cwd === sessionCwd || cwd.startsWith(sessionCwd + sep);
-			})
-				? await removeTaskWorktree(ctx, sessionCwd)
-				: undefined;
-		// Release the database file; an open handle keeps it locked on Windows.
-		store.close();
-		if (deleted) {
-			broadcastEvent(ctx, "session_deleted", {
-				sessionId,
-				command,
-				deleted: true,
-				removedWorktree,
-			});
-		}
-		return deleted;
 	}
 
 	// ── Workspace file search ─────────────────────────────────────────
@@ -2815,6 +2988,23 @@ export async function handleCommand(
 		}
 		await openUrlInDefaultBrowser(parsed.toString());
 		return { opened: true };
+	}
+
+	// ── Open the finished result (a web page or a folder) ─────────────
+	if (command === "open_local_path") {
+		if (getCommandRuntimeBinding(ctx, args).kind === "ssh") {
+			throw new Error("Opening a remote result on this computer is not available.");
+		}
+		const target = resolveOpenablePath(String(args?.path ?? ""));
+		await launchOpener(
+			process.platform === "win32"
+				? "explorer.exe"
+				: process.platform === "darwin"
+					? "open"
+					: "xdg-open",
+			[target],
+		);
+		return { opened: true, path: target };
 	}
 
 	// ── Cline account ──────────────────────────────────────────────────
@@ -3268,6 +3458,10 @@ export async function handleCommand(
 	if (command === "set_access_settings") {
 		return setAccessSettings(args);
 	}
+	// ── Routing "Automatic retry" switch, live, for the engine's own retry ──
+	if (command === "set_engine_retry") {
+		return setEngineRetry(args);
+	}
 	// ── Tool output: how much of one result the model sees ──
 	if (command === "get_tool_output_settings") {
 		return getToolOutputSettingsView();
@@ -3303,6 +3497,16 @@ export async function handleCommand(
 	}
 	if (command === "set_web_search_settings") {
 		return setWebSearchSettings(args);
+	}
+	if (command.startsWith("memory_")) {
+		const memoryResult = memoryCommands.run(command, args ?? {});
+		if (memoryResult !== undefined) return memoryResult;
+	}
+	if (command === "get_browser_settings") {
+		return getBrowserSettingsView();
+	}
+	if (command === "clear_browser_data") {
+		return clearBrowserData();
 	}
 	if (command === "get_global_settings") {
 		return telemetryView(readGlobalSettings());
@@ -3341,6 +3545,19 @@ export async function handleCommand(
 	}
 	if (command === "stop_connector_channel") {
 		return await stopConnectorChannel(ctx.localWorkspaceRoot, args);
+	}
+
+	// ── Daily spend limit mirrored from the screen (wave 11, item 10) ──
+	if (command === "set_spend_guard") {
+		setSpendGuard({
+			day: String(args?.day ?? ""),
+			todayUsd: Number(args?.todayUsd),
+			dailyLimitUsd:
+				args?.dailyLimitUsd === null || args?.dailyLimitUsd === undefined
+					? null
+					: Number(args.dailyLimitUsd),
+		});
+		return { ok: true };
 	}
 
 	// ── MCP server management ─────────────────────────────────────────
@@ -3626,7 +3843,21 @@ export async function handleCommand(
 
 	// ── Background servers the agent left running ─────────────────────
 	if (command === "list_background_commands") {
-		return { commands: await listBackgroundCommands() };
+		const recorded = await listBackgroundCommands();
+		const roots = await agentProcessRoots();
+		const recordedPids = new Set(recorded.map((c) => c.pid));
+		// Servers found by the machine (any tool, e.g. an MCP tool, may have started them).
+		const found = (await listListeningServers({ roots }))
+			.filter((s) => !s.ancestors.some((pid) => recordedPids.has(pid)))
+			.map((s) => ({
+				id: s.id,
+				pid: s.pid,
+				kind: "left-running" as const,
+				label: `Server on port ${s.ports.join(", ")}: ${s.label}`,
+				startedAtMs: Math.round((Number(s.created) - 621355968000000000) / 10000),
+				logPath: "",
+			}));
+		return { commands: [...recorded, ...found] };
 	}
 	if (command === "stop_background_command") {
 		if (!options?.connection?.data?.canApproveTools) {
@@ -3634,6 +3865,9 @@ export async function handleCommand(
 		}
 		const id = String(args?.id ?? "").trim();
 		if (!id) throw new Error("id is required");
+		if (id.startsWith("listen-")) {
+			return await stopListeningServer(id, { roots: await agentProcessRoots() });
+		}
 		return await stopBackgroundCommand(id);
 	}
 
@@ -3842,4 +4076,10 @@ export async function handleCommand(
 	}
 
 	throw new Error(`unsupported desktop command: ${command}`);
+}
+
+/** The app's own sidecar and the Hub daemon that runs the agent's tools. */
+async function agentProcessRoots(): Promise<number[]> {
+	const hub = await readHubPid(resolveClineDataDir());
+	return hub ? [process.pid, hub] : [process.pid];
 }

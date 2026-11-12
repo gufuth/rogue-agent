@@ -40,7 +40,8 @@ export function TokenUsageRing({
 }: {
 	usage: AgentContextUsageData & { totalCost?: number };
 }) {
-	const chip = formatUsageChip(usage);
+	// The "92% left" text moved to the Progress pane as a plain word; only the ring stays here.
+	const chip: string | null = null;
 	return (
 		<AgentContextUsage usage={usage} costLabel={formatCostUsd(usage.totalCost)}>
 			{({ triggerLabel, ring, details }) => (

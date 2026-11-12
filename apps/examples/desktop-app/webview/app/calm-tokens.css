@@ -1,0 +1,221 @@
+/*
+ * Calm colour system for the run screens (research/ui_calm_and_color_v1.md).
+ * Greys carry everything routine. Colour is rationed: each accent has ONE job
+ * and anything not on this list stays grey. This is the only file that holds
+ * raw colour values for these screens; components use the classes below
+ * (text-calm-live, bg-calm-s2, border-calm-line ...). calm-tokens.test.ts
+ * checks contrast and that no component reaches for a raw colour.
+ *
+ *   live   blue    working now: the current step, progress, the one main button
+ *   ask    amber   waiting on the person: approval, stuck warning
+ *   done   green   finished OK: the Done tick and added lines
+ *   fail   red     a failure that is STILL a problem at the end of the run
+ *   think  violet  the agent's reasoning and plans, always muted-size
+ */
+:root {
+	/* One text unit that follows the app zoom. The zoom sets the root font size
+	   (15px by default), so 13 * --calm-u is 13px at the default and grows with it. */
+	--calm-u: calc(1rem / 15);
+	--calm-s0: oklch(0.985 0.004 255);
+	--calm-s1: oklch(0.965 0.006 255);
+	--calm-s2: oklch(0.935 0.008 255);
+	--calm-line: oklch(0.86 0.01 255);
+	--calm-t1: oklch(0.22 0.012 255);
+	--calm-t2: oklch(0.38 0.014 255);
+	--calm-t3: oklch(0.46 0.014 255);
+	--calm-live: oklch(0.5 0.17 255);
+	--calm-ask: oklch(0.5 0.12 70);
+	--calm-done: oklch(0.45 0.12 155);
+	--calm-fail: oklch(0.5 0.19 25);
+	--calm-think: oklch(0.48 0.14 300);
+}
+
+.dark {
+	--calm-s0: oklch(0.17 0.012 255);
+	--calm-s1: oklch(0.21 0.013 255);
+	--calm-s2: oklch(0.25 0.014 255);
+	--calm-line: oklch(0.31 0.014 255);
+	--calm-t1: oklch(0.94 0.005 255);
+	--calm-t2: oklch(0.76 0.012 255);
+	--calm-t3: oklch(0.65 0.014 255); /* spec said 0.62; 4.4:1 on surface-2, so raised */
+	--calm-live: oklch(0.74 0.13 250);
+	--calm-ask: oklch(0.82 0.13 80);
+	--calm-done: oklch(0.78 0.14 155);
+	--calm-fail: oklch(0.72 0.16 25);
+	--calm-think: oklch(0.74 0.1 300);
+}
+
+@theme inline {
+	--color-calm-s0: var(--calm-s0);
+	--color-calm-s1: var(--calm-s1);
+	--color-calm-s2: var(--calm-s2);
+	--color-calm-line: var(--calm-line);
+	--color-calm-t1: var(--calm-t1);
+	--color-calm-t2: var(--calm-t2);
+	--color-calm-t3: var(--calm-t3);
+	--color-calm-live: var(--calm-live);
+	--color-calm-ask: var(--calm-ask);
+	--color-calm-done: var(--calm-done);
+	--color-calm-fail: var(--calm-fail);
+	--color-calm-think: var(--calm-think);
+}
+
+@keyframes calm-pulse {
+	0%,
+	100% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0.45;
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.calm-pulse {
+		animation: calm-pulse 1.6s ease-in-out infinite;
+	}
+}
+
+/*
+ * Sidebar session dots (wave 5). The shared session row paints its own
+ * pink / yellow / blue dots; inside the sidebar they wear the job colours:
+ * working = blue, needs you = amber, finished and unread = green.
+ */
+.ra-sidebar .bg-pink-500 {
+	background-color: var(--calm-live);
+}
+.ra-sidebar .bg-yellow-400 {
+	background-color: var(--calm-ask);
+}
+.ra-sidebar .bg-blue-500 {
+	background-color: var(--calm-done);
+}
+
+/*
+ * Quieter chat text (wave 5, research/ui_calm_and_color_v2_right_pane.md).
+ * Narration is 13 px text-2; only the final answer is 14 px text-1. Tool rows
+ * 12.5 px text-2; meta (Thought for, Worked for, Technical details) 12 px
+ * text-3. Code chips sit on surface-2 with no bright border. A doubled class
+ * keeps these ahead of the shared chat stylesheet whatever the import order.
+ */
+[data-ra-voice="narration"] .cline-markdown,
+[data-ra-voice="narration"] .cline-markdown :is(p, li) {
+	color: var(--calm-t2);
+	font-size: calc(13 * var(--calm-u));
+	line-height: 1.55;
+}
+[data-ra-voice="answer"] .cline-markdown,
+[data-ra-voice="answer"] .cline-markdown :is(p, li) {
+	color: var(--calm-t1);
+	font-size: calc(13.5 * var(--calm-u));
+	line-height: 1.6;
+}
+[data-ra-voice] .cline-markdown {
+	max-width: 68ch;
+}
+[data-ra-voice] .cline-markdown [data-streamdown="inline-code"] {
+	background: var(--calm-s2);
+	border: 0;
+	color: var(--calm-t2);
+	font-size: calc(12 * var(--calm-u));
+}
+.cline-chat-tool-trigger.cline-chat-tool-trigger {
+	color: var(--calm-t2);
+	font-size: calc(12.5 * var(--calm-u));
+	font-weight: 400;
+}
+.cline-chat-tool-trigger.cline-chat-tool-trigger[data-status="error"] {
+	color: var(--calm-fail);
+}
+.cline-chat-reasoning-trigger.cline-chat-reasoning-trigger,
+.cline-chat-work-trigger.cline-chat-work-trigger {
+	color: var(--calm-t3);
+	font-size: calc(12 * var(--calm-u));
+	font-weight: 400;
+}
+.cline-chat-thinking-icon.cline-chat-thinking-icon {
+	color: var(--calm-think);
+	height: 14px;
+	width: 14px;
+}
+.cline-chat-tool-diff [data-diff="additions"] {
+	color: var(--calm-done);
+}
+.cline-chat-tool-diff [data-diff="deletions"] {
+	color: var(--calm-fail);
+}
+
+/*
+ * Wave 6 (research/ui_calm_and_color_v3_fixes.md).
+ * Final answer: headings 14 px semibold, table text 12.5 px, code blocks 12 px
+ * text-2. Answer body stays 13.5 px text-1. The jump-to-latest arrow sits at
+ * the bottom right of the chat column instead of in the middle of the text.
+ */
+[data-ra-voice="answer"] .cline-markdown,
+[data-ra-voice="answer"] .cline-markdown :is(p, li) {
+	font-size: calc(13.5 * var(--calm-u));
+}
+[data-ra-voice] .cline-markdown :is(h1, h2, h3, h4, h5, h6) {
+	color: var(--calm-t1);
+	font-size: calc(14 * var(--calm-u));
+	font-weight: 600;
+	line-height: 1.4;
+	margin-block: 0.9em 0.35em;
+}
+[data-ra-voice] .cline-markdown [data-streamdown="table"],
+[data-ra-voice] .cline-markdown [data-streamdown="table"] :is(th, td) {
+	font-size: calc(12.5 * var(--calm-u));
+	line-height: 1.45;
+}
+[data-ra-voice] .cline-markdown [data-streamdown="code-block"],
+[data-ra-voice] .cline-markdown [data-streamdown="code-block"] :is(code, pre, span) {
+	color: var(--calm-t2);
+	font-size: calc(12 * var(--calm-u));
+}
+.cline-message-scroller-button.cline-message-scroller-button {
+	inset-inline-start: auto;
+	inset-inline-end: 0.75rem;
+	bottom: 0.75rem;
+	transform: none;
+	width: 2rem;
+	height: 2rem;
+}
+.cline-chat-tool-diff.cline-chat-tool-diff [data-diff="additions"] {
+	color: var(--calm-done);
+}
+.cline-chat-tool-diff.cline-chat-tool-diff [data-diff="deletions"] {
+	color: var(--calm-fail);
+}
+
+/*
+ * Wave 7 humanize pass: one disclosure style in the pane and the chat's own
+ * folds: a single small chevron, same left edge, 12 px, no filled triangle.
+ */
+[data-testid="run-progress-bar"] summary,
+[data-testid="final-details"] summary,
+[data-testid="tech-details"] summary,
+[data-testid="turn-usage-details"] summary {
+	list-style: none;
+	font-size: calc(12 * var(--calm-u));
+}
+[data-testid="run-progress-bar"] summary::-webkit-details-marker,
+[data-testid="final-details"] summary::-webkit-details-marker,
+[data-testid="tech-details"] summary::-webkit-details-marker,
+[data-testid="turn-usage-details"] summary::-webkit-details-marker {
+	display: none;
+}
+[data-testid="run-progress-bar"] summary::before,
+[data-testid="final-details"] summary::before,
+[data-testid="tech-details"] summary::before,
+[data-testid="turn-usage-details"] summary::before {
+	content: "\203A";
+	display: inline-block;
+	width: 12px;
+	margin-right: 4px;
+}
+[data-testid="run-progress-bar"] details[open] > summary::before,
+[data-testid="final-details"][open] > summary::before,
+[data-testid="tech-details"][open] > summary::before,
+[data-testid="turn-usage-details"][open] > summary::before {
+	transform: rotate(90deg);
+}

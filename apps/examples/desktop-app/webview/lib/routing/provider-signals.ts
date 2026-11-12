@@ -43,7 +43,7 @@ export function readProviderSignal(metadata: unknown): ProviderSignalBody | null
 
 /**
  * The note left in the chat after the model layer resent a request on its own
- * and it went through (Build 25), e.g. "Provider busy, retried automatically.
+ * and it went through (Build 25), e.g. "The AI service is busy, retried automatically.
  * It went through on the 3rd try."
  */
 export function providerRetryRecoveredNote(attempts: number): string {
@@ -58,7 +58,7 @@ export function providerRetryRecoveredNote(attempts: number): string {
 				: n % 10 === 3
 					? "rd"
 					: "th";
-	return `Provider busy, retried automatically. It went through on the ${n}${suffix} try.`;
+	return `The AI service is busy, retried automatically. It went through on the ${n}${suffix} try.`;
 }
 
 const seconds = (ms: number) =>

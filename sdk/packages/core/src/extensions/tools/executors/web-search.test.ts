@@ -6,6 +6,8 @@ import { DDG_SAMPLE_HTML } from "./__fixtures__/ddg-sample";
 import { type HostResolver, WebSourceLedger } from "./web-safety";
 import {
 	createWebSearchExecutor,
+	openRouterErrorMessage,
+	parseOpenRouterSearchJson,
 	braveApiErrorMessage,
 	parseBraveApiJson,
 	parseBraveHtml,
@@ -348,6 +350,77 @@ describe("Brave Search API route", () => {
 		expect(parseBraveApiJson(apiBody)).toEqual([
 			{ title: "Tauri CSP", url: "https://v2.tauri.app/security/csp/", snippet: "Content security policy" },
 		]);
+	});
+});
+
+describe("OpenRouter web search route", () => {
+	const fakeKey = ["or", "test", String(Date.now())].join("-");
+	const access = () => ({ apiKey: fakeKey, baseUrl: "https://openrouter.ai/api/v1" });
+	const body = JSON.stringify({
+		choices: [
+			{
+				message: {
+					content: "done",
+					annotations: [
+						{ type: "url_citation", url_citation: { url: "https://v2.tauri.app/security/csp/", title: "Tauri <b>CSP</b>", content: "Content <b>security</b> policy" } },
+						{ type: "url_citation", url_citation: { url: "https://v2.tauri.app/security/csp/", title: "dupe", content: "" } },
+						{ type: "url_citation", url_citation: { url: "javascript:alert(1)", title: "bad", content: "" } },
+					],
+				},
+			},
+		],
+	});
+
+	it("is the automatic choice when there is an OpenRouter key but no Brave key", async () => {
+		const seen: { url: string; headers: Record<string, string>; body: string }[] = [];
+		const impl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+			seen.push({ url: String(input), headers: init?.headers as Record<string, string>, body: String(init?.body) });
+			return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+		});
+		const exec = createWebSearchExecutor({ fetchImpl: impl, braveApiKey: () => undefined, openRouterAccess: access });
+		const out = await exec("tauri csp", 3, ctx());
+		expect(seen[0]?.url).toBe("https://openrouter.ai/api/v1/chat/completions");
+		expect(seen[0]?.headers.Authorization).toBe(`Bearer ${fakeKey}`);
+		const sent = JSON.parse(seen[0]!.body);
+		expect(sent.tools[0].type).toBe("openrouter:web_search");
+		expect(sent.tools[0].parameters.max_results).toBe(3);
+		expect(out).toContain("Provider: OpenRouter web search");
+		expect(out).toContain("Results: 1");
+		expect(out).toContain("Tauri CSP");
+		expect(out).not.toContain("javascript:");
+		expect(out).not.toContain(fakeKey);
+	});
+
+	it("a Brave key still wins when nothing is chosen", async () => {
+		const impl = vi.fn(async (..._args: unknown[]) => new Response(JSON.stringify({ web: { results: [] } }), { status: 200 }));
+		const exec = createWebSearchExecutor({ fetchImpl: impl, braveApiKey: () => "brave-key", openRouterAccess: access });
+		await exec("x", undefined, ctx()).catch(() => undefined);
+		expect(String(impl.mock.calls[0]?.[0])).toContain("api.search.brave.com");
+	});
+
+	it("says so in plain words on a bad key, no credit or a rate limit, without the key", async () => {
+		for (const status of [401, 402, 429]) {
+			const impl = vi.fn(async () => new Response("{}", { status }));
+			const exec = createWebSearchExecutor({ provider: "openrouter", fetchImpl: impl, openRouterAccess: access });
+			const err = (await exec("x", undefined, ctx()).catch((e: Error) => e)) as Error;
+			expect(err.message).toBe(openRouterErrorMessage(status));
+			expect(err.message).not.toContain(fakeKey);
+		}
+		expect(openRouterErrorMessage(402)).toContain("credit");
+	});
+
+	it("asks for a key when openrouter is chosen but none is saved", async () => {
+		const exec = createWebSearchExecutor({ provider: "openrouter", openRouterAccess: () => undefined });
+		await expect(exec("x", undefined, ctx())).rejects.toThrow(/no OpenRouter key/);
+	});
+
+	it("parses citations and surfaces an error body", () => {
+		expect(parseOpenRouterSearchJson(body)).toEqual([
+			{ title: "Tauri CSP", url: "https://v2.tauri.app/security/csp/", snippet: "Content security policy" },
+		]);
+		expect(parseOpenRouterSearchJson(JSON.stringify({ choices: [{ message: { content: "x" } }] }))).toEqual([]);
+		expect(() => parseOpenRouterSearchJson(JSON.stringify({ error: { message: "nope" } }))).toThrow(/nope/);
+		expect(() => parseOpenRouterSearchJson("<html>")).toThrow(/did not return JSON/);
 	});
 });
 

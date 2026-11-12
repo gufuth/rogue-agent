@@ -1264,6 +1264,48 @@ describe("first-send connection updates", () => {
 		}
 	});
 
+	it("wave 13: staged attachments are removed when listing the queue fails", async () => {
+		const { ctx, send, sessionId } = createContext();
+		const previousSessionDataDir = process.env.CLINE_SESSION_DATA_DIR;
+		const testSessionDataDir = join(
+			tmpdir(),
+			`cline-desktop-attachments-w13-${Date.now()}`,
+		);
+		try {
+			process.env.CLINE_SESSION_DATA_DIR = testSessionDataDir;
+			let staged: string | undefined;
+			const manager = localSessionManager(ctx) as unknown as {
+				send: typeof send;
+				pendingPrompts: { list: (input: unknown) => Promise<unknown[]> };
+			};
+			manager.send = vi.fn(async (input?: unknown) => {
+				staged = (input as { userFiles?: string[] }).userFiles?.[0];
+				return undefined;
+			}) as unknown as typeof send;
+			manager.pendingPrompts = {
+				list: vi.fn(async () => {
+					throw new Error("list failed");
+				}),
+			};
+			await handleChatSessionCommand(ctx, {
+				action: "send",
+				sessionId,
+				prompt: "queued with file",
+				delivery: "queue",
+				attachments: { userFiles: [{ name: "notes.txt", content: "hello" }] },
+			});
+			expect(staged).toBeTruthy();
+			expect(existsSync(staged ?? "")).toBe(false);
+		} finally {
+			if (previousSessionDataDir === undefined) {
+				delete process.env.CLINE_SESSION_DATA_DIR;
+			} else {
+				process.env.CLINE_SESSION_DATA_DIR = previousSessionDataDir;
+			}
+			rmSync(testSessionDataDir, { recursive: true, force: true });
+		}
+	});
+
 	it("deletes materialized attachments when a queued prompt is removed", async () => {
 		const { ctx, send, sessionId } = createContext();
 		const previousSessionDataDir = process.env.CLINE_SESSION_DATA_DIR;
@@ -2626,6 +2668,188 @@ describe("/compact", () => {
 	});
 });
 
+describe("wave 15, item 4: Stop cancels /compact", () => {
+	function compactContext() {
+		const sessionId = "compact-stop-session";
+		const wsSend = vi.fn();
+		const updateSessionCompactionState = vi.fn(async () => ({ updated: true }));
+		const stop = vi.fn(async () => undefined);
+		const abort = vi.fn(async () => undefined);
+		const ctx = {
+			liveSessions: new Map([
+				[
+					sessionId,
+					{
+						config: { provider: "cline", model: "test-model" },
+						messages: [],
+						promptsInQueue: [],
+						busy: false,
+						startedAt: Date.now(),
+						status: "idle",
+					},
+				],
+			]),
+			restoringWorkspacePaths: new Set(),
+			streamIndices: new Map(),
+			wsClients: new Set([{ send: wsSend }]),
+			...localRuntimeContext(
+				{
+					send: vi.fn(),
+					stop,
+					abort,
+					get: vi.fn(async () => ({ status: "idle" })),
+					readMessages: vi.fn(async () => [
+						{ role: "user", content: "first prompt" },
+						{ role: "assistant", content: "first response" },
+					]),
+					updateSessionCompactionState,
+					pendingPrompts: { list: vi.fn(async () => []) },
+				},
+				{ sessionIds: [sessionId] },
+			),
+		} as unknown as SidecarContext;
+		const outputs = () =>
+			wsSend.mock.calls
+				.map(([encoded]) => JSON.parse(String(encoded)) as { event: { name: string; payload: Record<string, unknown> } })
+				.filter((m) => m.event.name === "chat_command_output")
+				.map((m) => m.event.payload);
+		return { ctx, sessionId, updateSessionCompactionState, outputs };
+	}
+
+	async function startSlowCompact() {
+		let seenSignal: AbortSignal | undefined;
+		let release: () => void = () => undefined;
+		const compact = vi.fn(async (input: { abortSignal: AbortSignal }) => {
+			seenSignal = input.abortSignal;
+			await new Promise<void>((resolve) => {
+				release = resolve;
+				input.abortSignal.addEventListener("abort", () => resolve());
+			});
+			return { messages: [{ role: "user", content: "summary" }] };
+		});
+		createContextCompactionPrepareTurnMock.mockReturnValueOnce(compact);
+		const c = compactContext();
+		const sending = handleChatSessionCommand(c.ctx, {
+			action: "send",
+			sessionId: c.sessionId,
+			prompt: "/compact",
+		});
+		for (let i = 0; i < 20 && !seenSignal; i += 1) await Promise.resolve();
+		return { ...c, sending, getSignal: () => seenSignal, release: () => release() };
+	}
+
+	it("Stop aborts a running compaction and the result is not saved", async () => {
+		const run = await startSlowCompact();
+		expect(run.getSignal()).toBeDefined();
+		await handleChatSessionCommand(run.ctx, { action: "stop", sessionId: run.sessionId });
+		await run.sending;
+		expect(run.getSignal()?.aborted).toBe(true);
+		expect(run.updateSessionCompactionState).not.toHaveBeenCalled();
+		expect(run.outputs().some((o) => String(o.text).includes("stopped"))).toBe(true);
+	});
+
+	it("Abort and Reset cancel it too, and a running compaction counts as running", async () => {
+		const run = await startSlowCompact();
+		const { isCompacting } = await import("./compaction-ops");
+		expect(isCompacting(run.sessionId)).toBe(true);
+		await handleChatSessionCommand(run.ctx, { action: "abort", sessionId: run.sessionId });
+		await run.sending;
+		expect(run.getSignal()?.aborted).toBe(true);
+		expect(isCompacting(run.sessionId)).toBe(false);
+		expect(run.updateSessionCompactionState).not.toHaveBeenCalled();
+	});
+});
+
+describe("wave 17, A3: Stop that lands while /compact is saving", () => {
+	const previousState = { version: 1, marker: "previous" };
+	function savingContext(opts: { previous: unknown }) {
+		const sessionId = "compact-save-race";
+		const wsSend = vi.fn();
+		let ctxRef: SidecarContext | undefined;
+		const saves: unknown[] = [];
+		const updateSessionCompactionState = vi.fn(async (_id: string, state: unknown) => {
+			saves.push(state);
+			// The first save is the compacted one: Stop arrives while it is written.
+			if (saves.length === 1 && ctxRef) {
+				await handleChatSessionCommand(ctxRef, { action: "stop", sessionId });
+			}
+			return { updated: true };
+		});
+		const ctx = {
+			liveSessions: new Map([
+				[
+					sessionId,
+					{
+						config: { provider: "cline", model: "test-model" },
+						messages: [],
+						promptsInQueue: [],
+						busy: false,
+						startedAt: Date.now(),
+						status: "idle",
+					},
+				],
+			]),
+			restoringWorkspacePaths: new Set(),
+			streamIndices: new Map(),
+			wsClients: new Set([{ send: wsSend }]),
+			...localRuntimeContext(
+				{
+					send: vi.fn(),
+					stop: vi.fn(async () => undefined),
+					abort: vi.fn(async () => undefined),
+					get: vi.fn(async () => ({ status: "idle" })),
+					readMessages: vi.fn(async () => [
+						{ role: "user", content: "first prompt" },
+						{ role: "assistant", content: "first response" },
+					]),
+					readSessionCompactionState: vi.fn(async () => opts.previous),
+					updateSessionCompactionState,
+					pendingPrompts: { list: vi.fn(async () => []) },
+				},
+				{ sessionIds: [sessionId] },
+			),
+		} as unknown as SidecarContext;
+		ctxRef = ctx;
+		const outputs = () =>
+			wsSend.mock.calls
+				.map(([encoded]) => JSON.parse(String(encoded)) as { event: { name: string; payload: Record<string, unknown> } })
+				.filter((m) => m.event.name === "chat_command_output")
+				.map((m) => m.event.payload);
+		return { ctx, sessionId, saves, updateSessionCompactionState, outputs };
+	}
+
+	it("puts the earlier saved state back and says the compaction was stopped", async () => {
+		createContextCompactionPrepareTurnMock.mockReturnValueOnce(
+			vi.fn(async () => ({ messages: [{ role: "user", content: "summary" }] })),
+		);
+		const run = savingContext({ previous: previousState });
+		await handleChatSessionCommand(run.ctx, {
+			action: "send",
+			sessionId: run.sessionId,
+			prompt: "/compact",
+		});
+		expect(run.saves).toHaveLength(2);
+		expect(run.saves[1]).toBe(previousState);
+		expect(run.outputs().some((o) => String(o.text).includes("stopped"))).toBe(true);
+	});
+
+	it("is honest when the save cannot be undone", async () => {
+		createContextCompactionPrepareTurnMock.mockReturnValueOnce(
+			vi.fn(async () => ({ messages: [{ role: "user", content: "summary" }] })),
+		);
+		const run = savingContext({ previous: undefined });
+		await handleChatSessionCommand(run.ctx, {
+			action: "send",
+			sessionId: run.sessionId,
+			prompt: "/compact",
+		});
+		expect(run.saves).toHaveLength(1);
+		const text = run.outputs().map((o) => String(o.text)).join("\n");
+		expect(text).toMatch(/could not be undone/i);
+		expect(text).not.toMatch(/Compacted context from/);
+	});
+});
+
 describe("mistake-limit prompt", () => {
 	function createPromptContext() {
 		const send = vi.fn();
@@ -3140,4 +3364,68 @@ describe("queue steering routing", () => {
 			expect(steerFirst).not.toHaveBeenCalled();
 		}
 	});
+});
+
+describe("wave 18, f20: stopping a run takes its waiting approval cards away", () => {
+	function approvalContext() {
+		const send = vi.fn();
+		const owner = { send };
+		const ctx = {
+			wsClients: new Set([owner]),
+			streamIndices: new Map(),
+			pendingQuestions: new Map(),
+			pendingApprovals: new Map(),
+			liveSessions: new Map(),
+			...localRuntimeContext({
+				send: vi.fn(async () => undefined),
+				stop: vi.fn(async () => {}),
+				abort: vi.fn(async () => {}),
+			}),
+		} as unknown as SidecarContext;
+		const waiting = (requestId: string, sessionId: string) => {
+			const resolve = vi.fn();
+			ctx.pendingApprovals.set(requestId, {
+				item: {
+					requestId,
+					sessionId,
+					createdAt: new Date().toISOString(),
+					toolCallId: `call-${requestId}`,
+					toolName: "run_commands",
+				},
+				owner,
+				resolve,
+			} as never);
+			return resolve;
+		};
+		const lastApprovalState = () => {
+			const events = send.mock.calls
+				.map(
+					([encoded]) =>
+						JSON.parse(String(encoded)) as {
+							event: { name: string; payload: { sessionId: string; items: unknown[] } };
+						},
+				)
+				.filter((message) => message.event.name === "tool_approval_state");
+			return events[events.length - 1]?.event.payload;
+		};
+		return { ctx, waiting, lastApprovalState };
+	}
+
+	it.each(["abort", "stop"] as const)(
+		"%s answers the old card with No and tells the screen it is gone",
+		async (action) => {
+			const { ctx, waiting, lastApprovalState } = approvalContext();
+			const old = waiting("old", "session-1");
+			const other = waiting("other", "session-2");
+			await handleChatSessionCommand(ctx, { action, sessionId: "session-1" });
+			expect(old).toHaveBeenCalledWith(
+				expect.objectContaining({ approved: false }),
+			);
+			expect(ctx.pendingApprovals.has("old")).toBe(false);
+			expect(lastApprovalState()).toMatchObject({ sessionId: "session-1", items: [] });
+			// Another chat's waiting card is left alone.
+			expect(other).not.toHaveBeenCalled();
+			expect(ctx.pendingApprovals.has("other")).toBe(true);
+		},
+	);
 });

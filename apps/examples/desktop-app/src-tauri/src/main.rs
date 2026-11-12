@@ -302,16 +302,10 @@ fn set_update_status(
     refresh_tray_status(app, update_state);
 }
 
-// An empty endpoint list disables both background and on-demand updates.
-// Nightly builds use this configuration because they are Actions artifacts only.
-fn updates_enabled(app: &tauri::AppHandle) -> bool {
-    app.config()
-        .plugins
-        .0
-        .get("updater")
-        .and_then(|config| config.get("endpoints"))
-        .and_then(serde_json::Value::as_array)
-        .is_some_and(|endpoints| !endpoints.is_empty())
+// Rogue Agent never updates itself: no check, no download, no restart to apply.
+// The installer you run is the only way a new build arrives.
+fn updates_enabled(_app: &tauri::AppHandle) -> bool {
+    false
 }
 
 async fn check_and_install_update(app: &tauri::AppHandle, state: &UpdateState) {
@@ -426,7 +420,7 @@ impl DesktopBackendState {
                 {
                     // One process-table read serves both trees: the sidecar's
                     // own children and the Hub daemon's (the agent's servers).
-                    let table = snapshot_process_table();
+                    let (table, born) = snapshot_process_table_with_times();
                     let sidecar_pid = child.id();
                     let mut doomed = close_guard::descendants(&table, sidecar_pid);
                     let hub_plan = self.plan_owned_hub_stop(sidecar_pid, &table);
@@ -448,14 +442,17 @@ impl DesktopBackendState {
                     if let Some(plan) = hub_plan {
                         self.run_hub_stop(plan.cli, &plan.marker_path);
                     }
-                    kill_processes(&doomed);
+                    // Wave 14: only processes that still have the start time
+                    // they had in the table read; a reused pid is left alone.
+                    kill_processes_verified(&doomed, &born);
                     // Whatever the sidecar started between the table read and
                     // its death is an orphan whose parent pid is still the dead
                     // sidecar's. End those too (second table read, same 3 s
                     // bound; skipped when the first read came back empty).
                     if !table.is_empty() {
+                        let (late_table, late_born) = snapshot_process_table_with_times();
                         let late: Vec<u32> = close_guard::new_descendants(
-                            &snapshot_process_table(),
+                            &late_table,
                             sidecar_pid,
                             &doomed,
                             std::process::id(),
@@ -463,7 +460,7 @@ impl DesktopBackendState {
                         .into_iter()
                         .filter(|pid| !kept.contains(pid))
                         .collect();
-                        kill_processes(&late);
+                        kill_processes_verified(&late, &late_born);
                     }
                 }
                 // Quit runs this on the main thread (on macOS inside
@@ -561,50 +558,130 @@ impl DesktopBackendState {
     }
 }
 
-/// `(pid, parent_pid)` for every running process. Windows only; empty when the
-/// table cannot be read within 3 seconds.
+/// Runs a command with piped stdout and returns what it printed, or None when
+/// it cannot start or does not finish in time (the child is then killed).
+/// Wave 13: stdout is drained on its own thread WHILE waiting. Reading only
+/// after the child exited let a long listing fill the pipe, block the child
+/// and turn into a false timeout with an empty table.
 #[cfg(windows)]
-fn snapshot_process_table() -> Vec<(u32, u32)> {
+fn run_capture_with_timeout(mut command: Command, limit: Duration) -> Option<String> {
+    let mut child = command.spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    let reader = thread::spawn(move || {
+        use std::io::Read;
+        let mut text = String::new();
+        let _ = out.read_to_string(&mut text);
+        text
+    });
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if started.elapsed() < limit => {
+                thread::sleep(Duration::from_millis(25));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                // Do not join the reader: a grandchild that inherited the pipe
+                // can keep it open after the kill. The thread ends by itself.
+                drop(reader);
+                return None;
+            }
+        }
+    }
+    reader.join().ok()
+}
+
+/// `(pid, parent_pid)` for every running process, plus each process's start
+/// time (wave 14: the identity a pid alone cannot give, because Windows reuses
+/// pids). Windows only; empty when the table cannot be read within 10 seconds.
+#[cfg(windows)]
+fn snapshot_process_table_with_times() -> (Vec<(u32, u32)>, close_guard::ProcessBorn) {
     let mut command = Command::new("powershell.exe");
     command
         .args([
             "-NoProfile",
             "-NonInteractive",
             "-Command",
-            "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId),$($_.ParentProcessId)\" }",
+            "Get-CimInstance Win32_Process | ForEach-Object { $t = 0; if ($_.CreationDate) { $t = $_.CreationDate.ToFileTimeUtc() }; \"$($_.ProcessId),$($_.ParentProcessId),$t\" }",
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     hide_console_window(&mut command);
-    let Ok(mut child) = command.spawn() else {
-        return Vec::new();
+    // Measured 2026-11-11: 6 s on a busy PC with 929 processes, so 3 s read
+    // as "no table" and the tree tests never saw their children.
+    let Some(text) = run_capture_with_timeout(command, Duration::from_secs(10)) else {
+        return (Vec::new(), close_guard::ProcessBorn::new());
     };
-    let started = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if started.elapsed() < Duration::from_secs(3) => {
-                thread::sleep(Duration::from_millis(25));
-            }
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Vec::new();
-            }
-        }
-    }
-    let mut text = String::new();
-    if let Some(mut out) = child.stdout.take() {
-        use std::io::Read;
-        let _ = out.read_to_string(&mut text);
-    }
-    close_guard::parse_process_table(&text)
+    (
+        close_guard::parse_process_table(&text),
+        close_guard::parse_process_identities(&text),
+    )
 }
 
 #[cfg(not(windows))]
+fn snapshot_process_table_with_times() -> (Vec<(u32, u32)>, close_guard::ProcessBorn) {
+    (Vec::new(), close_guard::ProcessBorn::new())
+}
+
 fn snapshot_process_table() -> Vec<(u32, u32)> {
-    Vec::new()
+    snapshot_process_table_with_times().0
+}
+
+/// Start times of just these pids, read now. Pids that are gone, or whose
+/// start time cannot be read, are missing from the answer.
+#[cfg(windows)]
+fn read_creation_times(pids: &[u32]) -> close_guard::ProcessBorn {
+    if pids.is_empty() {
+        return close_guard::ProcessBorn::new();
+    }
+    let filter = pids
+        .iter()
+        .map(|pid| format!("ProcessId={pid}"))
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    let script = format!(
+        "Get-CimInstance Win32_Process -Filter '{filter}' | ForEach-Object {{ $t = 0; if ($_.CreationDate) {{ $t = $_.CreationDate.ToFileTimeUtc() }}; \"$($_.ProcessId),$($_.ParentProcessId),$t\" }}"
+    );
+    let mut command = Command::new("powershell.exe");
+    command
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    hide_console_window(&mut command);
+    match run_capture_with_timeout(command, Duration::from_secs(10)) {
+        Some(text) => close_guard::parse_process_identities(&text),
+        None => close_guard::ProcessBorn::new(),
+    }
+}
+
+#[cfg(not(windows))]
+fn read_creation_times(_pids: &[u32]) -> close_guard::ProcessBorn {
+    close_guard::ProcessBorn::new()
+}
+
+/// Wave 14: ends only the pids that are STILL the process they were when
+/// recorded. The start time is read again right before the kill; a different
+/// one (the pid was reused) or an unreadable one means the pid is left alone.
+fn kill_processes_verified(pids: &[u32], recorded: &close_guard::ProcessBorn) {
+    if pids.is_empty() {
+        return;
+    }
+    let now = read_creation_times(pids);
+    let safe = close_guard::still_same_process(recorded, &now, pids);
+    kill_processes(&safe);
+}
+
+fn kill_process_trees_verified(pids: &[u32], recorded: &close_guard::ProcessBorn) {
+    if pids.is_empty() {
+        return;
+    }
+    let now = read_creation_times(pids);
+    let safe = close_guard::still_same_process(recorded, &now, pids);
+    kill_process_trees(&safe);
 }
 
 /// Force-ends exactly these pids in one `taskkill /F` call. No `/T`: the list
@@ -659,13 +736,46 @@ struct CloseGuardState {
     /// Servers the user chose to keep running when quitting: the exit-time
     /// cleanup leaves them (and what hangs below them) alone.
     keep_on_quit: Mutex<Vec<u32>>,
+    /// Wave 14: start time of each server pid, read by this app itself the
+    /// first time it learns the pid. A pid with no recorded start time is
+    /// never force-ended.
+    server_identity: Mutex<close_guard::ProcessBorn>,
 }
 
 #[tauri::command]
-fn set_background_servers(close_guard: State<'_, CloseGuardState>, pids: Vec<u32>) {
-    if let Ok(mut servers) = close_guard.background_servers.lock() {
-        *servers = pids.into_iter().filter(|pid| *pid != 0).collect();
+async fn set_background_servers(
+    close_guard: State<'_, CloseGuardState>,
+    pids: Vec<u32>,
+) -> Result<(), String> {
+    let pids: Vec<u32> = pids.into_iter().filter(|pid| *pid != 0).collect();
+    let known: close_guard::ProcessBorn = close_guard
+        .server_identity
+        .lock()
+        .map(|map| map.clone())
+        .unwrap_or_default();
+    let missing: Vec<u32> = pids
+        .iter()
+        .copied()
+        .filter(|pid| !known.contains_key(pid))
+        .collect();
+    let learned = if missing.is_empty() {
+        close_guard::ProcessBorn::new()
+    } else {
+        // The process table read runs a child process: keep it off the main thread.
+        tauri::async_runtime::spawn_blocking(move || read_creation_times(&missing))
+            .await
+            .map_err(|error| error.to_string())?
+    };
+    if let Ok(mut identity) = close_guard.server_identity.lock() {
+        identity.retain(|pid, _| pids.contains(pid));
+        for (pid, time) in learned {
+            identity.entry(pid).or_insert(time);
+        }
     }
+    if let Ok(mut servers) = close_guard.background_servers.lock() {
+        *servers = pids;
+    }
+    Ok(())
 }
 
 /// Ends each pid and its whole tree (`taskkill /T /F`), one call per pid.
@@ -745,7 +855,13 @@ fn quit_with_signoff(app: &tauri::AppHandle) {
 /// Quitting runs the run-loop exit handler, which stops the sidecar and the
 /// Hub daemon it owns (and the daemon's child processes).
 fn handle_close_request(window: &tauri::Window) {
-    let app = window.app_handle().clone();
+    handle_quit_request(window.app_handle());
+}
+
+/// One entry for every way the user asks to quit (window close, tray Quit): the
+/// same running-task and background-server dialogs run for all of them.
+fn handle_quit_request(app: &tauri::AppHandle) {
+    let app = app.clone();
     let guard = app.state::<CloseGuardState>();
     let running = guard.running_sessions.load(AtomicOrdering::Acquire);
     let prompt_open = guard.prompt_open.load(AtomicOrdering::Acquire);
@@ -759,55 +875,41 @@ fn handle_close_request(window: &tauri::Window) {
         close_guard::CloseAction::Ignore => {}
         close_guard::CloseAction::PromptServers => {
             guard.prompt_open.store(true, AtomicOrdering::Release);
-            let window = window.clone();
+            thread::spawn(move || ask_servers_then_quit(&app, servers));
+        }
+        close_guard::CloseAction::PromptTaskThenServers => {
+            guard.prompt_open.store(true, AtomicOrdering::Release);
             thread::spawn(move || {
-                let answer = rfd::MessageDialog::new()
+                let mut dialog = rfd::MessageDialog::new()
                     .set_title("Rogue Agent")
-                    .set_description(close_guard::servers_prompt_text(servers.len()))
+                    .set_description(close_guard::CLOSE_PROMPT_TEXT)
                     .set_level(rfd::MessageLevel::Warning)
-                    .set_buttons(rfd::MessageButtons::YesNoCancelCustom(
-                        close_guard::SERVERS_STOP_LABEL.to_string(),
-                        close_guard::SERVERS_KEEP_LABEL.to_string(),
-                        close_guard::SERVERS_CANCEL_LABEL.to_string(),
-                    ))
-                    .set_parent(&window)
-                    .show();
-                let label = match answer {
-                    rfd::MessageDialogResult::Custom(label) => label,
-                    rfd::MessageDialogResult::Yes => "Yes".to_string(),
-                    rfd::MessageDialogResult::No => "No".to_string(),
-                    _ => "Cancel".to_string(),
-                };
-                let app = window.app_handle().clone();
-                let guard = app.state::<CloseGuardState>();
-                guard.prompt_open.store(false, AtomicOrdering::Release);
-                match close_guard::server_quit_choice(&label) {
-                    close_guard::ServerQuitChoice::StopAndQuit => {
-                        kill_process_trees(&servers);
-                        quit_application(&app);
-                    }
-                    close_guard::ServerQuitChoice::KeepAndQuit => {
-                        if let Ok(mut keep) = guard.keep_on_quit.lock() {
-                            *keep = servers.clone();
-                        }
-                        quit_application(&app);
-                    }
-                    close_guard::ServerQuitChoice::Cancel => {}
+                    .set_buttons(rfd::MessageButtons::YesNo);
+                if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+                    dialog = dialog.set_parent(&window);
+                }
+                if dialog.show() == rfd::MessageDialogResult::Yes {
+                    // Wave 13: the task is confirmed; the servers still get their own question.
+                    ask_servers_then_quit(&app, servers);
+                } else {
+                    app.state::<CloseGuardState>()
+                        .prompt_open
+                        .store(false, AtomicOrdering::Release);
                 }
             });
         }
         close_guard::CloseAction::Prompt => {
             guard.prompt_open.store(true, AtomicOrdering::Release);
-            let window = window.clone();
             thread::spawn(move || {
-                let answer = rfd::MessageDialog::new()
+                let mut dialog = rfd::MessageDialog::new()
                     .set_title("Rogue Agent")
                     .set_description(close_guard::CLOSE_PROMPT_TEXT)
                     .set_level(rfd::MessageLevel::Warning)
-                    .set_buttons(rfd::MessageButtons::YesNo)
-                    .set_parent(&window)
-                    .show();
-                let app = window.app_handle().clone();
+                    .set_buttons(rfd::MessageButtons::YesNo);
+                if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+                    dialog = dialog.set_parent(&window);
+                }
+                let answer = dialog.show();
                 app.state::<CloseGuardState>()
                     .prompt_open
                     .store(false, AtomicOrdering::Release);
@@ -816,6 +918,50 @@ fn handle_close_request(window: &tauri::Window) {
                 }
             });
         }
+    }
+}
+
+/// The stop-or-keep question for background servers. Runs on its own thread
+/// (it blocks on the dialog) and clears `prompt_open` when it is answered.
+fn ask_servers_then_quit(app: &tauri::AppHandle, servers: Vec<u32>) {
+    let mut dialog = rfd::MessageDialog::new()
+        .set_title("Rogue Agent")
+        .set_description(close_guard::servers_prompt_text(servers.len()))
+        .set_level(rfd::MessageLevel::Warning)
+        .set_buttons(rfd::MessageButtons::YesNoCancelCustom(
+            close_guard::SERVERS_STOP_LABEL.to_string(),
+            close_guard::SERVERS_KEEP_LABEL.to_string(),
+            close_guard::SERVERS_CANCEL_LABEL.to_string(),
+        ));
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        dialog = dialog.set_parent(&window);
+    }
+    let answer = dialog.show();
+    let label = match answer {
+        rfd::MessageDialogResult::Custom(label) => label,
+        rfd::MessageDialogResult::Yes => "Yes".to_string(),
+        rfd::MessageDialogResult::No => "No".to_string(),
+        _ => "Cancel".to_string(),
+    };
+    let guard = app.state::<CloseGuardState>();
+    guard.prompt_open.store(false, AtomicOrdering::Release);
+    match close_guard::server_quit_choice(&label) {
+        close_guard::ServerQuitChoice::StopAndQuit => {
+            let recorded = guard
+                .server_identity
+                .lock()
+                .map(|map| map.clone())
+                .unwrap_or_default();
+            kill_process_trees_verified(&servers, &recorded);
+            quit_application(app);
+        }
+        close_guard::ServerQuitChoice::KeepAndQuit => {
+            if let Ok(mut keep) = guard.keep_on_quit.lock() {
+                *keep = servers.clone();
+            }
+            quit_application(app);
+        }
+        close_guard::ServerQuitChoice::Cancel => {}
     }
 }
 
@@ -2007,7 +2153,7 @@ fn setup_tray_icon(
         TRAY_NEW_SESSION_MENU_ID => queue_desktop_action(app, DesktopAction::NewSession),
         TRAY_SETTINGS_MENU_ID => queue_desktop_action(app, DesktopAction::OpenSettings),
         CHECK_FOR_UPDATES_MENU_ID => handle_check_for_updates_menu(app),
-        TRAY_QUIT_MENU_ID => quit_application(app),
+        TRAY_QUIT_MENU_ID => handle_quit_request(app),
         _ => {}
     })
     .build(app)?;
@@ -2877,3 +3023,213 @@ mod hub_owner_tests {
         assert!(state.plan_owned_hub_stop(1, &[]).is_none());
     }
 }
+
+/// Wave 12, item 2: the process-tree, kept-server and quit tests that really
+/// start and end processes. They run on Windows, where the app runs; the
+/// plain logic tests in `close_guard` only worked on lists of numbers.
+#[cfg(all(test, windows))]
+mod windows_process_tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    /// Wave 14: these tests start and end real process trees and read the whole
+    /// process table. Run side by side on a busy PC the table reads get slow and
+    /// one test sees another's processes, so they take turns.
+    static PROCESS_TESTS: Mutex<()> = Mutex::new(());
+
+    fn serial() -> MutexGuard<'static, ()> {
+        PROCESS_TESTS.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A three-level tree: this child (cmd), a second cmd under it, and a
+    /// ping that sleeps for a minute under that.
+    fn spawn_tree() -> Child {
+        let mut command = Command::new("cmd.exe");
+        command
+            .args(["/D", "/C", "cmd.exe /D /C ping -n 60 127.0.0.1 > nul"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        hide_console_window(&mut command);
+        command.spawn().expect("start the test process tree")
+    }
+
+    /// Waits until the whole tree below `root` shows up in the process table.
+    fn tree_below(root: u32) -> Vec<u32> {
+        for _ in 0..80 {
+            let found = close_guard::descendants(&snapshot_process_table(), root);
+            if found.len() >= 2 {
+                return found;
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+        panic!("the test tree below {root} never appeared");
+    }
+
+    fn alive(pid: u32) -> bool {
+        snapshot_process_table().iter().any(|(p, _)| *p == pid)
+    }
+
+    fn all_gone(pids: &[u32]) -> bool {
+        for _ in 0..80 {
+            let table = snapshot_process_table();
+            if pids.iter().all(|pid| !table.iter().any(|(p, _)| p == pid)) {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+        false
+    }
+
+    fn cleanup(mut child: Child) {
+        kill_process_trees(&[child.id()]);
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    #[test]
+    fn a_pid_with_another_start_time_or_none_is_never_killed() {
+        let _serial = serial();
+        let child = spawn_tree();
+        let root = child.id();
+        let _ = tree_below(root);
+        let (_table, born) = snapshot_process_table_with_times();
+        let real = *born.get(&root).expect("the start time of the test root");
+        // A recorded time that does not match looks like a reused pid.
+        let mut other = close_guard::ProcessBorn::new();
+        other.insert(root, real + 1);
+        kill_processes_verified(&[root], &other);
+        assert!(alive(root), "a pid with a different start time was ended");
+        // A pid with no recorded start time is not trusted either.
+        kill_processes_verified(&[root], &close_guard::ProcessBorn::new());
+        assert!(alive(root), "a pid with unknown identity was ended");
+        // The same start time is the same process: it is ended.
+        let mut same = close_guard::ProcessBorn::new();
+        same.insert(root, real);
+        kill_processes_verified(&[root], &same);
+        assert!(all_gone(&[root]), "the matching process was not ended");
+        cleanup(child);
+    }
+
+    #[test]
+    fn the_process_table_sees_a_real_child_tree() {
+        let _serial = serial();
+        let child = spawn_tree();
+        let below = tree_below(child.id());
+        assert!(below.len() >= 2, "expected cmd and ping below the root: {below:?}");
+        assert!(!below.contains(&child.id()));
+        cleanup(child);
+    }
+
+    #[test]
+    fn kill_process_trees_ends_the_root_and_everything_below_it() {
+        let _serial = serial();
+        let mut child = spawn_tree();
+        let root = child.id();
+        let below = tree_below(root);
+        kill_process_trees(&[root]);
+        let _ = child.wait();
+        let mut everyone = below.clone();
+        everyone.push(root);
+        assert!(all_gone(&everyone), "still running after kill: {everyone:?}");
+    }
+
+    #[test]
+    fn kept_server_and_its_children_survive_a_quit_that_ends_the_rest() {
+        let _serial = serial();
+        let kept = spawn_tree();
+        let doomed_root = spawn_tree();
+        let kept_below = tree_below(kept.id());
+        let doomed_below = tree_below(doomed_root.id());
+        let table = snapshot_process_table();
+        let keep = close_guard::kept_tree(&table, &[kept.id()]);
+        let mut doomed: Vec<u32> = close_guard::descendants(&table, doomed_root.id());
+        doomed.push(doomed_root.id());
+        let doomed: Vec<u32> = doomed.into_iter().filter(|p| !keep.contains(p)).collect();
+        assert!(doomed.iter().all(|p| !kept_below.contains(p)));
+        kill_processes(&doomed);
+        let mut gone = doomed_below.clone();
+        gone.push(doomed_root.id());
+        assert!(all_gone(&gone), "the unkept tree is still running");
+        assert!(alive(kept.id()), "the kept server was ended");
+        assert!(
+            kept_below.iter().all(|p| alive(*p)),
+            "something below the kept server was ended"
+        );
+        cleanup(kept);
+        let mut doomed_root = doomed_root;
+        let _ = doomed_root.wait();
+    }
+
+    #[test]
+    fn a_late_sweep_finds_children_orphaned_when_their_parent_died() {
+        let _serial = serial();
+        let mut child = spawn_tree();
+        let root = child.id();
+        let known: Vec<u32> = Vec::new();
+        let below = tree_below(root);
+        // Only the root dies: Windows leaves the children pointing at its pid.
+        kill_processes(&[root]);
+        let _ = child.wait();
+        assert!(all_gone(&[root]));
+        let late = close_guard::new_descendants(
+            &snapshot_process_table(),
+            root,
+            &known,
+            std::process::id(),
+        );
+        let late_set: HashSet<u32> = late.iter().copied().collect();
+        assert!(
+            below.iter().any(|p| late_set.contains(p)),
+            "no orphan found below the dead root: {late:?} vs {below:?}"
+        );
+        assert!(!late_set.contains(&std::process::id()));
+        kill_process_trees(&late);
+        assert!(all_gone(&late));
+    }
+
+    #[test]
+    fn closing_asks_before_it_ends_a_running_task_or_a_server() {
+        let _serial = serial();
+        use close_guard::{decide_close_with_servers, CloseAction};
+        assert_eq!(decide_close_with_servers(0, 0, false), CloseAction::Quit);
+        assert_eq!(decide_close_with_servers(1, 0, false), CloseAction::Prompt);
+        assert_eq!(decide_close_with_servers(0, 2, false), CloseAction::PromptServers);
+        // Wave 13 (adapted): a task plus servers asks the task question, then the server one.
+        assert_eq!(
+            decide_close_with_servers(1, 2, false),
+            CloseAction::PromptTaskThenServers
+        );
+        assert_eq!(decide_close_with_servers(1, 0, true), CloseAction::Ignore);
+    }
+
+    #[test]
+    fn capture_reads_output_larger_than_the_pipe_buffer() {
+        // 20000 lines is about 360 KB, far past the 64 KB pipe buffer.
+        let mut command = Command::new("cmd.exe");
+        command
+            .args(["/D", "/C", "for /L %i in (1,1,20000) do @echo 123456789012345"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        hide_console_window(&mut command);
+        let text = run_capture_with_timeout(command, Duration::from_secs(20))
+            .expect("the large output is read in full");
+        assert!(text.lines().count() >= 20000, "got {} lines", text.lines().count());
+    }
+
+    #[test]
+    fn capture_gives_up_on_a_command_that_does_not_finish() {
+        let mut command = Command::new("cmd.exe");
+        command
+            .args(["/D", "/C", "ping -n 30 127.0.0.1 > nul"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        hide_console_window(&mut command);
+        let started = Instant::now();
+        assert!(run_capture_with_timeout(command, Duration::from_millis(500)).is_none());
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+}
+

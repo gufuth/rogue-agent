@@ -53,15 +53,39 @@ export const FILES_RESTORED_TEXT =
 	"Your files are back to how they were at this checkpoint. The chat is unchanged. You can undo this from the same checkpoint.";
 
 function normalizePath(path: string): string {
-	return path.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+	const slashed = path.replace(/\\/g, "/").toLowerCase();
+	const absolute = slashed.startsWith("/") || /^[a-z]:\//.test(slashed);
+	const out: string[] = [];
+	for (const part of slashed.split("/")) {
+		if (part === "" || part === ".") continue;
+		if (part === ".." && out.length > 0 && out[out.length - 1] !== "..") {
+			out.pop();
+		} else {
+			out.push(part);
+		}
+	}
+	return `${absolute && !/^[a-z]:$/.test(out[0] ?? "") ? "/" : ""}${out.join("/")}`;
 }
 
+function isAbsolute(normalized: string): boolean {
+	return normalized.startsWith("/") || /^[a-z]:(\/|$)/.test(normalized);
+}
+
+/**
+ * Wave 10: compare canonical full paths. Two paths that are both absolute, or
+ * both relative, must be equal. Only a relative path (as the edit log keeps
+ * it) may be matched against an absolute one (as the compare keeps it), and
+ * then it must be the whole tail of that path, not just a shared file name.
+ */
 function samePath(a: string, b: string): boolean {
 	const left = normalizePath(a);
 	const right = normalizePath(b);
-	return (
-		left === right || left.endsWith(`/${right}`) || right.endsWith(`/${left}`)
-	);
+	if (left === right) return true;
+	const leftAbs = isAbsolute(left);
+	const rightAbs = isAbsolute(right);
+	if (leftAbs === rightAbs) return false;
+	const [relative, full] = leftAbs ? [right, left] : [left, right];
+	return relative.length > 0 && full.endsWith(`/${relative}`);
 }
 
 /**

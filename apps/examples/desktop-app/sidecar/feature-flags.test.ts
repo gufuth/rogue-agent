@@ -75,6 +75,7 @@ function accountContextPath(): string {
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	delete process.env.ROGUE_AGENT_TELEMETRY;
 	mocks.getBooleanFlagEnabled.mockReset().mockReturnValue(false);
 	resetDesktopFeatureFlagsForTesting();
 	delete process.env.IS_TEST;
@@ -106,6 +107,7 @@ afterEach(() => {
 describe("getDesktopFeatureFlagsService", () => {
 	it("uses PostHog when the build-time key is inlined", () => {
 		process.env.TELEMETRY_SERVICE_API_KEY = "phc_key";
+		process.env.ROGUE_AGENT_TELEMETRY = "1";
 		getDesktopFeatureFlagsService();
 		expect(mocks.PostHogFeatureFlagsProvider).toHaveBeenCalledTimes(1);
 		expect(mocks.buildClinePostHogClient).toHaveBeenCalledWith("phc_key");
@@ -119,6 +121,23 @@ describe("getDesktopFeatureFlagsService", () => {
 		expect(mocks.PostHogFeatureFlagsProvider).not.toHaveBeenCalled();
 	});
 
+	// Wave 11, item 3: the remote flag client obeys the telemetry switch.
+	it("builds no remote flag client when telemetry is off, even with a key present", () => {
+		process.env.TELEMETRY_SERVICE_API_KEY = "phc_key";
+		delete process.env.ROGUE_AGENT_TELEMETRY;
+		getDesktopFeatureFlagsService();
+		expect(mocks.buildClinePostHogClient).not.toHaveBeenCalled();
+		expect(mocks.PostHogFeatureFlagsProvider).not.toHaveBeenCalled();
+		expect(mocks.NoOpFeatureFlagsProvider).toHaveBeenCalledTimes(1);
+	});
+
+	it("treats any value other than 1 as off", () => {
+		process.env.TELEMETRY_SERVICE_API_KEY = "phc_key";
+		process.env.ROGUE_AGENT_TELEMETRY = "0";
+		getDesktopFeatureFlagsService();
+		expect(mocks.buildClinePostHogClient).not.toHaveBeenCalled();
+	});
+
 	it("never calls PostHog under IS_TEST even with a key present", () => {
 		process.env.TELEMETRY_SERVICE_API_KEY = "phc_key";
 		process.env.IS_TEST = "true";
@@ -129,6 +148,7 @@ describe("getDesktopFeatureFlagsService", () => {
 
 	it("returns one shared instance so the core and the webview agree", () => {
 		process.env.TELEMETRY_SERVICE_API_KEY = "phc_key";
+		process.env.ROGUE_AGENT_TELEMETRY = "1";
 		expect(getDesktopFeatureFlagsService()).toBe(
 			getDesktopFeatureFlagsService(),
 		);
@@ -317,6 +337,7 @@ describe("refreshDesktopFeatureFlags", () => {
 describe("disposeDesktopFeatureFlagsService", () => {
 	it("disposes the live service and clears it", async () => {
 		process.env.TELEMETRY_SERVICE_API_KEY = "phc_key";
+		process.env.ROGUE_AGENT_TELEMETRY = "1";
 		getDesktopFeatureFlagsService();
 		await disposeDesktopFeatureFlagsService();
 		expect(mocks.dispose).toHaveBeenCalledTimes(1);

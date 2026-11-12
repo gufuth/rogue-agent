@@ -86,6 +86,43 @@ describe("provider notices", () => {
 	});
 });
 
+describe("wave 20: the retry notice carries the cause", () => {
+	it("copies cause: connection into the status notice, and nothing when it is absent", async () => {
+		const model: AgentModel = {
+			stream: async function* (request) {
+				request.onProviderRetry?.({
+					phase: "waiting",
+					attempt: 2,
+					maxAttempts: 6,
+					delayMs: 2_000,
+					cause: "connection",
+				});
+				request.onProviderRetry?.({
+					phase: "waiting",
+					attempt: 2,
+					maxAttempts: 6,
+					delayMs: 2_000,
+				});
+				yield { type: "text-delta", text: "ok" };
+				yield { type: "finish", reason: "stop" };
+			},
+		};
+		const runtime = new AgentRuntime({ model });
+		const metas: Array<Record<string, unknown>> = [];
+		runtime.subscribe((event) => {
+			if (
+				event.type === "status-notice" &&
+				event.metadata?.kind === "provider_retry_wait"
+			) {
+				metas.push(event.metadata);
+			}
+		});
+		await runtime.run("hi");
+		expect(metas[0]?.cause).toBe("connection");
+		expect(metas[1]).not.toHaveProperty("cause");
+	});
+});
+
 describe("live provider retry notices", () => {
 	it("relays the model layer's resend waits while the request runs", async () => {
 		const model: AgentModel = {

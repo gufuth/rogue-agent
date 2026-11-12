@@ -73,19 +73,45 @@ export function ChangesPanel({
 	);
 	const [comments, setComments] = useState<LineComment[]>([]);
 	const [accepted, setAccepted] = useState<Set<string>>(() => new Set());
+	// Changes whose text could not be read. They are not remembered as "gone":
+	// the Retry button clears this and asks again.
+	const [unreadable, setUnreadable] = useState<Set<string>>(() => new Set());
 
+	// Everything above belongs to one session. When the session changes, drop it
+	// all in the same render, so old rows, comments, accepted marks and an
+	// "Undo anyway" question never reach the new session.
+	const [ownerSessionId, setOwnerSessionId] = useState(sessionId);
+	if (ownerSessionId !== sessionId) {
+		setOwnerSessionId(sessionId);
+		setChanges([]);
+		setEnabled(true);
+		setLoading(true);
+		setBusy(false);
+		setNotice(null);
+		setConfirmAll(false);
+		setContents(new Map());
+		setComments([]);
+		setAccepted(new Set());
+		setUnreadable(new Set());
+	}
+
+	const refreshGeneration = useRef(0);
 	const refresh = useCallback(async () => {
+		const generation = ++refreshGeneration.current;
 		try {
 			const res = await client.list(sessionId);
+			// A slower, older answer must not replace a newer one.
+			if (generation !== refreshGeneration.current) return;
 			setEnabled(res?.enabled !== false);
 			setChanges(Array.isArray(res?.changes) ? res.changes : []);
 		} catch (error) {
+			if (generation !== refreshGeneration.current) return;
 			setNotice({
 				tone: "warn",
 				text: `Could not load changes: ${error instanceof Error ? error.message : String(error)}`,
 			});
 		} finally {
-			setLoading(false);
+			if (generation === refreshGeneration.current) setLoading(false);
 		}
 	}, [client, sessionId]);
 
@@ -99,20 +125,24 @@ export function ChangesPanel({
 	// The review card needs each active change's text to count its lines.
 	useEffect(() => {
 		const missing = changes.filter(
-			(c) => isActiveChange(c) && !contents.has(c.id),
+			(c) => isActiveChange(c) && !contents.has(c.id) && !unreadable.has(c.id),
 		);
 		if (missing.length === 0) return;
 		let cancelled = false;
 		void (async () => {
 			const found: Array<[string, FileChangeContent]> = [];
+			const failedIds: string[] = [];
 			for (const c of missing) {
 				try {
 					found.push([c.id, await client.content(sessionId, c.id)]);
 				} catch {
-					found.push([c.id, { result: "not_found" }]);
+					failedIds.push(c.id);
 				}
 			}
 			if (cancelled) return;
+			if (failedIds.length > 0) {
+				setUnreadable((prev) => new Set([...prev, ...failedIds]));
+			}
 			setContents((prev) => {
 				const next = new Map(prev);
 				for (const [id, value] of found) next.set(id, value);
@@ -122,7 +152,7 @@ export function ChangesPanel({
 		return () => {
 			cancelled = true;
 		};
-	}, [changes, contents, client, sessionId]);
+	}, [changes, contents, unreadable, client, sessionId]);
 
 	const card = useMemo(
 		() => buildReviewCard(changes, contents, cwd),
@@ -265,6 +295,22 @@ export function ChangesPanel({
 							{notice.text}
 						</p>
 					)}
+					{unreadable.size > 0 && (
+						<div className="flex flex-wrap items-center gap-2 text-orange-600 dark:text-orange-400">
+							<span role="status">
+								Could not read {unreadable.size === 1 ? "one file" : `${unreadable.size} files`}.
+								Line counts may be low.
+							</span>
+							<Button
+								onClick={() => setUnreadable(new Set())}
+								size="sm"
+								type="button"
+								variant="outline"
+							>
+								Retry
+							</Button>
+						</div>
+					)}
 						{onSendComments && comments.length > 0 && (
 							<div
 								className="flex flex-wrap items-center gap-2"
@@ -316,7 +362,7 @@ export function ChangesPanel({
 						onAccept={(file) =>
 							setAccepted((prev) => {
 								const next = new Set(prev);
-								next.add(file.path);
+								next.add(`${file.path}@${file.revision}`);
 								return next;
 							})
 						}
@@ -390,6 +436,8 @@ function ChangeRow({
 	// Undo still asks again, and a different state (or a later agent change)
 	// brings the warning back.
 	const [keptDiskState, setKeptDiskState] = useState<string | null>(null);
+	const [contentFailed, setContentFailed] = useState(false);
+	const [contentAttempt, setContentAttempt] = useState(0);
 	const keptEdits =
 		keptDiskState !== null &&
 		needsForceToUndo(change) &&
@@ -421,12 +469,13 @@ function ChangeRow({
 				if (!cancelled) setContent(res);
 			})
 			.catch(() => {
-				if (!cancelled) setContent({ result: "not_found" });
+				// Not remembered as "gone": the row offers Retry.
+				if (!cancelled) setContentFailed(true);
 			});
 		return () => {
 			cancelled = true;
 		};
-	}, [open, content, client, sessionId, change.id]);
+	}, [open, content, client, sessionId, change.id, contentAttempt]);
 
 	const undo = async (force: boolean) => {
 		if (!force && needsForceToUndo(change)) {
@@ -543,6 +592,22 @@ function ChangeRow({
 			{change.status === "failed" && change.error && (
 				<p className="mt-1 text-muted-foreground">Error: {change.error}</p>
 			)}
+{open && contentFailed && !content && (
+				<p className="mt-1 flex items-center gap-2 text-orange-600 dark:text-orange-400">
+					<span role="status">Could not read this file.</span>
+					<Button
+						onClick={() => {
+							setContentFailed(false);
+							setContentAttempt((n) => n + 1);
+						}}
+						size="sm"
+						type="button"
+						variant="outline"
+					>
+						Retry
+					</Button>
+				</p>
+			)}
 {open && (
 				<ChangeDiff
 					change={change}
@@ -583,10 +648,10 @@ function ChangeDiff({
 		);
 	}
 	if (!content) {
-		return <p className="mt-2 text-muted-foreground">Loading diff...</p>;
+		return <p className="mt-2 text-muted-foreground">Loading what changed...</p>;
 	}
 	if (content.result !== "ok") {
-		return <p className="mt-2 text-muted-foreground">No diff available.</p>;
+		return <p className="mt-2 text-muted-foreground">Nothing to show.</p>;
 	}
 	if (content.binary) {
 		return (
@@ -667,7 +732,7 @@ function ReviewCardView({
 			</p>
 			<ul className="mt-2 flex flex-col gap-1">
 				{card.files.map((file) => {
-					const done = accepted.has(file.path);
+					const done = accepted.has(`${file.path}@${file.revision}`);
 					return (
 						<li
 							className="flex flex-col gap-0.5"

@@ -41,6 +41,9 @@ export function SessionCommandBar({
 	const [query, setQuery] = useState("");
 	const [hits, setHits] = useState<SessionSearchHit[]>([]);
 	const [searching, setSearching] = useState(false);
+	// Wave 10: a failed search is an error with Retry, never "No matching session history".
+	const [searchFailed, setSearchFailed] = useState(false);
+	const [retryCount, setRetryCount] = useState(0);
 	const [visibleHitCount, setVisibleHitCount] = useState(
 		SESSION_SEARCH_RESULT_BATCH_SIZE,
 	);
@@ -59,12 +62,14 @@ export function SessionCommandBar({
 		if (!open || !normalized) {
 			setHits([]);
 			setSearching(false);
+			setSearchFailed(false);
 			setVisibleHitCount(SESSION_SEARCH_RESULT_BATCH_SIZE);
 			return;
 		}
 
 		let cancelled = false;
 		setSearching(true);
+		setSearchFailed(false);
 		const timer = setTimeout(() => {
 			void desktopClient
 				.invoke<SessionSearchHit[]>(
@@ -88,7 +93,10 @@ export function SessionCommandBar({
 					}
 				})
 				.catch(() => {
-					if (!cancelled) setHits([]);
+					if (!cancelled) {
+						setHits([]);
+						setSearchFailed(true);
+					}
 				})
 				.finally(() => {
 					if (!cancelled) setSearching(false);
@@ -99,13 +107,14 @@ export function SessionCommandBar({
 			cancelled = true;
 			clearTimeout(timer);
 		};
-	}, [open, query]);
+	}, [open, query, retryCount]);
 
 	const handleQueryChange = (value: string) => {
 		setQuery(value);
 		setHits([]);
 		setVisibleHitCount(SESSION_SEARCH_RESULT_BATCH_SIZE);
 		setSearching(Boolean(value.trim()));
+		setSearchFailed(false);
 	};
 
 	const handleResultListScroll = (event: UIEvent<HTMLDivElement>) => {
@@ -146,7 +155,22 @@ export function SessionCommandBar({
 						Searching sessions…
 					</div>
 				) : null}
-				{!searching && query.trim() ? (
+				{!searching && searchFailed && query.trim() ? (
+					<div
+						className="flex items-center justify-center gap-3 py-8 text-sm text-muted-foreground"
+						role="alert"
+					>
+						<span>Search failed.</span>
+						<button
+							className="rounded-md border px-2 py-1 text-xs text-foreground hover:bg-muted/60"
+							onClick={() => setRetryCount((n) => n + 1)}
+							type="button"
+						>
+							Retry
+						</button>
+					</div>
+				) : null}
+				{!searching && !searchFailed && query.trim() ? (
 					<CommandEmpty>No matching session history.</CommandEmpty>
 				) : null}
 				{!searching && hits.length > 0 ? (

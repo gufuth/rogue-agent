@@ -113,6 +113,18 @@ function safeJsonSize(value: unknown): number {
 	}
 }
 
+/**
+ * The summarizer answered but produced no usable summary text. Thrown (rather
+ * than returning undefined, which means "nothing to compact") so the strategy
+ * wrapper falls back to basic compaction.
+ */
+export class AgenticSummaryUnusableError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "AgenticSummaryUnusableError";
+	}
+}
+
 export async function runAgenticCompaction(options: {
 	context: CoreCompactionContext;
 	providerConfig: ProviderConfig;
@@ -272,7 +284,14 @@ export async function runAgenticCompaction(options: {
 						: "empty_response",
 			},
 		);
-		return undefined;
+		// An empty summary is a failed attempt, not "nothing to do": the caller
+		// falls back to basic compaction instead of keeping the oversized
+		// context and paying for the same attempt again.
+		throw new AgenticSummaryUnusableError(
+			summaryResult.reasoningChars > 0
+				? "Summarizer returned only reasoning output and no summary text"
+				: "Summarizer returned no summary text",
+		);
 	}
 
 	const summary = ensureFilesSection(rawSummary, fileOps);

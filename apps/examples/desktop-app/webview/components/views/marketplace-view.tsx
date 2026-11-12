@@ -64,7 +64,7 @@ type MarketplaceInstallStatusResult = {
 	installedKeys: string[];
 };
 
-type InstalledStatusState = "loading" | "ready";
+type InstalledStatusState = "loading" | "ready" | "failed";
 
 const INSTALL_TIMEOUT_MS = 300_000;
 const CODE_FONT_STYLE: CSSProperties = {
@@ -639,6 +639,7 @@ export function MarketplaceView({
 	installedItems,
 	onInstalledItemsChanged,
 	onOpenInstalled,
+	loadCatalog,
 	primitive,
 	variant = "full",
 }: {
@@ -649,6 +650,12 @@ export function MarketplaceView({
 	onInstalledItemsChanged?: () => void | Promise<void>;
 	/** Renders an Installed button in the directory page header. */
 	onOpenInstalled?: () => void;
+	/**
+	 * Whether to fetch the remote catalog. Defaults to off for the installed
+	 * variant, which only lists what is already on this computer, so it works
+	 * with no network. Wave 13, item 16.
+	 */
+	loadCatalog?: boolean;
 	/** When omitted, the view spans every catalog type (directory variant). */
 	primitive?: MarketplacePrimitiveType;
 	variant?: MarketplaceViewVariant;
@@ -667,14 +674,22 @@ export function MarketplaceView({
 	const [actionStates, setActionStates] = useState<
 		Map<string, EntryActionState>
 	>(() => new Map());
+	const catalogWanted = loadCatalog ?? variant !== "installed";
 	const [installedStatusState, setInstalledStatusState] =
-		useState<InstalledStatusState>("loading");
+		useState<InstalledStatusState>(catalogWanted ? "loading" : "ready");
+	// Bumped by the Retry button so a failed catalog or installed-status check
+	// can run again without remounting the view.
+	const [retryCount, setRetryCount] = useState(0);
 	// Bumped on every optimistic installed-keys mutation so that recheck
 	// responses issued before the mutation are discarded instead of clobbering
 	// the newer optimistic state.
 	const installedStatusVersionRef = useRef(0);
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: retryCount intentionally re-runs the fetch after a failure
 	useEffect(() => {
+		if (!catalogWanted) {
+			return;
+		}
 		let cancelled = false;
 		void (async () => {
 			try {
@@ -695,7 +710,7 @@ export function MarketplaceView({
 		return () => {
 			cancelled = true;
 		};
-	}, []);
+	}, [catalogWanted, retryCount]);
 
 	// Recheck installed status whenever the locally installed items change (e.g.
 	// after a server is deleted through its own card controls) so marketplace
@@ -728,18 +743,20 @@ export function MarketplaceView({
 				) {
 					setInstalledEntryKeys(new Set(response.installedKeys));
 				}
-			} catch {
-				// Keep the current installed status when the recheck fails.
-			} finally {
 				if (!cancelled) {
 					setInstalledStatusState("ready");
+				}
+			} catch {
+				// Unknown is not "not installed": say so and let the person retry.
+				if (!cancelled) {
+					setInstalledStatusState("failed");
 				}
 			}
 		})();
 		return () => {
 			cancelled = true;
 		};
-	}, [catalog, installedItemsSignature]);
+	}, [catalog, installedItemsSignature, retryCount]);
 
 	const pageDetails = primitive
 		? primitivePageDetails[primitive]
@@ -951,6 +968,11 @@ export function MarketplaceView({
 	}, [installedItems, matchedEntriesByLocalItemKey, query, tagLabels]);
 
 	const installedStatusReady = installedStatusState === "ready";
+	const retryChecks = () => {
+		setErrorMessage(null);
+		setInstalledStatusState(catalogWanted ? "loading" : "ready");
+		setRetryCount((count) => count + 1);
+	};
 
 	const typeFilterChips =
 		variant === "directory" && !primitive ? (
@@ -1130,27 +1152,45 @@ export function MarketplaceView({
 				/>
 			) : null}
 
-			{!catalog && !errorMessage ? (
+			{catalogWanted && !catalog && !errorMessage ? (
 				<div className="flex min-h-80 items-center justify-center rounded-lg border bg-card text-sm text-muted-foreground">
 					<Spinner className="mr-2" />
 					Loading...
 				</div>
 			) : null}
 
-			{catalog && !installedStatusReady ? (
+			{catalog && installedStatusState === "loading" ? (
 				<div className="flex min-h-80 items-center justify-center rounded-lg border bg-card text-sm text-muted-foreground">
 					<Spinner className="mr-2" />
 					Checking installed status...
 				</div>
 			) : null}
 
-			{errorMessage ? (
-				<div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-					{errorMessage}
+			{catalogWanted && errorMessage ? (
+				<div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+					<span>
+						We could not load the catalog. {errorMessage}
+					</span>
+					<Button onClick={retryChecks} size="xs" type="button" variant="outline">
+						Retry
+					</Button>
 				</div>
 			) : null}
 
-			{catalog && installedStatusReady ? (
+			{catalog && installedStatusState === "failed" ? (
+				<div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+					<span>
+						We could not check what is installed. Install and Uninstall stay off
+						until we can.
+					</span>
+					<Button onClick={retryChecks} size="xs" type="button" variant="outline">
+						Retry
+					</Button>
+				</div>
+			) : null}
+
+			{(catalog && installedStatusState !== "loading") ||
+			(variant !== "directory" && !catalog && (!catalogWanted || errorMessage)) ? (
 				<div className="grid gap-6">
 					<div className="grid gap-3">
 						<div className="flex flex-col gap-3 md:flex-row md:items-center">
@@ -1187,7 +1227,7 @@ export function MarketplaceView({
 						/>
 					) : null}
 
-					{variant !== "installed" ? (
+					{variant !== "installed" && catalog && installedStatusReady ? (
 						<MarketplaceSection
 							actionStates={actionStates}
 							emptyMessage={pageDetails.emptyCatalog}

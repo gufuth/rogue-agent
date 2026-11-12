@@ -67,6 +67,10 @@ import {
 } from "@/lib/status-flavor";
 import { stepLabelForTool } from "@/lib/step-status";
 import { formatTurnUsage, turnUsageTitle } from "@/lib/turn-usage";
+import { RecoveredSteps } from "@/components/recovered-steps";
+import { RunEndCard } from "@/components/run-end-card";
+import { ROLL_BACK_EVENT } from "@/lib/run-events";
+import { summarizeRunEnd } from "@/lib/run-end";
 import { cn } from "@/lib/utils";
 import { CheckpointRestoreDialog } from "./checkpoint-restore-dialog";
 import { ImportedSessionNotice } from "./imported-session-notice";
@@ -75,10 +79,12 @@ import {
 	buildPreviousTimestampMap,
 	buildUserRunCountMap,
 	collapseCompletedWork,
+	countToolMessages,
 	getThoughtDurationMilliseconds,
 	groupChatMessages,
 	isMachineryUserMessage,
 	recoveredErrorIds,
+	splitFailedWork,
 } from "./messages/group-messages";
 import { ChatImageLightbox } from "./messages/image-lightbox";
 import { MessageBubble } from "./messages/message-bubble";
@@ -91,6 +97,7 @@ import {
 	buildToolPresentation,
 	parseToolPayload,
 } from "./messages/tool-summaries";
+import { workStepNames } from "@/lib/work-names";
 import { WorkBlock } from "./messages/work-block";
 import { RunErrorText } from "./run-error-text";
 import { TranscriptOutline } from "./transcript-outline";
@@ -426,6 +433,10 @@ function ChatMessagesImpl({
 		() => recoveredErrorIds(messages),
 		[messages],
 	);
+	const runEnd = useMemo(
+		() => summarizeRunEnd(messages, status),
+		[messages, status],
+	);
 	const isRunActive =
 		status === "starting" || status === "running" || status === "stopping";
 	// Rogue Agent mascot: one mapping (lib/rogue-mascot-state.ts) from the real
@@ -453,7 +464,7 @@ function ChatMessagesImpl({
 	// Truthful working detail. While the SDK or the agent loop waits to
 	// resend a failed provider request, the runtime says so live
 	// (provider_retry_wait / provider_error_retry) and the chat session hook
-	// puts that wait in activityLabel ("Provider busy. Retrying
+	// puts that wait in activityLabel ("The AI service is busy. Retrying
 	// (attempt 3 of 6)."), cleared when the resend goes through. The app's own
 	// retry resend is named from the transcript below.
 	const characterLines = useCharacterLines();
@@ -649,7 +660,7 @@ function ChatMessagesImpl({
 					: toolLine
 						? toolLine.factual
 						: lastToolInProgress
-							? (lastToolStep?.label ?? "Running a tool")
+							? (lastToolStep?.label ?? "Working on it")
 							: streamingMessageId
 								? "Writing the answer"
 								: latestTurn.isAwaitingRetryResend
@@ -673,14 +684,31 @@ function ChatMessagesImpl({
 		activityLabel === reasoningRunaway.label
 			? reasoningRunaway
 			: null;
+	// "I have a result" is the Done card's job; the mascot card would repeat it.
 	const showAgentStatus =
-		!showIdleDetails && !showSwitchTransition && mascotState !== "idle";
+		!showIdleDetails &&
+		!showSwitchTransition &&
+		mascotState !== "idle" &&
+		mascotState !== "done" &&
+		// The Progress pane says what is happening; the card said "Writing the
+		// answer" for minutes while the real work was elsewhere. Live news the
+		// pane cannot show (retries, reconnects, stopping, early Thinking) keeps
+		// its strip.
+		// Wave 8: the joke line never shows mid-run (flavor is null below).
+		!(
+			mascotState === "working" &&
+			status !== "stopping" &&
+			!startingLabel &&
+			!activityLabel &&
+			!restoredLine &&
+			!toolLine &&
+			(lastToolInProgress || streamingMessageId)
+		);
 	// The run strip already says what the activity row would ("Thinking",
 	// the starting label or the runtime's activity label, also while
 	// listening), so the row is hidden while the strip shows either state.
 	const agentStatusCoversActivity =
-		showAgentStatus &&
-		(mascotState === "working" || mascotState === "listening");
+		showAgentStatus && (mascotState === "listening" || mascotState === "working");
 	const lastUserItemIndex = renderItems.findLastIndex(
 		(item) =>
 			item.type === "message" &&
@@ -934,6 +962,19 @@ function ChatMessagesImpl({
 		[],
 	);
 
+	// The pane's "What it made" card asks for a roll back by run id.
+	useEffect(() => {
+		if (!onRestoreCheckpoint) return;
+		const handler = (event: Event) => {
+			const runId = (event as CustomEvent<{ runId: string }>).detail?.runId;
+			const prompt = messages.find((m) => m.id === runId);
+			const runCount = prompt ? userRunCountByMessage.get(prompt) : undefined;
+			if (runId && runCount !== undefined) requestRestoreCheckpoint(runId, runCount);
+		};
+		window.addEventListener(ROLL_BACK_EVENT, handler);
+		return () => window.removeEventListener(ROLL_BACK_EVENT, handler);
+	}, [messages, onRestoreCheckpoint, requestRestoreCheckpoint, userRunCountByMessage]);
+
 	const handleExpandImage = useCallback(
 		(image: ChatMessageImage) => {
 			setExpandedImage({ sessionId, image });
@@ -1026,13 +1067,14 @@ function ChatMessagesImpl({
 									// copy/expand but drop the session-versioning actions
 									// (edit, restore, fork), which belong to top-level
 									// transcript rows.
-									const renderWorkingRow = (child: typeof item) => {
+									const renderWorkingRow = (child: typeof item, fixOnlyId?: string) => {
 										if (child.type === "tools") {
 											return (
 												<ToolMessageBlock
 													isRunActive={
 														isRunActive && itemIndex > lastUserItemIndex
 													}
+													fixOnlyId={fixOnlyId}
 													key={`tools_${child.messages[0]?.id ?? "empty"}`}
 													messages={child.messages}
 													onExpandImage={handleExpandImage}
@@ -1078,25 +1120,49 @@ function ChatMessagesImpl({
 												messageId={`work_${item.id}`}
 												key={`work_${item.id}`}
 											>
-												{item.items.map(renderWorkingRow)}
+												{item.items.map((row) => renderWorkingRow(row))}
 											</MessageScrollerItem>
 										);
 									}
 									if (item.type === "work") {
+										// Successful steps fold into the block; failures and
+										// declined actions stay visible beside it.
+										const workSplit = splitFailedWork(item.items);
 										return (
 											<MessageScrollerItem
+												className="flex flex-col gap-1"
 												key={`work_${item.id}`}
 												messageId={`work_${item.id}`}
 											>
 												<WorkBlock
 													durationMilliseconds={item.durationMilliseconds}
 													key={`work_${item.id}`}
-													toolCallCount={item.toolCallCount}
+													stepNames={workStepNames(
+														workSplit.routine.flatMap((r) => (r.type === "tools" ? r.messages : [])),
+													)}
+													toolCallCount={countToolMessages(workSplit.routine)}
 													usageLabel={formatTurnUsage(item.usage)}
 													usageTitle={turnUsageTitle(item.usage)}
 												>
-													{item.items.map(renderWorkingRow)}
+													{workSplit.routine.map((row) => renderWorkingRow(row))}
 												</WorkBlock>
+												{workSplit.shown.length > 0
+													? renderWorkingRow(
+															{ type: "tools", messages: workSplit.shown },
+															workSplit.shown.at(-1)?.id,
+														)
+													: null}
+												<RecoveredSteps messages={workSplit.recovered} />
+												<RecoveredSteps kind="continued" messages={workSplit.continued} />
+												{workSplit.failed.length > 0
+													? renderWorkingRow(
+															{
+																type: "tools",
+																messages: workSplit.failed,
+															},
+															workSplit.failed.at(-1)?.id,
+														)
+													: null}
 											</MessageScrollerItem>
 										);
 									}
@@ -1123,6 +1189,13 @@ function ChatMessagesImpl({
 												isLastAssistantMessage={
 													message.role === "assistant" &&
 													lastConversationMessage === message
+												}
+												isFinalAnswer={
+													message.role === "assistant" &&
+													lastConversationMessage === message &&
+													status !== "starting" &&
+													status !== "running" &&
+													status !== "stopping"
 												}
 												isStreaming={streamingMessageId === message.id}
 												key={message.id}
@@ -1184,6 +1257,13 @@ function ChatMessagesImpl({
 								    reasoning/tool trigger's geometry exactly (icon slot,
 								    min-height, padding), so the first real row replaces it
 								    in place with no jump. */}
+								{runEnd && pendingToolApprovals.length === 0 ? (
+									<MessageScrollerItem className="relative z-0 pt-2" messageId={`run-end_${runEnd.runId}`}>
+										<RunEndCard
+											summary={runEnd}
+										/>
+									</MessageScrollerItem>
+								) : null}
 								{(status === "starting" || isAwaitingFirstOutput) &&
 								!isSessionSwitching &&
 								!agentStatusCoversActivity ? (
@@ -1225,12 +1305,17 @@ function ChatMessagesImpl({
 								) : null}
 								{askQuestionItems.length > 0 ? (
 									<MessageScrollerItem messageId="ask-questions">
-										<AgentAskQuestion
-											errors={askQuestionErrors}
-											items={askQuestionItems}
-											onAnswer={handleAskQuestionAnswer}
-											pendingAnswers={askQuestionActions}
-										/>
+										<div
+											className="rounded-lg border border-calm-ask/35 bg-calm-ask/12 p-3"
+											data-testid="question-card"
+										>
+											<AgentAskQuestion
+												errors={askQuestionErrors}
+												items={askQuestionItems}
+												onAnswer={handleAskQuestionAnswer}
+												pendingAnswers={askQuestionActions}
+											/>
+										</div>
 									</MessageScrollerItem>
 								) : null}
 							</>
@@ -1302,7 +1387,7 @@ function ChatMessagesImpl({
 											? "loop"
 											: "tool"
 									}
-									flavor={shownQuip?.text ?? null}
+									flavor={mascotState === "working" ? null : (shownQuip?.text ?? null)}
 									onFlavorExposed={handleFlavorExposed}
 									reasoningRunaway={liveReasoningRunaway}
 									retryCountdown={liveRetryCountdown}

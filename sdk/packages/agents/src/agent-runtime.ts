@@ -4,6 +4,7 @@ import {
 	type GatewayProviderSettings,
 	isRetryableProviderError,
 } from "@cline/llms";
+import { readEngineRetrySetting } from "./engine-retry-setting";
 import type {
 	AgentAfterToolResult,
 	AgentBeforeModelResult,
@@ -90,6 +91,15 @@ const MAX_TOKENS_INCOMPLETE_TURN_MESSAGE =
  * model that keeps overflowing still ends rather than looping forever.
  */
 const MAX_TOKENS_RECOVERY_LIMIT = 3;
+/** Result text for a call that was not dispatched because the run was stopped. */
+const RUN_STOPPED_TOOL_MESSAGE =
+	"Not run: the run was stopped before this tool call started.";
+const CUT_OFF_TOOL_CALL_MESSAGE =
+	"Your reply was cut off by the output-token limit, so this last tool call may be incomplete. It was not run. Send it again as a smaller step (for a big file, write it in pieces).";
+/** Consecutive cut-off replies (each holding back its last call) before the run ends. */
+const MAX_CUT_OFF_TOOL_CALL_STREAK = 3;
+const CUT_OFF_TOOL_CALL_REPEATED_MESSAGE =
+	"Your reply was cut off by the output-token limit several times in a row, so the last tool call was never run. The partial reply is kept. Ask for a smaller step, or write big files in pieces.";
 /** Nudge appended after an output-limit cut-off, asking for more concise output. */
 const MAX_TOKENS_RECOVERY_NUDGE =
 	"Your previous response was cut off because it reached the model's output-token limit before finishing. Keep responses concise: take one small step at a time, avoid long explanations, and write large files or command output in smaller chunks across multiple tool calls.";
@@ -176,11 +186,27 @@ export type AgentRunInput = string | AgentMessage | readonly AgentMessage[];
 export type AgentEventListener = (event: AgentRuntimeEvent) => void;
 
 /**
+ * Rogue Agent: runtime options that are not part of the shared base config.
+ */
+export interface RogueRuntimeOptions {
+	/**
+	 * Whether the engine re-issues a turn that failed with a transient provider
+	 * error (up to PROVIDER_ERROR_MAX_RETRIES extra requests with backoff).
+	 * Defaults to true to keep existing callers unchanged. A host that exposes an
+	 * "automatic retry" setting must pass `false` here unless the user turned
+	 * that setting on, otherwise one failed turn costs up to four requests.
+	 */
+	providerErrorRetry?: boolean;
+}
+
+/**
  * Advanced form: caller supplies a pre-built `AgentModel`. Used by
  * `@cline/core`, which constructs models itself to share gateway/telemetry
  * wiring with the rest of the session runtime.
  */
-export interface AgentRuntimeConfigWithModel extends BaseAgentRuntimeConfig {
+export interface AgentRuntimeConfigWithModel
+	extends BaseAgentRuntimeConfig,
+		RogueRuntimeOptions {
 	model: AgentModel;
 }
 
@@ -190,7 +216,8 @@ export interface AgentRuntimeConfigWithModel extends BaseAgentRuntimeConfig {
  * entry point most standalone users want.
  */
 export interface AgentRuntimeConfigWithProvider
-	extends Omit<BaseAgentRuntimeConfig, "model"> {
+	extends Omit<BaseAgentRuntimeConfig, "model">,
+		RogueRuntimeOptions {
 	/** Provider ID (e.g., "anthropic", "openai") */
 	providerId: string;
 	/** Model ID to use */
@@ -631,6 +658,8 @@ export class AgentRuntime {
 	private overflowRecoveryAttempted = false;
 	/** Consecutive output-limit cut-offs recovered this run; see MAX_TOKENS_RECOVERY_LIMIT. */
 	private maxTokensRecoveryCount = 0;
+	/** Consecutive replies whose last tool call was held back after an output-limit cut-off. */
+	private cutOffToolCallStreak = 0;
 	/** One automatic recovery attempt per run for max-tokens-truncated turns. */
 	private maxTokensRecoveryAttempted = false;
 	/** Rogue Agent: one corrective nudge per run for a tool call written as text. */
@@ -639,12 +668,29 @@ export class AgentRuntime {
 	private toolCallsThisRun = 0;
 	private initialization?: Promise<void>;
 	private abortController?: AbortController;
+	/** Settles when the in-flight execution (if any) has fully unwound. Never rejects. */
+	private activeExecution?: Promise<void>;
 	private modelSteerController?: AbortController;
 	private readonly telemetryProviderId?: string;
 	private readonly telemetryModelId?: string;
 	private modelRequestId?: string;
+	private readonly providerErrorRetryOption: boolean | undefined;
+
+	/**
+	 * Wave 15: read at every request. The host option wins; then the Routing
+	 * switch (a settings file the desktop app writes); then the environment.
+	 * Off unless one of them asks.
+	 */
+	private providerErrorRetryEnabled(): boolean {
+		return (
+			this.providerErrorRetryOption ??
+			readEngineRetrySetting() ??
+			process.env.ROGUE_PROVIDER_ERROR_RETRY === "1"
+		);
+	}
 
 	constructor(config: AgentRuntimeConfig) {
+		this.providerErrorRetryOption = config.providerErrorRetry;
 		this.telemetryProviderId =
 			trimNonEmpty(config.messageModelInfo?.provider) ??
 			("providerId" in config ? trimNonEmpty(config.providerId) : undefined);
@@ -708,8 +754,16 @@ export class AgentRuntime {
 	 * Useful for standalone callers that persist conversations externally and
 	 * want to re-seed the runtime from storage without recreating subscribers.
 	 */
-	restore(messages: readonly AgentMessage[]): void {
+	async restore(messages: readonly AgentMessage[]): Promise<void> {
 		this.abort("Agent state restored");
+		// Copy now so later caller mutation cannot leak into the restored state.
+		const restored = cloneMessages(messages);
+		// Wait for the aborted run to finish unwinding before replacing state, so
+		// its catch/finally never operates on the restored conversation. When
+		// nothing is running this resets synchronously, as before.
+		while (this.activeExecution) {
+			await this.activeExecution;
+		}
 		// Reset state that is not carried across restores. Keep `listeners`,
 		// tools, hooks, plugins, model, and agent identity so external event
 		// subscribers continue to receive events after restore().
@@ -722,10 +776,10 @@ export class AgentRuntime {
 		this.state.lastErrorClass = undefined;
 		this.state.lastErrorRetryable = undefined;
 		this.state.lastErrorReported = false;
-		this.state.messages = cloneMessages(messages);
+		this.state.messages = cloneMessages(restored);
 		this.config = {
 			...this.config,
-			initialMessages: cloneMessages(messages),
+			initialMessages: cloneMessages(restored),
 		};
 	}
 
@@ -832,8 +886,18 @@ export class AgentRuntime {
 			throw new Error("Agent runtime is already running");
 		}
 
-		this.abortController = new AbortController();
+		// Each execution owns its controller. A later execution can start while
+		// this one is still unwinding, so cleanup only clears what it still owns.
+		const controller = new AbortController();
+		this.abortController = controller;
+		let resolveSettled: () => void = () => {};
+		const settledPromise = new Promise<void>((resolve) => {
+			resolveSettled = resolve;
+		});
+		const settled = { promise: settledPromise, resolve: () => resolveSettled() };
+		this.activeExecution = settled.promise;
 		this.state.runId = createUID("run");
+		this.afterRunHooksDone = false;
 		this.modelRequestId = undefined;
 		this.state.status = "running";
 		this.state.iteration = 0;
@@ -848,6 +912,7 @@ export class AgentRuntime {
 		this.state.lastRequestInputTokens = 0;
 		this.pendingHookContexts = [];
 		this.maxTokensRecoveryCount = 0;
+		this.cutOffToolCallStreak = 0;
 		this.maxTokensRecoveryAttempted = false;
 		this.plainTextToolCallNudged = false;
 		this.unbackedClaimNudged = false;
@@ -988,6 +1053,30 @@ export class AgentRuntime {
 				if (toolCalls.length > 0) {
 					this.maxTokensRecoveryCount = 0;
 				}
+				// A reply stopped by the output limit may have been cut inside its
+				// last tool call even when that call still reads as complete. Do not
+				// run it, ever: valid JSON does not prove a file body or command is
+				// complete. The next turn asks for it again in a smaller step. After
+				// MAX_CUT_OFF_TOOL_CALL_STREAK misses in a row the run ends with the
+				// partial reply kept, so a model that always hits the limit cannot
+				// loop and the suspect call is never resolved by executing it.
+				let endRunAfterCutOff = false;
+				if (finishReason === "max-tokens" && toolCalls.length > 0) {
+					this.cutOffToolCallStreak += 1;
+					const last = toolCalls[toolCalls.length - 1];
+					const earlier =
+						last.metadata && typeof last.metadata === "object" && !Array.isArray(last.metadata)
+							? (last.metadata as Record<string, unknown>)
+							: {};
+					last.metadata = {
+						...earlier,
+						inputParseError: CUT_OFF_TOOL_CALL_MESSAGE,
+					};
+					endRunAfterCutOff =
+						this.cutOffToolCallStreak >= MAX_CUT_OFF_TOOL_CALL_STREAK;
+				} else {
+					this.cutOffToolCallStreak = 0;
+				}
 				this.toolCallsThisRun += toolCalls.length;
 				this.state.pendingToolCalls = toolCalls.map((part) => part.toolCallId);
 
@@ -1037,6 +1126,18 @@ export class AgentRuntime {
 						message: toolMessage,
 					});
 				}
+				if (endRunAfterCutOff) {
+					// Every withheld call already has its paired tool result above, so
+					// the transcript stays well-formed and the partial reply is kept.
+					await this.emit({
+						type: "turn-finished",
+						snapshot: this.snapshot(),
+						iteration: this.state.iteration,
+						toolCallCount: toolCalls.length,
+					});
+					this.state.lastFinishReason = finishReason;
+					throw new Error(CUT_OFF_TOOL_CALL_REPEATED_MESSAGE);
+				}
 				if (
 					finishReason === "unknown" &&
 					!toolMessages.some((toolMessage) =>
@@ -1085,7 +1186,7 @@ export class AgentRuntime {
 			const normalized =
 				error instanceof Error ? error : new Error(String(error));
 			const isControlledStop = normalized instanceof ControlledStopError;
-			const isAborted = this.abortController.signal.aborted || isControlledStop;
+			const isAborted = controller.signal.aborted || isControlledStop;
 			const status = isAborted ? "aborted" : "failed";
 			// Read before overwriting lastError below: the class only applies
 			// when the run failed on the provider error it was recorded for.
@@ -1104,6 +1205,7 @@ export class AgentRuntime {
 			this.state.lastError = normalized.message;
 			this.state.lastErrorClass = errorClass;
 			this.state.lastErrorReported = errorAlreadyReported;
+			this.pairInterruptedToolCalls();
 			const lastAssistantMessage = this.findLastAssistantMessage();
 			const result: AgentRunResult = {
 				agentId: this.state.agentId,
@@ -1144,7 +1246,13 @@ export class AgentRuntime {
 			}
 			return result;
 		} finally {
-			this.abortController = undefined;
+			if (this.abortController === controller) {
+				this.abortController = undefined;
+			}
+			if (this.activeExecution === settled.promise) {
+				this.activeExecution = undefined;
+			}
+			settled.resolve();
 		}
 	}
 
@@ -1204,9 +1312,24 @@ export class AgentRuntime {
 		}
 	}
 
+	/** Wave 14: after-run hooks run once per run, and one failing never changes the outcome. */
+	private afterRunHooksDone = false;
+
 	private async callAfterRunHooks(result: AgentRunResult): Promise<void> {
+		if (this.afterRunHooksDone) {
+			return;
+		}
+		this.afterRunHooksDone = true;
 		for (const hook of this.hooks.afterRun) {
-			await hook({ snapshot: this.snapshot(), result });
+			try {
+				await hook({ snapshot: this.snapshot(), result });
+			} catch (error) {
+				this.config.logger?.log?.("afterRun hook failed", {
+					severity: "warn",
+					runId: result.runId,
+					errorMessage: error instanceof Error ? error.message : String(error),
+				});
+			}
 		}
 	}
 
@@ -1403,6 +1526,7 @@ export class AgentRuntime {
 			metadata.maxAttempts = notice.maxAttempts;
 		}
 		if (typeof notice.delayMs === "number") metadata.delayMs = notice.delayMs;
+		if (notice.cause === "connection") metadata.cause = "connection";
 		const message =
 			notice.phase === "recovered"
 				? "provider request went through after a retry"
@@ -1410,7 +1534,7 @@ export class AgentRuntime {
 						typeof notice.maxAttempts === "number"
 					? `provider request failed — retrying (attempt ${notice.attempt}/${notice.maxAttempts})`
 					: "provider request failed — retrying";
-		void this.emit({
+		this.emitDetached({
 			type: "status-notice",
 			snapshot: this.snapshot(),
 			message,
@@ -1428,6 +1552,9 @@ export class AgentRuntime {
 	private async withProviderErrorRetry<
 		T extends { message: AgentMessage; finishReason: AgentModelFinishReason },
 	>(issue: () => Promise<T>): Promise<T> {
+		if (!this.providerErrorRetryEnabled()) {
+			return await issue();
+		}
 		let attempt = 0;
 		for (;;) {
 			const turn = await issue();
@@ -2020,7 +2147,7 @@ export class AgentRuntime {
 				...(report ?? {}),
 			});
 		}
-		void this.emit({
+		this.emitDetached({
 			type: "status-notice",
 			snapshot: this.snapshot(),
 			message:
@@ -2565,7 +2692,7 @@ export class AgentRuntime {
 					? this.state.lastRequestInputTokens
 					: undefined,
 			emitStatusNotice: (message, metadata) => {
-				void this.emit({
+				this.emitDetached({
 					type: "status-notice",
 					snapshot: this.snapshot(),
 					message,
@@ -2693,13 +2820,47 @@ export class AgentRuntime {
 			) {
 				index += 1;
 			}
-			results.push(
-				...(await Promise.all(
-					prepared
-						.slice(start, index)
-						.map((call) => this.executePreparedTool(call)),
-				)),
+			// Wave 15, item 2: the first failure (or a controlled stop) aborts the
+			// siblings, and every dispatched call is waited for before the run
+			// can end, so no tool keeps working after the run has returned.
+			const groupAbort = new AbortController();
+			const mainSignal = this.abortController?.signal;
+			const relayAbort = () => groupAbort.abort();
+			if (mainSignal?.aborted) {
+				groupAbort.abort();
+			} else {
+				mainSignal?.addEventListener("abort", relayAbort, { once: true });
+			}
+			const group = prepared.slice(start, index).map((call) =>
+				this.executePreparedTool(call, groupAbort.signal).catch(
+					(error: unknown) => {
+						groupAbort.abort();
+						throw error;
+					},
+				),
 			);
+			let settledGroup: PromiseSettledResult<AgentMessage>[];
+			try {
+				settledGroup = await Promise.allSettled(group);
+			} finally {
+				mainSignal?.removeEventListener("abort", relayAbort);
+			}
+			const firstFailure = settledGroup.find(
+				(r): r is PromiseRejectedResult => r.status === "rejected",
+			);
+			if (firstFailure) {
+				// Results of the calls that did finish are paired with their calls
+				// when the run ends early.
+				for (const r of settledGroup) {
+					if (r.status === "fulfilled") {
+						this.settledToolMessages.push(r.value);
+					}
+				}
+				throw firstFailure.reason;
+			}
+			for (const r of settledGroup) {
+				if (r.status === "fulfilled") results.push(r.value);
+			}
 		}
 		return results;
 	}
@@ -2741,6 +2902,11 @@ export class AgentRuntime {
 
 		if (typeof metadata?.inputParseError === "string") {
 			skipReason = metadata.inputParseError;
+		}
+		// Stop already arrived: do not run hooks or ask for approval for a call
+		// that will not be dispatched.
+		if (!skipReason && this.abortController?.signal.aborted) {
+			skipReason = RUN_STOPPED_TOOL_MESSAGE;
 		}
 
 		const toolSource =
@@ -2794,6 +2960,12 @@ export class AgentRuntime {
 					break;
 				}
 			}
+		}
+
+		if (tool && !skipReason && this.abortController?.signal.aborted) {
+			// Stop arrived during an earlier async step (a hook, a prior call's
+			// approval wait). Skip before opening an approval prompt.
+			skipReason = RUN_STOPPED_TOOL_MESSAGE;
 		}
 
 		if (tool && !skipReason) {
@@ -2866,7 +3038,9 @@ export class AgentRuntime {
 
 	private async executePreparedTool(
 		prepared: PreparedToolExecution,
+		signalOverride?: AbortSignal,
 	): Promise<AgentMessage> {
+		const runSignal = signalOverride ?? this.abortController?.signal;
 		const startedAt = new Date();
 		await this.emit({
 			type: "tool-started",
@@ -2886,6 +3060,13 @@ export class AgentRuntime {
 				output: { error: `Unknown tool: ${prepared.toolCall.toolName}` },
 				isError: true,
 			};
+		} else if (runSignal?.aborted) {
+			// Stop arrived after preparation (an approval wait or an earlier call
+			// in the batch). The call is paired with a result but never dispatched.
+			result = {
+				output: { error: RUN_STOPPED_TOOL_MESSAGE },
+				isError: true,
+			};
 		} else {
 			try {
 				const output = await prepared.tool.execute(prepared.input, {
@@ -2895,11 +3076,11 @@ export class AgentRuntime {
 					runId: this.state.runId ?? createUID("run"),
 					iteration: this.state.iteration,
 					toolCallId: prepared.toolCall.toolCallId,
-					signal: this.abortController?.signal,
+					signal: runSignal,
 					metadata: this.config.toolContextMetadata,
 					snapshot: this.snapshot(),
 					emitUpdate: (update: unknown) => {
-						void this.emit({
+						this.emitDetached({
 							type: "tool-updated",
 							snapshot: this.snapshot(),
 							iteration: this.state.iteration,
@@ -2922,30 +3103,37 @@ export class AgentRuntime {
 		const endedAt = new Date();
 		const durationMs = Math.max(0, endedAt.getTime() - startedAt.getTime());
 
+		// Wave 14: the tool has already run. If a post-tool hook fails or asks to
+		// stop, its result is still recorded before the error moves on.
+		let hookFailure: { error: unknown } | undefined;
 		if (prepared.tool) {
-			for (const hook of this.hooks.afterTool) {
-				const after = (await hook({
-					snapshot: this.snapshot(),
-					tool: prepared.tool,
-					toolCall: prepared.toolCall,
-					input: prepared.input,
-					result,
-					startedAt,
-					endedAt,
-					durationMs,
-				})) as AgentAfterToolResult | undefined;
-				if (after?.appendContext?.trim()) {
-					this.pendingHookContexts.push(
-						formatHookContextBlock(
-							{ source: "PostToolUse", toolCall: prepared.toolCall },
-							after.appendContext,
-						),
-					);
+			try {
+				for (const hook of this.hooks.afterTool) {
+					const after = (await hook({
+						snapshot: this.snapshot(),
+						tool: prepared.tool,
+						toolCall: prepared.toolCall,
+						input: prepared.input,
+						result,
+						startedAt,
+						endedAt,
+						durationMs,
+					})) as AgentAfterToolResult | undefined;
+					if (after?.appendContext?.trim()) {
+						this.pendingHookContexts.push(
+							formatHookContextBlock(
+								{ source: "PostToolUse", toolCall: prepared.toolCall },
+								after.appendContext,
+							),
+						);
+					}
+					if (after?.result) {
+						result = after.result;
+					}
+					this.applyStopControl(after);
 				}
-				this.applyStopControl(after);
-				if (after?.result) {
-					result = after.result;
-				}
+			} catch (error) {
+				hookFailure = { error };
 			}
 		}
 
@@ -2967,7 +3155,62 @@ export class AgentRuntime {
 			message,
 		});
 
+		if (hookFailure) {
+			this.settledToolMessages.push(message);
+			throw hookFailure.error;
+		}
 		return message;
+	}
+
+	/** Wave 14: results of tools that finished in a batch that then ended early. */
+	private settledToolMessages: AgentMessage[] = [];
+
+	/**
+	 * Pairs every call of the last assistant turn with a result before the run
+	 * ends early: the real result when the tool finished, otherwise "not run".
+	 */
+	private pairInterruptedToolCalls(): void {
+		const settled = this.settledToolMessages;
+		this.settledToolMessages = [];
+		const lastAssistant = this.findLastAssistantMessage();
+		if (!lastAssistant) {
+			return;
+		}
+		const calls = lastAssistant.content.filter(
+			(part): part is AgentToolCallPart => part.type === "tool-call",
+		);
+		if (calls.length === 0) {
+			return;
+		}
+		const answered = new Set<string>();
+		for (const message of this.state.messages) {
+			if (message.role !== "tool") continue;
+			for (const part of message.content) {
+				if (part.type === "tool-result") answered.add(part.toolCallId);
+			}
+		}
+		for (const call of calls) {
+			if (answered.has(call.toolCallId)) continue;
+			const real = settled.find((message) =>
+				message.content.some(
+					(part) =>
+						part.type === "tool-result" && part.toolCallId === call.toolCallId,
+				),
+			);
+			this.state.messages.push(
+				real ??
+					createMessage("tool", [
+						{
+							type: "tool-result",
+							toolCallId: call.toolCallId,
+							toolName: call.toolName,
+							output: "Not run: the run stopped before this tool ran.",
+							isError: true,
+						},
+					]),
+			);
+		}
+		this.state.pendingToolCalls = [];
 	}
 
 	private finishRun(
@@ -3090,12 +3333,37 @@ export class AgentRuntime {
 				});
 				break;
 		}
+		// Subscribers only observe. One that throws must not break the loop or lose
+		// a tool result, so its failure is logged and swallowed. Runtime hooks
+		// (below) are deliberate control points and keep their stop/error behaviour.
 		for (const listener of this.listeners) {
-			listener(event);
+			try {
+				listener(event);
+			} catch (error) {
+				this.logListenerFailure(event, error);
+			}
 		}
 		for (const hook of this.hooks.onEvent) {
 			await hook(event);
 		}
+	}
+
+	private logListenerFailure(event: AgentRuntimeEvent, error: unknown): void {
+		try {
+			this.config.logger?.error?.("Agent event listener threw", {
+				eventType: event.type,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		} catch {
+			// Logging must never break the loop either.
+		}
+	}
+
+	/** Fire-and-forget emit that can never produce an unhandled rejection. */
+	private emitDetached(event: AgentRuntimeEvent): void {
+		this.emit(event).catch((error: unknown) => {
+			this.logListenerFailure(event, error);
+		});
 	}
 
 	private applyStopControl(

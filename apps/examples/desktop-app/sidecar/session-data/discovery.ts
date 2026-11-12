@@ -1,9 +1,9 @@
-import { existsSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync } from "node:fs";
 import { SqliteSessionStore } from "@cline/core";
 import { readSessionManifest, sharedSessionDataDir } from "../paths";
 import type { JsonRecord } from "../types";
 import {
+	closeStoreQuietly,
 	compareSessionRecordsByStartedAtDesc,
 	derivePromptFromMessages,
 	parseTimestamp,
@@ -42,12 +42,54 @@ function trimKnownString(value: unknown): string | undefined {
 	return trimmed.toLowerCase() === "unknown" ? undefined : trimmed;
 }
 
+const ACTIVE_STATUS_WORDS = [
+	"run",
+	"start",
+	"pending",
+	"queue",
+	"active",
+	"progress",
+	"busy",
+	"resum",
+	"wait",
+];
+
+/**
+ * Status to show for a session read back from disk. A session that was
+ * running, starting or waiting when the app last stopped was interrupted, so
+ * it shows as cancelled. Failed and cancelled keep their own label; anything
+ * else (or nothing stored) is treated as completed.
+ */
+export function statusForDiskSession(stored: unknown): string {
+	const raw = typeof stored === "string" ? stored.trim().toLowerCase() : "";
+	if (!raw) return "completed";
+	if (raw.includes("cancel") || raw.includes("abort") || raw.includes("interrupt")) {
+		return "cancelled";
+	}
+	if (raw.includes("fail") || raw.includes("error")) return "failed";
+	if (ACTIVE_STATUS_WORDS.some((word) => raw.includes(word))) return "cancelled";
+	return "completed";
+}
+
 export function discoverChatSessions(
 	ctx: DiscoveryChatContext,
 	limit = 300,
 ): unknown[] {
-	const out: JsonRecord[] = [];
 	const store = new SqliteSessionStore();
+	try {
+		return discoverChatSessionsWithStore(ctx, limit, store);
+	} finally {
+		// Release the database file; an open handle keeps it locked on Windows.
+		closeStoreQuietly(store);
+	}
+}
+
+function discoverChatSessionsWithStore(
+	ctx: DiscoveryChatContext,
+	limit: number,
+	store: SqliteSessionStore,
+): unknown[] {
+	const out: JsonRecord[] = [];
 	for (const [sessionId, session] of ctx.liveSessions.entries()) {
 		if (session.config.executionTarget === "cloud") {
 			continue;
@@ -97,12 +139,11 @@ export function discoverChatSessions(
 			if (sessionId.includes("__teamtask__") || sessionId.includes("__sub__")) {
 				continue;
 			}
-			if (!store.get(sessionId)) {
-				try {
-					rmSync(join(base, sessionId), { recursive: true, force: true });
-				} catch {
-					// Ignore cleanup failures and keep orphaned artifacts hidden.
-				}
+			const row = store.get(sessionId);
+			if (!row) {
+				// A folder with no database row may be a lost row, an unfinished
+				// migration or a session still being created. Reading the sidebar
+				// must never delete it: hide it and leave the files alone.
 				continue;
 			}
 			const manifest = readSessionManifest(sessionId) ?? {};
@@ -133,7 +174,9 @@ export function discoverChatSessions(
 			});
 			out.push({
 				sessionId,
-				status: "completed",
+				status: statusForDiskSession(
+					(row as { status?: unknown }).status ?? manifest.status,
+				),
 				provider,
 				model,
 				cwd: manifest.cwd ?? "",

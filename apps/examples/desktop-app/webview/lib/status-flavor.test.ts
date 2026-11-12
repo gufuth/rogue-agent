@@ -38,10 +38,10 @@ const keyOf = (value: ReturnType<typeof earnedLineForToolCall>) => value?.key ??
 describe("exact strings", () => {
 	it("keeps Ian's three favourites verbatim", () => {
 		expect(`${FLAVORS.history.factual} ${FLAVORS.history.quip}`).toBe(
-			"Checking commit history. The past has paperwork.",
+			"Checking the saved history. The past has paperwork.",
 		);
 		expect(`${FLAVORS.branch.factual} ${FLAVORS.branch.quip}`).toBe(
-			"Branch created. Best to keep things compartmentalized.",
+			"Made a separate copy to work in. Best to keep things compartmentalized.",
 		);
 		expect(`${FLAVORS.tests.factual} ${FLAVORS.tests.quip}`).toBe(
 			"Tests passed. The alibi holds.",

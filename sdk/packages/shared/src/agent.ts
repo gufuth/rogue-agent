@@ -262,6 +262,12 @@ export interface ProviderRetryNotice {
 	maxAttempts?: number;
 	/** How long the model layer waits before that send, in ms. */
 	delayMs?: number;
+	/**
+	 * Why the send failed, only when the model layer can tell: "connection" =
+	 * no answer came back (refused, reset, DNS, fetch failed), as opposed to the
+	 * service answering with 429/5xx. Left out otherwise.
+	 */
+	cause?: "connection";
 }
 
 export interface AgentRuntimePrepareTurnContext {

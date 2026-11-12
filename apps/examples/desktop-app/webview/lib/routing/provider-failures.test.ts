@@ -294,7 +294,7 @@ describe("retry wording and provider signals", () => {
 
 	it("leaves a short plain note after an automatic retry went through", () => {
 		expect(providerRetryRecoveredNote(2)).toBe(
-			"Provider busy, retried automatically. It went through on the 2nd try.",
+			"The AI service is busy, retried automatically. It went through on the 2nd try.",
 		);
 		expect(providerRetryRecoveredNote(3)).toContain("3rd try");
 		expect(providerRetryRecoveredNote(6)).toContain("6th try");

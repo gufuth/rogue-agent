@@ -1,8 +1,9 @@
 import type { AgentMessageRole } from "@cline/ui/components/agent-chat";
 import type { ChatMessage } from "@/lib/chat-schema";
+import { isPlanToolName } from "@/lib/plan-state";
 import { appNotePromptKind } from "@/lib/routing/handoff";
 import { sumTurnUsage, type TurnUsage } from "@/lib/turn-usage";
-import { parseToolPayload } from "./tool-summaries";
+import { buildToolPresentation, parseToolPayload } from "./tool-summaries";
 
 export type ChatRenderItem =
 	| {
@@ -128,7 +129,7 @@ export function buildUserRunCountMap(
 	for (const message of messages) {
 		const userRunSpan =
 			message.meta?.userRunSpan ??
-			(message.role === "user" && !isSystemSteeringMessage(message) ? 1 : 0);
+			(message.role === "user" && !isMachineryUserMessage(message) ? 1 : 0);
 		const storedRunCount =
 			message.meta?.runCount ?? message.meta?.checkpoint?.runCount;
 		if (storedRunCount !== undefined) {
@@ -408,6 +409,114 @@ export function collapseCompletedWork(
 	return out;
 }
 
+/**
+ * set_plan and update_stage are bookkeeping for the stage list, which the
+ * pinned bar draws from the saved messages. They never show as transcript rows
+ * and never count as steps.
+ */
+export function isPlanToolMessage(message: ChatMessage): boolean {
+	if (message.role !== "tool") return false;
+	return isPlanToolName(
+		message.meta?.toolName || parseToolPayload(message.content)?.toolName,
+	);
+}
+
+/** A finished tool call that failed or was declined; it stays visible. */
+export function isFailedToolMessage(message: ChatMessage): boolean {
+	if (message.role !== "tool") return false;
+	const { payload, summary, inProgress } = buildToolPresentation(message);
+	if (inProgress) return false;
+	return Boolean(payload?.isError) || summary.failed === true;
+}
+
+/**
+ * A step whose result the person should see without opening anything. Only the
+ * memory step today: "Remembered: ... Undo" is a promise that must stay visible.
+ */
+function isAlwaysShownTool(message: ChatMessage): boolean {
+	if (message.role !== "tool") return false;
+	const name = message.meta?.toolName || parseToolPayload(message.content)?.toolName;
+	return name?.toLowerCase() === "remember";
+}
+
+/**
+ * Splits a folded run's rows into the routine ones (successful steps, which go
+ * inside the "Worked for" block), the failures that are still a problem
+ * (`failed`, shown outside the block), and the failures a later step got past
+ * (`recovered`, shown as one quiet grey line). A failure counts as recovered
+ * when any tool call after it in the same run worked, because the agent moved
+ * on. A failure with nothing working after it is still a problem.
+ */
+export function splitFailedWork(items: ChatRenderItem[]): {
+	routine: ChatRenderItem[];
+	failed: ChatMessage[];
+	recovered: ChatMessage[];
+	continued: ChatMessage[];
+	/** Steps that must sit in the main transcript, never in the closed block (wave 23). */
+	shown: ChatMessage[];
+} {
+	const routine: ChatRenderItem[] = [];
+	const shown: ChatMessage[] = [];
+	const bad: ChatMessage[] = [];
+	const goodAt = new Map<string, number>();
+	let order = 0;
+	const position = new Map<ChatMessage, number>();
+	for (const item of items) {
+		if (item.type !== "tools") {
+			routine.push(item);
+			continue;
+		}
+		const ok: ChatMessage[] = [];
+		for (const message of item.messages) {
+			position.set(message, order++);
+			if (isFailedToolMessage(message)) bad.push(message);
+			else if (isAlwaysShownTool(message)) shown.push(message);
+			else {
+				ok.push(message);
+				goodAt.set(operationKey(message), position.get(message) ?? 0);
+			}
+		}
+		if (ok.length > 0) routine.push({ ...item, messages: ok });
+	}
+	const failed: ChatMessage[] = [];
+	const recovered: ChatMessage[] = [];
+	const continued: ChatMessage[] = [];
+	const lastGoodOverall = Math.max(-1, ...goodAt.values());
+	for (const message of bad) {
+		const at = position.get(message) ?? 0;
+		if ((goodAt.get(operationKey(message)) ?? -1) > at) recovered.push(message);
+		else if (lastGoodOverall > at) continued.push(message);
+		else failed.push(message);
+	}
+	return { routine, failed, recovered, continued, shown };
+}
+
+/**
+ * What a tool call was aimed at: the tool plus its file, files or commands.
+ * A later success counts as a retry only when this matches the failure.
+ */
+function operationKey(message: ChatMessage): string {
+	const payload = parseToolPayload(message.content);
+	const name = message.meta?.toolName || payload?.toolName || "";
+	const input = (payload?.input ?? {}) as Record<string, unknown>;
+	const target =
+		input.path ?? input.paths ?? input.commands ?? input.command ?? input.url ?? input;
+	let text: string;
+	try {
+		text = JSON.stringify(target);
+	} catch {
+		text = String(target);
+	}
+	return `${name} ${text}`;
+}
+
+export function countToolMessages(items: ChatRenderItem[]): number {
+	return items.reduce(
+		(count, item) => (item.type === "tools" ? count + item.messages.length : count),
+		0,
+	);
+}
+
 export function groupChatMessages(messages: ChatMessage[]): ChatRenderItem[] {
 	const items: ChatRenderItem[] = [];
 	let pendingReasoningMessages: ChatMessage[] = [];
@@ -435,6 +544,7 @@ export function groupChatMessages(messages: ChatMessage[]): ChatRenderItem[] {
 	};
 
 	for (const message of messages) {
+		if (isPlanToolMessage(message)) continue;
 		if (isReasoningOnlyAssistantMessage(message)) {
 			pendingReasoningMessages.push(message);
 			continue;

@@ -40,3 +40,34 @@ describe("reconcileDiffsWithWorkspace (Build 24)", () => {
 		expect(result.fileDiffs).toHaveLength(1);
 	});
 });
+
+describe("wave 10, item 10: samePath compares full paths", () => {
+	const diff = (path: string) => ({ path, additions: 1, deletions: 0 });
+	const file = (path: string) =>
+		({ path, status: "modified", additions: 5, deletions: 2 }) as never;
+
+	it("does not match two different folders that share a file name", () => {
+		const out = reconcileDiffsWithWorkspace([diff("src/a.ts")], {
+			files: [file("lib/src/a.ts")],
+		});
+		expect(out.fileDiffs).toHaveLength(0);
+		const absolute = reconcileDiffsWithWorkspace([diff("/p/a.ts")], {
+			files: [file("/x/p/a.ts")],
+		});
+		expect(absolute.fileDiffs).toHaveLength(0);
+	});
+
+	it("still matches a relative path to the same file given as an absolute one", () => {
+		const out = reconcileDiffsWithWorkspace([diff("src/a.ts")], {
+			files: [file("C:/proj/src/a.ts".replaceAll("/", "\\"))],
+		});
+		expect(out.fileDiffs).toHaveLength(1);
+	});
+
+	it("matches the same path with different dots and slashes", () => {
+		const out = reconcileDiffsWithWorkspace([diff("./src/../src/a.ts")], {
+			files: [file("src/a.ts".replaceAll("/", "\\"))],
+		});
+		expect(out.fileDiffs).toHaveLength(1);
+	});
+});

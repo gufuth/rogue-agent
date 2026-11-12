@@ -3,7 +3,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { desktopClient } from "@/lib/desktop-client";
 
-export type WebSearchChoice = "duckduckgo" | "brave-api" | "searxng";
+export type WebSearchChoice =
+	| "openrouter"
+	| "duckduckgo"
+	| "brave-api"
+	| "searxng";
 
 /** Mirrors sdk WebSearchSettingsView. The Brave key is never part of it. */
 export interface WebSearchSettingsView {
@@ -15,6 +19,12 @@ export interface WebSearchSettingsView {
 
 const CHOICES: Array<{ id: WebSearchChoice; label: string; meaning: string }> = [
 	{
+		id: "openrouter",
+		label: "My OpenRouter key (recommended)",
+		meaning:
+			"Uses the OpenRouter key you already saved. Nothing new to sign up for. Costs about half a cent per search, billed to that key.",
+	},
+	{
 		id: "duckduckgo",
 		label: "Free, no key",
 		meaning:
@@ -24,7 +34,7 @@ const CHOICES: Array<{ id: WebSearchChoice; label: string; meaning: string }> = 
 		id: "brave-api",
 		label: "Brave API key",
 		meaning:
-			"Searches with Brave's search service using your own key. Most reliable; Brave offers a free plan at brave.com/search/api.",
+			"Searches with Brave's search service using your own key. Reliable, but Brave now asks for a card; see brave.com/search/api.",
 	},
 	{
 		id: "searxng",
@@ -35,6 +45,7 @@ const CHOICES: Array<{ id: WebSearchChoice; label: string; meaning: string }> = 
 ];
 
 const SAVED_TEXT: Record<WebSearchChoice, string> = {
+	openrouter: "Saved. The next search uses your OpenRouter key.",
 	duckduckgo: "Saved. The next search uses DuckDuckGo.",
 	"brave-api": "Saved. The next search uses Brave Search with your key.",
 	searxng: "Saved. The next search uses your SearXNG server.",
@@ -47,7 +58,7 @@ function errorText(error: unknown): string {
 export function WebSearchSettings() {
 	const [view, setView] = useState<WebSearchSettingsView | null>(null);
 	const [loadError, setLoadError] = useState<string | null>(null);
-	const [choice, setChoice] = useState<WebSearchChoice>("duckduckgo");
+	const [choice, setChoice] = useState<WebSearchChoice>("openrouter");
 	const [url, setUrl] = useState("");
 	// Write-only: typed here, sent once, then cleared. Never read back.
 	const [keyInput, setKeyInput] = useState("");
@@ -58,7 +69,7 @@ export function WebSearchSettings() {
 
 	const apply = useCallback((next: WebSearchSettingsView) => {
 		setView(next);
-		setChoice(next.provider ?? (next.keySet ? "brave-api" : "duckduckgo"));
+		setChoice(next.provider ?? (next.keySet ? "brave-api" : "openrouter"));
 		setUrl(next.searxngUrl ?? "");
 	}, []);
 

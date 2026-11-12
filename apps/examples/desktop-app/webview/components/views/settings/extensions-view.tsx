@@ -264,8 +264,20 @@ const EXTENSION_HOOK_STATS_CACHE_TTL_MS = 30_000;
 let extensionListsCache:
 	| (UserInstructionListsResponse & {
 			fetchedAt: number;
+			workspaceKey: string;
 	  })
 	| null = null;
+
+// The project the app is working in right now. A cached inventory is only
+// reused while this still matches the one it was read for.
+let activeExtensionsWorkspaceKey = "";
+
+/** Call when the active workspace changes. Drops an inventory read for another project. */
+export function setActiveExtensionsWorkspace(key: string) {
+	if (key === activeExtensionsWorkspaceKey) return;
+	activeExtensionsWorkspaceKey = key;
+	invalidateExtensionInventoryCache();
+}
 
 let extensionHookStatsCache: {
 	hookExecutionByEvent: Record<string, HookExecutionSummary>;
@@ -304,6 +316,7 @@ function hasFreshExtensionsListsCache(
 ): cache is NonNullable<typeof extensionListsCache> {
 	return Boolean(
 		cache &&
+			cache.workspaceKey === activeExtensionsWorkspaceKey &&
 			now - cache.fetchedAt < EXTENSION_LISTS_CACHE_TTL_MS &&
 			Array.isArray(cache.tools) &&
 			cache.tools.length > 0,
@@ -485,6 +498,7 @@ export function CustomizationSectionView({
 				extensionListsCache = {
 					...response,
 					fetchedAt: Date.now(),
+					workspaceKey: activeExtensionsWorkspaceKey,
 				};
 				if (force) {
 					onInventoryChanged?.();
@@ -593,6 +607,7 @@ export function CustomizationSectionView({
 			extensionListsCache = {
 				...normalizedResponse,
 				fetchedAt: Date.now(),
+				workspaceKey: activeExtensionsWorkspaceKey,
 			};
 		},
 		[],
