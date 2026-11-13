@@ -506,7 +506,8 @@ export type CompareFile = {
 	truncated?: boolean;
 };
 
-const MAX_COMPARE_FILES = 200;
+/** Rows shown in the restore dialog; contents are read for these only. */
+export const MAX_COMPARE_FILES = 200;
 const MAX_COMPARE_CHARS = 60_000;
 
 function countLineChanges(before: string, after: string) {

@@ -27,6 +27,9 @@ import { cn } from "@/lib/utils";
 
 const MODES: CheckpointDialogMode[] = ["both", "files", "chat", "summarize"];
 
+/** After this long on "Checking files..." the dialog says the project is large. */
+const SLOW_CHECK_MS = 5000;
+
 export type CheckpointRestoreDialogProps = {
 	/** Run number of the checkpoint; null closes the dialog. */
 	runCount: number | null;
@@ -75,11 +78,19 @@ export function CheckpointRestoreDialog({
 		setCompareAttempt(0);
 	}, [runCount]);
 
+	// Wave 28: a big project can take a while; after 5 seconds say so, so the
+	// dialog does not look hung.
+	const [slowCheck, setSlowCheck] = useState(false);
+
 	useEffect(() => {
 		if (runCount === null) return;
 		setCompare(null);
 		setCompareError(null);
+		setSlowCheck(false);
 		let cancelled = false;
+		const slowTimer = setTimeout(() => {
+			if (!cancelled) setSlowCheck(true);
+		}, SLOW_CHECK_MS);
 		if (onCompare) {
 			onCompare(runCount)
 				.then((result) => {
@@ -95,6 +106,7 @@ export function CheckpointRestoreDialog({
 		}
 		return () => {
 			cancelled = true;
+			clearTimeout(slowTimer);
 		};
 	}, [runCount, onCompare, compareAttempt]);
 
@@ -203,7 +215,11 @@ export function CheckpointRestoreDialog({
 								Files cannot be checked here, so no list of changes is shown.
 							</p>
 						) : !compare ? (
-							<p className="text-muted-foreground">Checking files...</p>
+							<p className="text-muted-foreground" data-testid="compare-checking">
+								{slowCheck
+									? "Still checking. This is a large project, so it takes a little longer."
+									: "Checking files..."}
+							</p>
 						) : compare.files.length === 0 ? (
 							<p className="text-muted-foreground" data-testid="compare-files">
 								No files change. They already match this point.

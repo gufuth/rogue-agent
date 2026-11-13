@@ -171,6 +171,12 @@ export interface CompareCheckpointInput {
 	sessionId: string;
 	checkpointRunCount: number;
 	cwd?: string;
+	/**
+	 * Read file contents for only this many changed files (in path order); the
+	 * rest are listed with empty contents. Lets a host that shows a short list
+	 * skip reading thousands of files. Default: read all.
+	 */
+	maxContentFiles?: number;
 }
 
 export type CompareCheckpointResult = CheckpointWorkspaceCompareResult;

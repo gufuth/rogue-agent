@@ -614,6 +614,7 @@ export class ClineCore {
 			session,
 			checkpointRunCount: input.checkpointRunCount,
 			cwd: input.cwd,
+			maxContentFiles: input.maxContentFiles,
 		});
 	}
 

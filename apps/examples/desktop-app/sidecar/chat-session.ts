@@ -81,6 +81,7 @@ import { withChatVoiceRules } from "./chat-voice";
 import { webAgentPluginPaths, withWebSkillPointer } from "./web-skill";
 import {
 	latestUndoable,
+	MAX_COMPARE_FILES,
 	readJournal,
 	summarizeCompare,
 	undoRestore,
@@ -2684,6 +2685,8 @@ async function handleCompareCheckpoint(
 		sessionId,
 		checkpointRunCount: runCount,
 		cwd,
+		// Wave 28: only the rows the dialog shows need their contents read.
+		maxContentFiles: MAX_COMPARE_FILES,
 	});
 	const summary = summarizeCompare(compared.cwd || cwd, compared.diffs);
 	return { sessionId, checkpointRunCount: runCount, ...summary };
