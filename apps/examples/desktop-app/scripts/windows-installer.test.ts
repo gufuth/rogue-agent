@@ -15,8 +15,15 @@ import path from "node:path";
 // No desktop/SDK build or dependency install needed. Exercise the actual hook
 // in an x86 NSIS installer against x64 executables, not a mocked process query.
 const windows = process.platform === "win32" && process.arch === "x64";
+// NSIS comes from a normal install or from the copy the Tauri build downloads.
+const nsisCandidates = [
+	"C:/Program Files (x86)/NSIS/makensis.exe",
+	path.join(process.env.LOCALAPPDATA ?? "", "tauri", "NSIS", "makensis.exe"),
+];
 const nsis =
-	process.env.MAKENSIS_PATH ?? "C:/Program Files (x86)/NSIS/makensis.exe";
+	process.env.MAKENSIS_PATH ??
+	nsisCandidates.find((candidate) => existsSync(candidate)) ??
+	nsisCandidates[0];
 const hook = path.resolve(
 	import.meta.dir,
 	"../src-tauri/nsis/installer-hooks.nsh",

@@ -5,7 +5,15 @@ import {
 	clearLiveModelsCatalogCache,
 	resetClineRecommendedModelsCacheForTests,
 } from "@cline/core";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vitest";
 import { getCloudSessionManager } from "./cloud-sessions";
 import { handleCommand } from "./commands";
 import { createSidecarContext } from "./context";
@@ -149,6 +157,14 @@ describe("desktop settings commands", () => {
 			);
 		});
 		vi.stubGlobal("fetch", fetchMock);
+		// Rogue blocks the Cline cloud hosts by default; this test is about the
+		// cloud picker, so it lets the (mocked) feed through.
+		const offlineBefore = process.env.ROGUE_OFFLINE_CLOUD;
+		process.env.ROGUE_OFFLINE_CLOUD = "0";
+		onTestFinished(() => {
+			if (offlineBefore === undefined) delete process.env.ROGUE_OFFLINE_CLOUD;
+			else process.env.ROGUE_OFFLINE_CLOUD = offlineBefore;
+		});
 
 		process.env.CLINE_CODE_CLOUD_AGENTS = "0";
 		const local = (await handleCommand(ctx, "list_provider_models", {

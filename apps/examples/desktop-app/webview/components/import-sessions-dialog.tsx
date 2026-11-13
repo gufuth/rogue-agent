@@ -89,6 +89,9 @@ export function ImportSessionsDialog({
 	// Mirror of `results` for the failure path, which must see what streamed in
 	// before the call broke.
 	const resultsRef = useRef<SessionImportResult[]>([]);
+	// Wave 30: which import run is current. Closing the dialog mid-import bumps
+	// it, so a run that finishes later cannot change a dialog opened again.
+	const runIdRef = useRef(0);
 	// A failure of the whole import call, kept apart from per-session results.
 	const [batchError, setBatchError] = useState<string | null>(null);
 	const commitResults = useCallback((next: SessionImportResult[]) => {
@@ -189,6 +192,8 @@ export function ImportSessionsDialog({
 			)
 			.map((session) => ({ tool: session.tool, sourceId: session.sourceId }));
 		if (selections.length === 0) return;
+		const runId = ++runIdRef.current;
+		const isCurrent = () => runId === runIdRef.current;
 		setPhase("importing");
 		commitResults([]);
 		setBatchError(null);
@@ -203,11 +208,12 @@ export function ImportSessionsDialog({
 			);
 			// The progress events already streamed results; trust the final
 			// response as the authoritative list.
-			commitResults(response.results ?? []);
+			if (isCurrent()) commitResults(response.results ?? []);
 			if ((response.results ?? []).some((result) => result.ok)) {
 				onImported?.();
 			}
 		} catch (error) {
+			if (!isCurrent()) return;
 			// Keep what already streamed in. The error is its own line, not a
 			// made-up session, and the history refreshes if any session worked.
 			setBatchError(error instanceof Error ? error.message : String(error));
@@ -215,7 +221,13 @@ export function ImportSessionsDialog({
 				onImported?.();
 			}
 		}
-		setPhase("done");
+		if (isCurrent()) setPhase("done");
+	};
+
+	// The import keeps running in the background; the person just leaves.
+	const closeWhileImporting = () => {
+		runIdRef.current += 1;
+		onOpenChange(false);
 	};
 
 	const succeeded = results.filter((result) => result.ok);
@@ -589,10 +601,20 @@ export function ImportSessionsDialog({
 						</>
 					) : null}
 					{phase === "importing" ? (
-						<Button disabled type="button">
-							<Loader2 className="size-4 animate-spin" />
-							Importing…
-						</Button>
+						<>
+							<Button
+								onClick={closeWhileImporting}
+								title="Close this window. The import keeps going in the background."
+								type="button"
+								variant="ghost"
+							>
+								Close
+							</Button>
+							<Button disabled type="button">
+								<Loader2 className="size-4 animate-spin" />
+								Importing…
+							</Button>
+						</>
 					) : null}
 					{phase === "done" ? (
 						<Button onClick={() => onOpenChange(false)} type="button">

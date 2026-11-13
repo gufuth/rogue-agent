@@ -104,7 +104,7 @@ describe("bundled media plugin", () => {
 		expect(mediaAgentPluginPaths(false, "")).toEqual([]);
 	});
 
-	it("loads as one skill with no problems through the SDK loader", async () => {
+	it("loads its skills with no problems through the SDK loader", async () => {
 		const report = await loadAgentPluginPackages({
 			pluginPaths: [PLUGIN_ROOT],
 			cwd: APP_ROOT,
@@ -114,8 +114,11 @@ describe("bundled media plugin", () => {
 			(entry) => entry.manifest.name === MEDIA_PLUGIN_NAME,
 		);
 		expect(plugin).toBeDefined();
-		expect(plugin?.skills).toHaveLength(1);
-		expect(plugin?.skills[0]?.metadata.name).toBe("media-tools");
+		// The plugin ships two skills: media-tools and the read-only tool-finder.
+		expect(plugin?.skills.map((skill) => skill.metadata.name).sort()).toEqual([
+			"media-tools",
+			"tool-finder",
+		]);
 		expect(
 			report.diagnostics.filter(
 				(entry) => entry.pluginName === MEDIA_PLUGIN_NAME,

@@ -9,6 +9,7 @@ class FakeMediaRecorder extends EventTarget {
 	static instances: FakeMediaRecorder[] = [];
 	static deferStopEvents = false;
 	static stopError: unknown;
+	static constructError: unknown;
 	static recordedAudio: Blob | null = new Blob(["recorded audio"], {
 		type: "audio/webm",
 	});
@@ -19,6 +20,7 @@ class FakeMediaRecorder extends EventTarget {
 
 	constructor(readonly stream: MediaStream) {
 		super();
+		if (FakeMediaRecorder.constructError) throw FakeMediaRecorder.constructError;
 		FakeMediaRecorder.instances.push(this);
 	}
 
@@ -118,6 +120,7 @@ beforeEach(() => {
 	FakeMediaRecorder.instances = [];
 	FakeMediaRecorder.deferStopEvents = false;
 	FakeMediaRecorder.stopError = undefined;
+	FakeMediaRecorder.constructError = undefined;
 	FakeMediaRecorder.recordedAudio = new Blob(["recorded audio"], {
 		type: "audio/webm",
 	});
@@ -518,6 +521,36 @@ describe("SpeechInput", () => {
 		expect(stopTrack).toHaveBeenCalledOnce();
 		expect(button?.disabled).toBe(false);
 		expect(button?.getAttribute("aria-label")).toBe("Record speech");
+	});
+
+	it("wave 30: turns the microphone off when the recorder cannot be created", async () => {
+		FakeMediaRecorder.constructError = new DOMException(
+			"Unsupported",
+			"NotSupportedError",
+		);
+		const onError = vi.fn();
+		await act(async () => {
+			root.render(
+				<SpeechInput
+					onAudioRecorded={vi.fn(async () => "unused")}
+					onError={onError}
+					recordingMode="media-recorder"
+				/>,
+			);
+		});
+		const button = container.querySelector<HTMLButtonElement>(
+			'[aria-label="Record speech"]',
+		);
+		await act(async () => {
+			button?.click();
+			await Promise.resolve();
+		});
+		await act(async () => {
+			await Promise.resolve();
+		});
+
+		expect(onError).toHaveBeenCalledOnce();
+		expect(stopTrack).toHaveBeenCalledOnce();
 	});
 
 	it("ignores a pending batch transcript after unmount", async () => {

@@ -242,8 +242,12 @@ async function runStartupScenario(
 		const hub = JSON.parse(readFileSync(discoveryPath, "utf8"));
 		hubPid = hub.pid;
 		if (existingHub) {
-			// The backend attached to the running Hub instead of replacing it.
-			expect(hub).toMatchObject(existingHub);
+			// Rogue only keeps a Hub it has a record of starting (sidecar/hub-owner.ts).
+			// An idle Hub started by another client has no such record, so the backend
+			// replaces it with one it owns. The replacement is still the CLI's Hub on
+			// the same pinned port, not the backend itself.
+			expect(hub.pid).not.toBe(existingHub.pid);
+			expect(hub.url).toBe(existingHub.url);
 		} else {
 			expect(hub.port).toBe(Number(env.CLINE_HUB_PORT));
 		}
@@ -306,7 +310,7 @@ test("desktop backend has the bundled CLI start the Hub when none is running", a
 	await runStartupScenario({}, { hubAlreadyRunning: false });
 }, 180_000);
 
-test("desktop backend reuses a compatible Hub the CLI already started", async () => {
+test("desktop backend replaces an idle Hub it did not start, on the same port", async () => {
 	await runStartupScenario({}, { hubAlreadyRunning: true });
 }, 180_000);
 

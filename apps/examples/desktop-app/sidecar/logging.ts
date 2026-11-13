@@ -70,6 +70,11 @@ function createDestination(path: string): DestinationResult {
 		const fd = openSync(path, "a");
 		closeSync(fd);
 		const initialStats = statSync(path);
+		// Windows lets a directory be opened for append; a log path that is a
+		// folder must fall back to stderr like any other unopenable path.
+		if (initialStats.isDirectory()) {
+			throw new Error(`EISDIR: ${path} is a directory`);
+		}
 		if (
 			Date.now() - initialStats.mtimeMs >= LOG_MAX_AGE_MS ||
 			initialStats.size >= DESKTOP_LOG_MAX_BYTES

@@ -350,8 +350,10 @@ export function SpeechInput({
 		if (!onAudioRecordedRef.current) return;
 		const operationId = ++operationIdRef.current;
 		setIsProcessing(true);
+		let openedStream: MediaStream | null = null;
 		try {
 			const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+			openedStream = stream;
 			if (!mountedRef.current || operationId !== operationIdRef.current) {
 				for (const track of stream.getTracks()) track.stop();
 				return;
@@ -418,6 +420,10 @@ export function SpeechInput({
 			setIsProcessing(false);
 			setIsStopHintOpen(true);
 		} catch (error) {
+			// The microphone may already be open when the recorder fails to build or start.
+			for (const track of openedStream?.getTracks() ?? []) track.stop();
+			if (openedStream && streamRef.current === openedStream) streamRef.current = null;
+			mediaRecorderRef.current = null;
 			if (!mountedRef.current || operationId !== operationIdRef.current) {
 				return;
 			}

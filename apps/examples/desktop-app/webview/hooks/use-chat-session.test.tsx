@@ -3887,6 +3887,71 @@ describe("useChatSession", () => {
 		).toEqual(["generated-1", "generated-2"]);
 	});
 
+	it("wave 30: text before a generated image is not repeated in a second bubble when the turn ends", async () => {
+		let finishSend: (value: unknown) => void = () => undefined;
+		invokeMock.mockImplementation(
+			async (command: string, args?: Record<string, unknown>) => {
+				if (command === "get_process_context") {
+					return { cwd: "/workspace/cline", workspaceRoot: "/workspace/cline" };
+				}
+				if (command === "chat_session_command") {
+					const request = args?.request as
+						| { action?: string; config?: { sessionId?: string } }
+						| undefined;
+					if (request?.action === "start") {
+						return { sessionId: request.config?.sessionId };
+					}
+					if (request?.action === "send") {
+						return new Promise((resolve) => {
+							finishSend = resolve;
+						});
+					}
+				}
+				return [];
+			},
+		);
+		let sending: Promise<unknown> = Promise.resolve();
+		await act(async () => {
+			sending = current.sendPrompt("Draw a lighthouse");
+		});
+		const chatEventHandler = subscribeMock.mock.calls.find(
+			([eventName]) => eventName === "chat_event",
+		)?.[1] as ((payload: unknown) => void) | undefined;
+		await act(async () => {
+			chatEventHandler?.({
+				sessionId: current.sessionId,
+				stream: "chat_text",
+				chunk: "Here it is.",
+				ts: Date.now(),
+				index: 1,
+			});
+			chatEventHandler?.({
+				sessionId: current.sessionId,
+				stream: "chat_media",
+				chunk: JSON.stringify({
+					id: "generated-1",
+					modality: "image",
+					mediaType: "image/webp",
+					source: { type: "base64", data: "aGVsbG8=" },
+				}),
+				ts: Date.now(),
+				index: 2,
+			});
+		});
+		await act(async () => {
+			finishSend({
+				ok: true,
+				result: { text: "Here it is.", finishReason: "completed" },
+			});
+			await sending;
+		});
+		const assistantMessages = current.messages.filter(
+			(message) => message.role === "assistant",
+		);
+		expect(assistantMessages.filter((m) => m.content === "Here it is.")).toHaveLength(1);
+		expect(assistantMessages).toHaveLength(2);
+	});
+
 	it("renders generated images returned in the completed RPC result", async () => {
 		invokeMock.mockImplementation(
 			async (command: string, args?: Record<string, unknown>) => {

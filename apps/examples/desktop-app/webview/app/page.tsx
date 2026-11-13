@@ -118,6 +118,7 @@ import {
 	shouldClearAttachmentsOnPaneReset,
 } from "@/lib/pane-attachments";
 import { desktopClient, openExternalUrl } from "@/lib/desktop-client";
+import { runTitleRename } from "@/lib/rename-title-flow";
 import { watchDesktopNotifications } from "@/lib/desktop-notifications";
 import { OPEN_CHANGES_EVENT } from "@/lib/open-changes";
 import { SEND_PROMPT_EVENT } from "@/lib/send-prompt-event";
@@ -2754,11 +2755,22 @@ function ChatThreadPane({
 			}
 			setRenamingSession(true);
 			try {
-				await desktopClient.invoke("update_chat_session_title", {
-					sessionId: activeSessionForTitle,
-					environmentId,
-					title: nextTitle,
-				});
+				await runTitleRename(
+					() =>
+						desktopClient.invoke("update_chat_session_title", {
+							sessionId: activeSessionForTitle,
+							environmentId,
+							title: nextTitle,
+						}),
+					(error) =>
+						toast({
+							title: "Rename failed",
+							description: humanizeCloudSessionError(
+								error instanceof Error ? error.message : String(error),
+							),
+							variant: "destructive",
+						}),
+				);
 				const normalizedTitle = nextTitle.trim();
 				setManualTitle(normalizedTitle);
 				onUpdateSessionMetadata?.(activeSessionForTitle, {
@@ -2774,14 +2786,6 @@ function ChatThreadPane({
 						},
 					}),
 				);
-			} catch (error) {
-				toast({
-					title: "Rename failed",
-					description: humanizeCloudSessionError(
-						error instanceof Error ? error.message : String(error),
-					),
-					variant: "destructive",
-				});
 			} finally {
 				setRenamingSession(false);
 			}

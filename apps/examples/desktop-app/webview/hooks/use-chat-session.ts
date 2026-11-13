@@ -1,6 +1,7 @@
 "use client";
 
 import { createSessionCostTotal } from "@/lib/session-cost-total";
+import { findTurnAssistantBubbleWithText } from "@/lib/turn-assistant-bubble";
 import {
 	formatDisplayUserInput,
 	type ProviderAuthInfo,
@@ -3949,6 +3950,12 @@ export function useChatSession(environmentId: string) {
 							(msg) => ({ ...msg, content: resolvedAssistantText }),
 						);
 						if (updated !== prev) return updated;
+						// The same words may already be on screen from streaming (a
+						// generated image or tool call reset the live bubble): do not
+						// add them a second time.
+						if (findTurnAssistantBubbleWithText(prev, resolvedAssistantText)) {
+							return prev;
+						}
 						return sliceMessages([
 							...prev,
 							{

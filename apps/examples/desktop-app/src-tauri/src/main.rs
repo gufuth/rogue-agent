@@ -567,11 +567,27 @@ impl DesktopBackendState {
 fn run_capture_with_timeout(mut command: Command, limit: Duration) -> Option<String> {
     let mut child = command.spawn().ok()?;
     let mut out = child.stdout.take()?;
-    let reader = thread::spawn(move || {
+    // Wave 30: the reader fills a shared buffer and flags when the pipe closes.
+    // After the child exits, a grandchild that inherited the pipe can keep it
+    // open for a long time; waiting for it with `join` hung this call. Now the
+    // wait after exit is short and what was already read is returned.
+    let collected = std::sync::Arc::new(Mutex::new(Vec::<u8>::new()));
+    let (closed_tx, closed_rx) = std::sync::mpsc::channel::<()>();
+    let sink = std::sync::Arc::clone(&collected);
+    thread::spawn(move || {
         use std::io::Read;
-        let mut text = String::new();
-        let _ = out.read_to_string(&mut text);
-        text
+        let mut chunk = [0u8; 4096];
+        loop {
+            match out.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(count) => {
+                    if let Ok(mut bytes) = sink.lock() {
+                        bytes.extend_from_slice(&chunk[..count]);
+                    }
+                }
+            }
+        }
+        let _ = closed_tx.send(());
     });
     let started = Instant::now();
     loop {
@@ -583,14 +599,14 @@ fn run_capture_with_timeout(mut command: Command, limit: Duration) -> Option<Str
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                // Do not join the reader: a grandchild that inherited the pipe
-                // can keep it open after the kill. The thread ends by itself.
-                drop(reader);
+                // The reader thread ends by itself when the pipe finally closes.
                 return None;
             }
         }
     }
-    reader.join().ok()
+    let _ = closed_rx.recv_timeout(Duration::from_secs(2));
+    let bytes = collected.lock().ok()?.clone();
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// `(pid, parent_pid)` for every running process, plus each process's start
@@ -3345,6 +3361,23 @@ mod windows_process_tests {
         let found = read_creation_times(&pids);
         assert!(found.contains_key(&own), "own pid is found across batches");
         assert_eq!(found.len(), 1);
+    }
+
+    #[test]
+    fn capture_returns_when_a_grandchild_keeps_the_pipe_open() {
+        // cmd exits at once; the background ping inherits stdout and holds the
+        // pipe for about 30 s. The capture must not wait for it.
+        let mut command = Command::new(system_exe(r"System32\cmd.exe"));
+        command
+            .args(["/D", "/C", "start /B ping -n 30 127.0.0.1 > nul & echo done"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        hide_console_window(&mut command);
+        let started = Instant::now();
+        let text = run_capture_with_timeout(command, Duration::from_secs(10));
+        assert!(started.elapsed() < Duration::from_secs(8), "waited for the grandchild");
+        assert!(text.unwrap_or_default().contains("done"));
     }
 
     #[test]
