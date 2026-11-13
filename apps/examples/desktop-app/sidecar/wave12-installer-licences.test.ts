@@ -83,7 +83,11 @@ describe("wave 12, item 5: licences in the installer", () => {
 	});
 
 	it("the release installer really contains every licence file", () => {
-		const installer = join(REPO, "release", "Rogue-Agent-setup.exe");
+		// Installers are named by version since 1.0.0 (Rogue-Agent-1.0.0-setup.exe).
+		const { version } = JSON.parse(
+			readFileSync(join(__dirname, "..", "package.json"), "utf8"),
+		) as { version: string };
+		const installer = join(REPO, "release", `Rogue-Agent-${version}-setup.exe`);
 		expect(existsSync(installer), installer).toBe(true);
 		expect(existsSync(SEVEN_ZIP), "7-Zip is needed to list the installer").toBe(true);
 		const run = spawnSync(SEVEN_ZIP, ["l", installer], { encoding: "utf8" });

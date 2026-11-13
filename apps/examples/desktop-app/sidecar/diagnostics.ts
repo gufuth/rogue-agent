@@ -15,6 +15,8 @@ import { readSessionManifest } from "./paths";
 
 /** How much of each log file (from the end) is included in the report. */
 export const DIAGNOSTICS_LOG_TAIL_BYTES = 2 * 1024 * 1024;
+/** The Rust side's own error log (panics, backend start-up failures). */
+export const APP_LOG_FILE_NAME = "app.log";
 
 const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 
@@ -93,6 +95,8 @@ export function buildDiagnosticsReport(
 	const logs = [
 		process.env.CLINE_LOG_PATH?.trim() || join(dataDir, "logs", "code.log"),
 		join(dataDir, "logs", "hub-daemon.log"),
+		join(dataDir, "logs", APP_LOG_FILE_NAME),
+		join(dataDir, "logs", `${APP_LOG_FILE_NAME}.1`),
 	];
 	for (const path of logs) {
 		const tail = readTail(path, DIAGNOSTICS_LOG_TAIL_BYTES);

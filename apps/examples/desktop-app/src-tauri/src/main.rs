@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[macro_use]
+mod app_log;
 mod close_guard;
 #[cfg(target_os = "linux")]
 mod linux_webview;
@@ -1391,7 +1393,7 @@ fn ensure_desktop_backend_started_locked(
         for line in reader.lines() {
             match line {
                 Ok(text) if !text.trim().is_empty() => {
-                    eprintln!("[desktop-backend:err] {}", text.trim());
+                    app_log!("[desktop-backend:err] {}", text.trim());
                 }
                 _ => {}
             }
@@ -1675,7 +1677,7 @@ fn apply_staged_update(app: &tauri::AppHandle) {
         .and_then(|mut pending| pending.take())
     {
         if let Err(error) = update.install(bytes) {
-            eprintln!("[updater] failed to install the update: {error}");
+            app_log!("[updater] failed to install the update: {error}");
         }
     }
     #[cfg(target_os = "macos")]
@@ -1933,7 +1935,7 @@ fn queue_desktop_action(app: &tauri::AppHandle, action: DesktopAction) {
     if let Err(error) = app.emit_to(MAIN_WINDOW_LABEL, DESKTOP_ACTION_PENDING_EVENT, ()) {
         // The action remains queued and will be picked up by the webview's
         // initial drain after its event listener is registered.
-        eprintln!("[desktop] failed to signal pending action: {error}");
+        app_log!("[desktop] failed to signal pending action: {error}");
     }
 }
 
@@ -2041,7 +2043,7 @@ fn show_session_notification(
                 }
             })
         {
-            eprintln!("[notification] failed waiting for a notification response: {error}");
+            app_log!("[notification] failed waiting for a notification response: {error}");
         }
     });
 
@@ -2324,12 +2326,12 @@ fn isolate_app_data() {
                 .map(|dir| PathBuf::from(dir).join(".independent-agent"))
         });
     let Some(base) = base else {
-        eprintln!("[isolation] no home directory found; refusing to fall back to ~/.cline");
+        app_log!("[isolation] no home directory found; refusing to fall back to ~/.cline");
         std::process::exit(1);
     };
     let cline_dir = base.join("cline");
     if let Err(error) = fs::create_dir_all(&cline_dir) {
-        eprintln!(
+        app_log!(
             "[isolation] cannot create {}: {error}",
             cline_dir.display()
         );
@@ -2349,6 +2351,7 @@ fn isolate_app_data() {
 }
 
 fn main() {
+    app_log::install_panic_hook();
     // Must stay first: WebKitGTK reads the environment while initializing,
     // and the variable has to be in place before any thread exists.
     #[cfg(target_os = "linux")]
@@ -2406,7 +2409,7 @@ fn main() {
             }
             #[cfg(target_os = "macos")]
             if let Err(error) = macos_notification::configure(app.handle()) {
-                eprintln!("[notification] setup failed: {error}");
+                app_log!("[notification] setup failed: {error}");
             }
             // Dev builds are not installed app bundles, so there is nothing the
             // updater could meaningfully check or replace.
@@ -2433,7 +2436,7 @@ fn main() {
                 if let Err(error) =
                     ensure_desktop_backend_started(&state_for_start, &context_for_start)
                 {
-                    eprintln!("[desktop-backend] startup failed: {error}");
+                    app_log!("[desktop-backend] startup failed: {error}");
                 }
             });
             if updater_available {
@@ -2449,7 +2452,7 @@ fn main() {
                     break;
                 }
                 if let Err(error) = ensure_desktop_backend_started(&backend_state, &app_context) {
-                    eprintln!("[desktop-backend] health check failed: {error}");
+                    app_log!("[desktop-backend] health check failed: {error}");
                 }
             });
             Ok(())
