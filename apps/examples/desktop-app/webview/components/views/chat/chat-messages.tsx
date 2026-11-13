@@ -1373,6 +1373,7 @@ function ChatMessagesImpl({
 								<AgentStatus
 									listeningDetail={startingLabel ?? activityLabel}
 									recoveryInBanner={isFailureBannerKind(routingBannerKind)}
+									errorShownAbove={Boolean(error) || Boolean(lastErrorMessage)}
 									approvalKind={
 										pendingToolApprovals.length === 0 &&
 										countPendingMistakeLimitQuestions(pendingAskQuestions) > 0

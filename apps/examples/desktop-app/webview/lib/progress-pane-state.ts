@@ -4,10 +4,16 @@ import { guardedStorage } from "./guarded-storage";
 import { useSyncExternalStore } from "react";
 
 /** Under this window width the Progress pane starts closed. */
-export const PANE_MIN_WINDOW_PX = 900;
+export const PANE_MIN_WINDOW_PX = 1000;
 
 const KEY = "ra.progressPane.open";
 const listeners = new Set<() => void>();
+/** Set when the person opens the pane on a narrow window; not remembered. */
+let narrowOpen = false;
+
+function isWide(): boolean {
+	return window.innerWidth >= PANE_MIN_WINDOW_PX;
+}
 
 /** The person's own last choice, or null when they never made one. */
 function storedChoice(): boolean | null {
@@ -21,12 +27,16 @@ function storedChoice(): boolean | null {
 	return null;
 }
 
-/** Remembered choice wins; with none, open on a wide window and closed on a narrow one. */
+/**
+ * On a narrow window the pane stays closed unless the person opens it there.
+ * On a wide one the remembered choice wins; with none, it opens.
+ */
 export function paneOpenSnapshot(): boolean {
 	if (typeof window === "undefined") return false;
+	if (!isWide()) return narrowOpen;
 	const choice = storedChoice();
 	if (choice !== null) return choice;
-	return window.innerWidth >= PANE_MIN_WINDOW_PX;
+	return true;
 }
 
 function notify() {
@@ -34,6 +44,13 @@ function notify() {
 }
 
 export function setProgressPaneOpen(open: boolean): void {
+	if (typeof window !== "undefined" && !isWide()) {
+		// A narrow-window choice applies now but is not saved for wide windows.
+		narrowOpen = open;
+		notify();
+		return;
+	}
+	narrowOpen = false;
 	try {
 		guardedStorage.setItem(KEY, open ? "1" : "0");
 	} catch {

@@ -9,13 +9,18 @@ export function formatSpendUsd(value: number): string {
 	return `$${value.toFixed(Math.abs(value) < 1 ? 3 : 2)}`;
 }
 
-/** "$0.010 today" or "$0.010 / $20.00 today" when a daily cap is set. */
+/** A limit reads as a plain number: "$20" for a whole figure, "$7.50" otherwise. */
+function formatLimitUsd(value: number): string {
+	return Number.isInteger(value) ? `$${value}` : `$${value.toFixed(2)}`;
+}
+
+/** "Spent today: $0.010" or "Spent today: $0.010 of $20" when a daily cap is set. */
 export function formatSpendToday(
 	snapshot: Pick<SpendSnapshot, "todayUsd"> | null,
 	dailyLimitUsd: number | null = null,
 ): string {
 	const today = snapshot?.todayUsd ?? 0;
 	return dailyLimitUsd === null
-		? `${formatSpendUsd(today)} today`
-		: `${formatSpendUsd(today)} / ${formatSpendUsd(dailyLimitUsd)} today`;
+		? `Spent today: ${formatSpendUsd(today)}`
+		: `Spent today: ${formatSpendUsd(today)} of ${formatLimitUsd(dailyLimitUsd)}`;
 }

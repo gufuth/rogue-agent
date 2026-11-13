@@ -45,6 +45,7 @@ import { toast } from "@/hooks/use-toast";
 import type { ChatSessionConfig, ChatSessionStatus } from "@/lib/chat-schema";
 import { imageFilesFromClipboard } from "@/lib/clipboard-images";
 import { cloudRepositoryLabel } from "@/lib/cloud-repositories";
+import { WELCOME_PLACEHOLDER } from "@/lib/welcome-hint";
 import { desktopClient, writeDesktopDebugLog } from "@/lib/desktop-client";
 import {
 	buildModelPickerData,
@@ -1436,7 +1437,7 @@ function ChatInputBarImpl({
 											: executionTarget === "cloud"
 												? "Describe what Rogue Agent should do in this repository."
 												: variant === "welcome"
-													? "Ask to make changes, @mention files, reference #PRs, or run /commands."
+													? WELCOME_PLACEHOLDER
 													: "Enter your question or type / for commands or @ for context"
 							}
 							readOnly={speechInputActive || readOnly}

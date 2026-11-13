@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
+import { ToolTitle } from "@/components/tool-title";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -1815,9 +1816,7 @@ export function CustomizationSectionView({
 										>
 											<div className="flex min-w-0 items-center gap-2">
 												<Wrench className="h-4 w-4 shrink-0 text-primary" />
-												<h3 className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
-													{tool.name}
-												</h3>
+												<ToolTitle name={tool.name} />
 												<Switch
 													checked={tool.enabled}
 													onCheckedChange={() => {
@@ -1905,9 +1904,7 @@ export function CustomizationSectionView({
 										>
 											<div className="flex min-w-0 items-center gap-2">
 												<Wrench className="h-4 w-4 shrink-0 text-primary" />
-												<h3 className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
-													{tool.name}
-												</h3>
+												<ToolTitle name={tool.name} />
 												{tool.pluginName && (
 													<Badge
 														variant="muted"

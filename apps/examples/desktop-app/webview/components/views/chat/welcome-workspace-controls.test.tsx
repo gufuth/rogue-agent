@@ -819,6 +819,9 @@ describe("WelcomeWorkspaceControls worktree toggle", () => {
 
 		// No second "Local" chip: the environment selector already says Local.
 		expect(container.textContent).not.toContain("Local");
+		// Wave 29: the switch is tucked behind a "More" control until opened.
+		expect(worktreeSwitch()).toBeNull();
+		await clickButton("More");
 		const label = worktreeSwitch()?.closest("label");
 		expect(label?.textContent).toBe("Worktree");
 		expect(worktreeSwitch()?.checked).toBe(false);
@@ -838,11 +841,28 @@ describe("WelcomeWorkspaceControls worktree toggle", () => {
 			workIn: "worktree",
 			onWorkInChange,
 		});
+		// Already on: it must stay in view, not hide behind "More".
 		expect(worktreeSwitch()?.checked).toBe(true);
 
 		await click(worktreeSwitch() as HTMLElement);
 
 		expect(onWorkInChange).toHaveBeenCalledWith("local");
+	});
+
+	it("wave 29: hides the switch behind More, and More shows and hides it", async () => {
+		await renderBranchChipControls({
+			currentBranch: "main",
+			workIn: "local",
+			onWorkInChange: vi.fn(),
+		});
+		expect(worktreeSwitch()).toBeNull();
+		expect(container.textContent).not.toContain("Worktree");
+		expect(container.textContent).toContain("More");
+		await clickButton("More");
+		expect(worktreeSwitch()).not.toBeNull();
+		expect(container.textContent).toContain("Worktree");
+		await clickButton("More");
+		expect(worktreeSwitch()).toBeNull();
 	});
 
 	it("is hidden for a plain (non-git) folder where a worktree is impossible", async () => {

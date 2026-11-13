@@ -45,9 +45,9 @@ const command = (id: string, output: string, at: number): ChatMessage =>
 const answer = (text: string, at: number): ChatMessage =>
 	({ id: "a1", role: "assistant", content: text, createdAt: at }) as ChatMessage;
 
-describe("wave 6, item 1: the pane opens by itself from 900 px", () => {
+describe("wave 6, item 1 (wave 29: from 1000 px): the pane opens by itself on a wide window", () => {
 	it("is open at about 1000 px and closed at 800 px", () => {
-		expect(PANE_MIN_WINDOW_PX).toBe(900);
+		expect(PANE_MIN_WINDOW_PX).toBe(1000);
 		Object.defineProperty(window, "innerWidth", { configurable: true, value: 1000 });
 		expect(paneOpenSnapshot()).toBe(true);
 		Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
@@ -59,7 +59,7 @@ describe("wave 6, item 1: the pane opens by itself from 900 px", () => {
 		window.localStorage.setItem("ra.progressPane.open", "0");
 		expect(paneOpenSnapshot()).toBe(false);
 		window.localStorage.setItem("ra.progressPane.open", "1");
-		Object.defineProperty(window, "innerWidth", { configurable: true, value: 700 });
+		Object.defineProperty(window, "innerWidth", { configurable: true, value: 1200 });
 		expect(paneOpenSnapshot()).toBe(true);
 	});
 });

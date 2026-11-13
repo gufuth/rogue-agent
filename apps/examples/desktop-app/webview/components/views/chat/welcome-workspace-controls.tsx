@@ -980,6 +980,36 @@ function BranchPicker({
 	);
 }
 
+/**
+ * The "run in its own copy" switch is tucked behind a plain "More" button so
+ * the start screen stays simple. It stays in view while it is switched on.
+ */
+function WorktreeMore({
+	onChange,
+	value,
+}: {
+	onChange: (next: WorkIn) => void;
+	value: WorkIn;
+}) {
+	const [open, setOpen] = useState(false);
+	const shown = open || value === "worktree";
+	return (
+		<>
+			{value === "worktree" ? null : (
+				<button
+					aria-expanded={shown}
+					className="shrink-0 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+					onClick={() => setOpen((current) => !current)}
+					type="button"
+				>
+					More
+				</button>
+			)}
+			{shown ? <WorktreeToggle onChange={onChange} value={value} /> : null}
+		</>
+	);
+}
+
 function WorktreeToggle({
 	value,
 	onChange,
@@ -1247,7 +1277,7 @@ export function WelcomeWorkspaceControls({
 								open={openMenu === "branch"}
 							/>
 							{onWorkInChange ? (
-								<WorktreeToggle onChange={onWorkInChange} value={workIn} />
+								<WorktreeMore onChange={onWorkInChange} value={workIn} />
 							) : null}
 						</>
 					) : null}

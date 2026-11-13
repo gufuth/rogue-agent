@@ -26,6 +26,13 @@ export type AgentStatusCopy = {
 	detail: string;
 };
 
+/** One honest line: it points above only when an error really is shown above. */
+function errorSentence(errorShownAbove?: boolean): string {
+	return errorShownAbove
+		? "This run did not finish. What happened is shown above; you can send the request again."
+		: "This run did not finish. You can send the request again.";
+}
+
 /**
  * Plain status text for the strip. Every line restates real state; none of it
  * implies progress. Working detail comes from the chat (activity label, a
@@ -40,11 +47,14 @@ export function agentStatusCopy(
 		recoveryInBanner,
 		approvalKind,
 		variant = 0,
+		errorShownAbove,
 	}: {
 		workingDetail?: string | null;
 		/** A named wait the runtime reports before output (activity label). */
 		listeningDetail?: string | null;
 		recoveryInBanner?: boolean;
+		/** True when the failed run's error is already on screen above this card. */
+		errorShownAbove?: boolean;
 		/**
 		 * What the approval is for: "loop" when the run kept repeating one call
 		 * and is asking whether to try another way or stop (it has no tool
@@ -89,7 +99,7 @@ export function agentStatusCopy(
 				title: "Error",
 				detail: recoveryInBanner
 					? "This run did not finish. Choose how to continue in the notice below."
-					: "This run did not finish. What happened is shown above; you can send the request again.",
+					: errorSentence(errorShownAbove),
 			};
 		default:
 			return null;
@@ -193,11 +203,14 @@ function AgentStatusImpl({
 	reasoningRunaway,
 	flavor,
 	onFlavorExposed,
+	errorShownAbove,
 }: {
 	state: RogueMascotState;
 	workingDetail?: string | null;
 	listeningDetail?: string | null;
 	recoveryInBanner?: boolean;
+	/** True when the failed run's error is already on screen above this card. */
+	errorShownAbove?: boolean;
 	/** "loop" while the run's repeated-call question is waiting (own wording). */
 	approvalKind?: "tool" | "loop";
 	/** A pending provider resend; its seconds count down in the detail. */
@@ -240,6 +253,7 @@ function AgentStatusImpl({
 		recoveryInBanner,
 		approvalKind,
 		variant,
+		errorShownAbove,
 	});
 	// Only a working agent can be "away": it keeps going while nobody watches.
 	const away = userAway && state === "working";

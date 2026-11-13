@@ -89,15 +89,18 @@ export function SpendMeter({
 				: `Mostly as reported by OpenRouter; ${usd(spend?.todayEstimatedUsd ?? 0)} of it was estimated from model prices.`;
 	return (
 		<button
-			aria-label={`Spend ${label}, ${source}.${lifetime}${unsavedNote} Open routing settings.`}
-			className={`shrink-0 rounded-md px-2 py-1 font-mono text-xs transition-colors hover:bg-surface-hover ${tone}`}
+			aria-label={`${label}, ${source}.${lifetime}${unsavedNote} Open routing settings.`}
+			className={`shrink-0 rounded-md px-2 py-1 text-xs transition-colors hover:bg-surface-hover ${tone}`}
 			data-spend-source={source}
 			data-testid="spend-meter"
 			onClick={onOpenSettings}
 			title={`${tooltip}${lifetime}${unsavedNote}`}
 			type="button"
 		>
-			{label} <span className="opacity-70">{source}</span>
+			{label}
+			{source === "from OpenRouter" ? null : (
+				<span className="ml-1 opacity-70">{source}</span>
+			)}
 			{historyNotSaved ? (
 				<span className="ml-1 text-[var(--ra-risk)]">not saved</span>
 			) : null}
