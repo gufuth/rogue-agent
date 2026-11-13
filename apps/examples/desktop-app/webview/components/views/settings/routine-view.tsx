@@ -75,6 +75,7 @@ import { toast } from "@/hooks/use-toast";
 import { desktopClient } from "@/lib/desktop-client";
 import { readModelSelectionStorageFromWindow } from "@/lib/model-selection";
 import { normalizeProviderId } from "@/lib/provider-id";
+import { checkRoutineTimeout } from "@/lib/routine-timeout";
 import {
 	loadProviderModelCatalog,
 	loadProviderModels,
@@ -266,18 +267,6 @@ function formatExecutionResult(execution?: RoutineExecution): string {
 
 function asTrimmedFormString(value: unknown): string {
 	return typeof value === "string" ? value.trim() : "";
-}
-
-function parseOptionalPositiveInt(value: unknown): number | undefined {
-	const trimmed = asTrimmedFormString(value);
-	if (!trimmed) {
-		return undefined;
-	}
-	const parsedValue = Number.parseInt(trimmed, 10);
-	if (!Number.isFinite(parsedValue) || parsedValue <= 0) {
-		return undefined;
-	}
-	return parsedValue;
 }
 
 function parseTags(value: unknown): string[] | undefined {
@@ -1046,6 +1035,11 @@ export function RoutineSchedulesContent({
 			setCreateFormError("Workspace is required.");
 			return;
 		}
+		const timeoutCheck = checkRoutineTimeout(createForm.timeoutSeconds);
+		if (!timeoutCheck.ok) {
+			setCreateFormError(timeoutCheck.message);
+			return;
+		}
 		setCreateFormError(null);
 		setIsCreating(true);
 		try {
@@ -1058,9 +1052,7 @@ export function RoutineSchedulesContent({
 				(visibleProviderModels[provider] ?? [])[0] ||
 				CLINE_DEFAULT_MODEL_ID;
 			const systemPrompt = asTrimmedFormString(createForm.systemPrompt);
-			const timeoutSeconds = parseOptionalPositiveInt(
-				createForm.timeoutSeconds,
-			);
+			const timeoutSeconds = timeoutCheck.seconds;
 			const tags = parseTags(createForm.tags);
 			const command = editingSchedule
 				? "update_routine_schedule"

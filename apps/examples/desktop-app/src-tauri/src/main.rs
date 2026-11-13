@@ -598,7 +598,7 @@ fn run_capture_with_timeout(mut command: Command, limit: Duration) -> Option<Str
 /// pids). Windows only; empty when the table cannot be read within 10 seconds.
 #[cfg(windows)]
 fn snapshot_process_table_with_times() -> (Vec<(u32, u32)>, close_guard::ProcessBorn) {
-    let mut command = Command::new("powershell.exe");
+    let mut command = Command::new(powershell_exe());
     command
         .args([
             "-NoProfile",
@@ -630,32 +630,77 @@ fn snapshot_process_table() -> Vec<(u32, u32)> {
     snapshot_process_table_with_times().0
 }
 
-/// Start times of just these pids, read now. Pids that are gone, or whose
-/// start time cannot be read, are missing from the answer.
+/// Wave 27: a Windows tool by its full path under SYSTEMROOT (for example
+/// `System32\taskkill.exe`), so a copy earlier on PATH is never run in its
+/// place. Without SYSTEMROOT it falls back to the bare file name.
 #[cfg(windows)]
-fn read_creation_times(pids: &[u32]) -> close_guard::ProcessBorn {
-    if pids.is_empty() {
-        return close_guard::ProcessBorn::new();
+fn system_path(system_root: Option<&std::ffi::OsStr>, relative: &str) -> PathBuf {
+    match system_root {
+        Some(root) if !root.is_empty() => Path::new(root).join(relative),
+        _ => PathBuf::from(
+            Path::new(relative)
+                .file_name()
+                .unwrap_or(std::ffi::OsStr::new(relative)),
+        ),
     }
-    let filter = pids
-        .iter()
+}
+
+#[cfg(windows)]
+fn system_exe(relative: &str) -> PathBuf {
+    system_path(std::env::var_os("SystemRoot").as_deref(), relative)
+}
+
+#[cfg(windows)]
+fn powershell_exe() -> PathBuf {
+    system_exe(r"System32\WindowsPowerShell\v1.0\powershell.exe")
+}
+
+#[cfg(windows)]
+fn taskkill_exe() -> PathBuf {
+    system_exe(r"System32\taskkill.exe")
+}
+
+/// Wave 27: the pid lookup runs in batches so a very large process tree never
+/// makes one command line too long.
+#[cfg(windows)]
+const PID_BATCH: usize = 50;
+
+#[cfg(windows)]
+fn pid_batches(pids: &[u32]) -> Vec<&[u32]> {
+    pids.chunks(PID_BATCH).collect()
+}
+
+#[cfg(windows)]
+fn pid_filter(pids: &[u32]) -> String {
+    pids.iter()
         .map(|pid| format!("ProcessId={pid}"))
         .collect::<Vec<_>>()
-        .join(" OR ");
-    let script = format!(
-        "Get-CimInstance Win32_Process -Filter '{filter}' | ForEach-Object {{ $t = 0; if ($_.CreationDate) {{ $t = $_.CreationDate.ToFileTimeUtc() }}; \"$($_.ProcessId),$($_.ParentProcessId),$t\" }}"
-    );
-    let mut command = Command::new("powershell.exe");
-    command
-        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    hide_console_window(&mut command);
-    match run_capture_with_timeout(command, Duration::from_secs(10)) {
-        Some(text) => close_guard::parse_process_identities(&text),
-        None => close_guard::ProcessBorn::new(),
+        .join(" OR ")
+}
+
+/// Start times of just these pids, read now. Pids that are gone, or whose
+/// start time cannot be read, are missing from the answer. A batch that cannot
+/// be read is missing too, which only ever means "not killed" to the callers.
+#[cfg(windows)]
+fn read_creation_times(pids: &[u32]) -> close_guard::ProcessBorn {
+    let mut all = close_guard::ProcessBorn::new();
+    for batch in pid_batches(pids) {
+        let filter = pid_filter(batch);
+        let script = format!(
+            "Get-CimInstance Win32_Process -Filter '{filter}' | ForEach-Object {{ $t = 0; if ($_.CreationDate) {{ $t = $_.CreationDate.ToFileTimeUtc() }}; \"$($_.ProcessId),$($_.ParentProcessId),$t\" }}"
+        );
+        let mut command = Command::new(powershell_exe());
+        command
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        hide_console_window(&mut command);
+        if let Some(text) = run_capture_with_timeout(command, Duration::from_secs(10)) {
+            all.extend(close_guard::parse_process_identities(&text));
+        }
     }
+    all
 }
 
 #[cfg(not(windows))]
@@ -693,7 +738,7 @@ fn kill_processes(pids: &[u32]) {
     if pids.is_empty() {
         return;
     }
-    let mut command = Command::new("taskkill");
+    let mut command = Command::new(taskkill_exe());
     command.arg("/F");
     for pid in pids {
         command.args(["/PID", &pid.to_string()]);
@@ -782,7 +827,7 @@ async fn set_background_servers(
 #[cfg(windows)]
 fn kill_process_trees(pids: &[u32]) {
     for pid in pids {
-        let mut command = Command::new("taskkill");
+        let mut command = Command::new(taskkill_exe());
         command
             .args(["/PID", &pid.to_string(), "/T", "/F"])
             .stdin(Stdio::null())
@@ -1380,6 +1425,20 @@ fn resolve_data_dir() -> Option<PathBuf> {
     resolve_data_dir_checked().ok()
 }
 
+/// Wave 27: what to run to open a path on Windows. The path is one argument to
+/// explorer.exe, so a name containing `&` is never read as a second command
+/// (the old `cmd /C start` did).
+#[cfg(windows)]
+fn windows_open_command(
+    system_root: Option<&std::ffi::OsStr>,
+    path: &Path,
+) -> (PathBuf, Vec<std::ffi::OsString>) {
+    (
+        system_path(system_root, "explorer.exe"),
+        vec![path.as_os_str().to_os_string()],
+    )
+}
+
 fn open_path_with_default_app(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
@@ -1395,17 +1454,20 @@ fn open_path_with_default_app(path: &Path) -> Result<(), String> {
 
     #[cfg(target_os = "windows")]
     {
-        let path_arg = path.to_string_lossy().to_string();
-        let mut command = Command::new("cmd");
-        command.args(["/C", "start", "", &path_arg]);
+        let system_root = std::env::var_os("SystemRoot");
+        let (program, args) = windows_open_command(system_root.as_deref(), path);
+        let mut command = Command::new(program);
+        command.args(args);
         hide_console_window(&mut command);
-        let status = command
-            .status()
+        // explorer.exe reports exit code 1 even when it opened the path, so the
+        // exit status says nothing; only a failure to start it is an error.
+        let mut child = command
+            .spawn()
             .map_err(|e| format!("failed to open path: {e}"))?;
-        if status.success() {
-            return Ok(());
-        }
-        return Err(format!("start command exited with status {status}"));
+        thread::spawn(move || {
+            let _ = child.wait();
+        });
+        return Ok(());
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -3044,7 +3106,7 @@ mod windows_process_tests {
     /// A three-level tree: this child (cmd), a second cmd under it, and a
     /// ping that sleeps for a minute under that.
     fn spawn_tree() -> Child {
-        let mut command = Command::new("cmd.exe");
+        let mut command = Command::new(system_exe(r"System32\cmd.exe"));
         command
             .args(["/D", "/C", "cmd.exe /D /C ping -n 60 127.0.0.1 > nul"])
             .stdin(Stdio::null())
@@ -3206,7 +3268,7 @@ mod windows_process_tests {
     #[test]
     fn capture_reads_output_larger_than_the_pipe_buffer() {
         // 20000 lines is about 360 KB, far past the 64 KB pipe buffer.
-        let mut command = Command::new("cmd.exe");
+        let mut command = Command::new(system_exe(r"System32\cmd.exe"));
         command
             .args(["/D", "/C", "for /L %i in (1,1,20000) do @echo 123456789012345"])
             .stdin(Stdio::null())
@@ -3218,9 +3280,76 @@ mod windows_process_tests {
         assert!(text.lines().count() >= 20000, "got {} lines", text.lines().count());
     }
 
+    // Wave 27, item 3: Windows tools come from SYSTEMROOT, not from PATH.
+    #[test]
+    fn system_tools_use_the_full_windows_path() {
+        use std::ffi::OsStr;
+        assert_eq!(
+            system_path(Some(OsStr::new(r"C:\Windows")), r"System32\taskkill.exe"),
+            PathBuf::from(r"C:\Windows\System32\taskkill.exe")
+        );
+        assert_eq!(
+            system_path(
+                Some(OsStr::new(r"D:\WIN")),
+                r"System32\WindowsPowerShell\v1.0\powershell.exe"
+            ),
+            PathBuf::from(r"D:\WIN\System32\WindowsPowerShell\v1.0\powershell.exe")
+        );
+        assert_eq!(
+            system_path(Some(OsStr::new(r"C:\Windows")), "explorer.exe"),
+            PathBuf::from(r"C:\Windows\explorer.exe")
+        );
+    }
+
+    #[test]
+    fn system_tools_fall_back_to_the_bare_name_only_without_systemroot() {
+        use std::ffi::OsStr;
+        assert_eq!(system_path(None, r"System32\taskkill.exe"), PathBuf::from("taskkill.exe"));
+        assert_eq!(
+            system_path(Some(OsStr::new("")), r"System32\WindowsPowerShell\v1.0\powershell.exe"),
+            PathBuf::from("powershell.exe")
+        );
+    }
+
+    // Wave 27, item 1: a folder name with & is one argument, never a second command.
+    #[test]
+    fn opening_a_path_with_an_ampersand_passes_it_as_one_argument() {
+        use std::ffi::OsStr;
+        let path = Path::new(r"C:\Users\me\Projects & Notes\settings.json");
+        let (program, args) = windows_open_command(Some(OsStr::new(r"C:\Windows")), path);
+        assert_eq!(program, PathBuf::from(r"C:\Windows\explorer.exe"));
+        assert_eq!(args, vec![path.as_os_str().to_os_string()]);
+    }
+
+    // Wave 27, item 2: the process-time lookup is split into small batches.
+    #[test]
+    fn pid_lookups_are_batched_in_fifties() {
+        let pids: Vec<u32> = (1..=120).collect();
+        let sizes: Vec<usize> = pid_batches(&pids).iter().map(|b| b.len()).collect();
+        assert_eq!(sizes, vec![50, 50, 20]);
+        assert!(pid_batches(&[]).is_empty());
+        assert_eq!(pid_batches(&[7]).len(), 1);
+    }
+
+    #[test]
+    fn the_wmi_filter_names_every_pid_in_the_batch() {
+        assert_eq!(pid_filter(&[4, 9]), "ProcessId=4 OR ProcessId=9");
+    }
+
+    #[test]
+    fn creation_times_for_many_pids_come_back_for_the_ones_that_exist() {
+        let _guard = serial();
+        let mut pids: Vec<u32> = (900_001..=900_130).collect(); // none of these exist
+        let own = std::process::id();
+        pids.push(own);
+        let found = read_creation_times(&pids);
+        assert!(found.contains_key(&own), "own pid is found across batches");
+        assert_eq!(found.len(), 1);
+    }
+
     #[test]
     fn capture_gives_up_on_a_command_that_does_not_finish() {
-        let mut command = Command::new("cmd.exe");
+        let mut command = Command::new(system_exe(r"System32\cmd.exe"));
         command
             .args(["/D", "/C", "ping -n 30 127.0.0.1 > nul"])
             .stdin(Stdio::null())

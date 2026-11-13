@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/use-toast";
+import { countMessagesAfter } from "@/lib/checkpoint-later-count";
 import { setTrayPendingApprovals } from "@/lib/desktop-tray";
 import type {
 	ChatMessage,
@@ -384,16 +385,7 @@ function ChatMessagesImpl({
 	// Build 23), so it is not counted.
 	const checkpointLaterMessageCount = useMemo(() => {
 		if (!checkpointConfirmation) return 0;
-		const start = messages.findIndex(
-			(message) => message.id === checkpointConfirmation.messageId,
-		);
-		if (start < 0) return 0;
-		let count = 0;
-		for (let index = start + 1; index < messages.length; index++) {
-			const role = messages[index].role;
-			if (role === "user" || role === "assistant") count++;
-		}
-		return count;
+		return countMessagesAfter(messages, checkpointConfirmation.messageId);
 	}, [checkpointConfirmation, messages]);
 	const [editConfirmation, setEditConfirmation] = useState<{
 		messageId: string;
