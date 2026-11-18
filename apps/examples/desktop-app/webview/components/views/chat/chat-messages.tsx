@@ -3,7 +3,6 @@
 import { AgentAskQuestion } from "@cline/ui";
 import {
 	MessageScroller,
-	MessageScrollerButton,
 	MessageScrollerContent,
 	MessageScrollerItem,
 	MessageScrollerProvider,
@@ -25,6 +24,7 @@ import {
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { JumpToLatest } from "./jump-to-latest";
 import { toast } from "@/hooks/use-toast";
 import { countMessagesAfter } from "@/lib/checkpoint-later-count";
 import { setTrayPendingApprovals } from "@/lib/desktop-tray";
@@ -1441,7 +1441,7 @@ function ChatMessagesImpl({
 						) : null}
 					</MessageScrollerContent>
 				</MessageScrollerViewport>
-				<MessageScrollerButton />
+				<JumpToLatest messageCount={messages.length} />
 				<TranscriptOutline messages={messages} />
 				{visibleExpandedImage ? (
 					<ChatImageLightbox

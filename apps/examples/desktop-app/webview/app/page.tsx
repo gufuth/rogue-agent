@@ -3078,6 +3078,10 @@ function ChatThreadPane({
 				) : null}
 				<WelcomeScreen
 					active={isWelcomeState}
+					onPickStarter={(text) => {
+						setPromptInput(text);
+						requestPromptInputFocus();
+					}}
 					body={
 						isCloudSession &&
 						displayedIsSwitching &&

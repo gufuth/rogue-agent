@@ -41,6 +41,7 @@ import {
 	CloudOnboardingCard,
 	type CloudOnboardingVariant,
 } from "./cloud-onboarding";
+import { buildStarterTasks } from "@/lib/starter-tasks";
 import { WelcomeWorkspaceControls } from "./welcome-workspace-controls";
 
 // Used only until the API's connectUrl arrives (or when it is blank), so a
@@ -121,6 +122,7 @@ export function WelcomeScreen({
 	workIn,
 	onWorkInChange,
 	onOpenSession,
+	onPickStarter,
 }: {
 	active: boolean;
 	body: ReactNode;
@@ -141,6 +143,8 @@ export function WelcomeScreen({
 	workIn?: WorkIn;
 	onWorkInChange?: (next: WorkIn) => void;
 	onOpenSession?: (sessionId: string) => void | Promise<void>;
+	/** Tapping a starter task fills the message box with its text. */
+	onPickStarter?: (text: string) => void;
 }) {
 	const listening = useComposerListening(active);
 	const characterLines = useCharacterLines();
@@ -615,6 +619,24 @@ export function WelcomeScreen({
 							</p>
 						) : null}
 					</div>
+					{active && onPickStarter ? (
+						<div
+							className="cline-view-enter mt-4 flex flex-wrap justify-center gap-2"
+							data-testid="starter-tasks"
+						>
+							{buildStarterTasks(workspaceRoot, workspaces).map((task) => (
+								<button
+									className="rounded-full border border-calm-line px-3 py-1.5 text-[13px] text-calm-t2 hover:bg-calm-s2 hover:text-calm-t1"
+									key={task.label}
+									onClick={() => onPickStarter(task.text)}
+									title="Puts this in the message box. Nothing runs until you press Send."
+									type="button"
+								>
+									{task.label}
+								</button>
+							))}
+						</div>
+					) : null}
 					{active && AGENDA_UI_ENABLED ? (
 						<>
 							<AgentQuickActions

@@ -4,6 +4,8 @@ import {
 	mkdirSync,
 	openSync,
 	readFileSync,
+	renameSync,
+	statSync,
 	unlinkSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -126,10 +128,23 @@ function endpointArgs(endpoint: HubEndpointOverrides): string[] {
 	];
 }
 
+/** The helper's log grows forever otherwise. Past 5 MB, keep one older copy and start fresh. */
+export const HUB_LOG_MAX_BYTES = 5 * 1024 * 1024;
+export function rotateHubLogIfLarge(logPath: string, maxBytes = HUB_LOG_MAX_BYTES): boolean {
+	try {
+		if (statSync(logPath).size <= maxBytes) return false;
+		renameSync(logPath, `${logPath}.1`);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 function openDetachedHubLogFile(): { fd: number; logPath: string } | undefined {
 	try {
 		const logPath = join(resolveClineDataDir(), "logs", "hub-daemon.log");
 		mkdirSync(dirname(logPath), { recursive: true });
+		rotateHubLogIfLarge(logPath);
 		return { fd: openSync(logPath, "a"), logPath };
 	} catch {
 		return undefined;

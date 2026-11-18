@@ -1,5 +1,12 @@
 # Cline Desktop Changelog
 
+## 1.1.0
+
+- "Jump to latest" button shows how many new messages arrived while you scrolled up
+- A blank chat offers 3 or 4 starter tasks. Tapping one fills the message box; nothing runs until you press Send
+- Run errors have a "Copy report" button
+- The helper log (hub-daemon.log) is moved aside once it passes 5 MB, so it cannot grow without limit
+
 ## 1.0.1
 
 - The live chat is quieter: it shows only the newest 3 steps. Older steps fold under "N earlier steps" and open on click. Problems, approvals and recovered steps stay visible

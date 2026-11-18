@@ -36,7 +36,12 @@ describe("RunErrorText", () => {
 
 	it("renders an unrecognised error as before, with no Details", async () => {
 		await act(async () => root.render(<RunErrorText text="The run failed: Request failed" />));
-		expect(container.textContent).toBe("The run failed: Request failed");
+		expect(container.querySelector("[data-testid=run-error-message]")?.textContent).toBe(
+			"The run failed: Request failed",
+		);
+		expect(container.querySelector("[data-testid=run-error-copy]")?.textContent).toBe(
+			"Copy report",
+		);
 		expect(container.querySelector("details")).toBeNull();
 	});
 });
