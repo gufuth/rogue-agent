@@ -510,6 +510,80 @@ function operationKey(message: ChatMessage): string {
 	return `${name} ${text}`;
 }
 
+/** How many of a live run's newest steps stay in view; older ones fold. */
+export const LIVE_RECENT_STEPS = 3;
+
+/**
+ * A live run's rows split for a calm view: the newest `keep` tool steps (and
+ * any narration after the fold point) stay visible, and everything older folds
+ * under "N earlier steps". Failures, declined and recovered steps and memory
+ * notes never fold; they come back as `failed`, `continued`, `recovered` and
+ * `shown`, exactly like a finished run (`splitFailedWork`). Older narration
+ * folds with the steps, as it does once the run finishes, so the live view and
+ * the finished block agree.
+ */
+export function splitLiveRun(
+	items: ChatRenderItem[],
+	keep: number = LIVE_RECENT_STEPS,
+): {
+	earlier: ChatRenderItem[];
+	earlierStepCount: number;
+	failed: ChatMessage[];
+	recovered: ChatMessage[];
+	continued: ChatMessage[];
+	shown: ChatMessage[];
+	recent: ChatRenderItem[];
+} {
+	const units: ChatRenderItem[] = [];
+	for (const item of items) {
+		if (item.type === "tools") {
+			for (const message of item.messages) {
+				units.push({ type: "tools", messages: [message] });
+			}
+		} else {
+			units.push(item);
+		}
+	}
+	const stepAt: number[] = [];
+	units.forEach((unit, index) => {
+		if (unit.type === "tools" && !isPlanToolMessage(unit.messages[0])) {
+			stepAt.push(index);
+		}
+	});
+	const none = {
+		earlier: [] as ChatRenderItem[],
+		earlierStepCount: 0,
+		failed: [] as ChatMessage[],
+		recovered: [] as ChatMessage[],
+		continued: [] as ChatMessage[],
+		shown: [] as ChatMessage[],
+	};
+	if (stepAt.length <= keep) return { ...none, recent: items };
+	const boundary = stepAt[stepAt.length - keep];
+	const recent: ChatRenderItem[] = [];
+	for (const unit of units.slice(boundary)) {
+		const last = recent.at(-1);
+		if (unit.type === "tools" && last?.type === "tools") {
+			recent[recent.length - 1] = {
+				type: "tools",
+				messages: [...last.messages, ...unit.messages],
+			};
+		} else {
+			recent.push(unit);
+		}
+	}
+	const split = splitFailedWork(units.slice(0, boundary));
+	return {
+		earlier: split.routine,
+		earlierStepCount: countToolMessages(split.routine),
+		failed: split.failed,
+		recovered: split.recovered,
+		continued: split.continued,
+		shown: split.shown,
+		recent,
+	};
+}
+
 export function countToolMessages(items: ChatRenderItem[]): number {
 	return items.reduce(
 		(count, item) => (item.type === "tools" ? count + item.messages.length : count),

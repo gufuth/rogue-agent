@@ -86,6 +86,7 @@ import {
 	isMachineryUserMessage,
 	recoveredErrorIds,
 	splitFailedWork,
+	splitLiveRun,
 } from "./messages/group-messages";
 import { ChatImageLightbox } from "./messages/image-lightbox";
 import { MessageBubble } from "./messages/message-bubble";
@@ -1095,6 +1096,55 @@ function ChatMessagesImpl({
 											/>
 										);
 									};
+									// A live run shows only its newest steps; older ones fold
+									// under "N earlier steps" (1.0.1). It keeps the same item
+									// key and block as the finished "Worked for" row, so the
+									// run ending does not rebuild anything.
+									if (
+										(item.type === "run" || item.type === "tools") &&
+										isRunActive &&
+										itemIndex > lastUserItemIndex
+									) {
+										const liveItems =
+											item.type === "run" ? item.items : [item];
+										const liveId =
+											item.type === "run"
+												? item.id
+												: (item.messages[0]?.id ?? "run");
+										const live = splitLiveRun(liveItems);
+										if (live.earlierStepCount > 0) {
+											return (
+												<MessageScrollerItem
+													className="flex flex-col gap-1"
+													key={`work_${liveId}`}
+													messageId={`work_${liveId}`}
+												>
+													<WorkBlock
+														key={`work_${liveId}`}
+														label={`${live.earlierStepCount} earlier ${live.earlierStepCount === 1 ? "step" : "steps"}`}
+														toolCallCount={live.earlierStepCount}
+													>
+														{live.earlier.map((row) => renderWorkingRow(row))}
+													</WorkBlock>
+													{live.shown.length > 0
+														? renderWorkingRow(
+																{ type: "tools", messages: live.shown },
+																live.shown.at(-1)?.id,
+															)
+														: null}
+													<RecoveredSteps messages={live.recovered} />
+													<RecoveredSteps kind="continued" messages={live.continued} />
+													{live.failed.length > 0
+														? renderWorkingRow(
+																{ type: "tools", messages: live.failed },
+																live.failed.at(-1)?.id,
+															)
+														: null}
+													{live.recent.map((row) => renderWorkingRow(row))}
+												</MessageScrollerItem>
+											);
+										}
+									}
 									if (item.type === "tools") {
 										return (
 											<MessageScrollerItem

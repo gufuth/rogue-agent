@@ -46,6 +46,7 @@ export const WorkBlock = memo(function WorkBlock({
 	stepNames,
 	usageLabel,
 	usageTitle,
+	label,
 	children,
 }: {
 	durationMilliseconds?: number;
@@ -54,6 +55,8 @@ export const WorkBlock = memo(function WorkBlock({
 	stepNames?: readonly string[];
 	usageLabel?: string | null;
 	usageTitle?: string;
+	/** Replaces the "Worked for" text, e.g. "4 earlier steps" while the run is live. */
+	label?: string;
 	children: ReactNode;
 }) {
 	return (
@@ -64,7 +67,7 @@ export const WorkBlock = memo(function WorkBlock({
 				toolCallCount={toolCallCount}
 			>
 				<span className="cline-chat-tool-label">
-					{workBlockLabel(durationMilliseconds, toolCallCount, stepNames)}
+					{label ?? workBlockLabel(durationMilliseconds, toolCallCount, stepNames)}
 				</span>
 				<ChevronDown aria-hidden="true" className="cline-chat-disclosure-icon size-4" />
 			</WorkActivityTrigger>

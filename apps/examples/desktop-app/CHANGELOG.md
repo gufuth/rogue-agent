@@ -1,5 +1,9 @@
 # Cline Desktop Changelog
 
+## 1.0.1
+
+- The live chat is quieter: it shows only the newest 3 steps. Older steps fold under "N earlier steps" and open on click. Problems, approvals and recovered steps stay visible
+
 ## 1.0.0
 
 - First numbered Rogue Agent release. The version is now 1.0.0 and shows on the About screen
