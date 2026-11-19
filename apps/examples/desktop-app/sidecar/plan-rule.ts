@@ -12,7 +12,18 @@ Mark a stage done only with evidence: the file you changed, the test that passed
 If a stage fails or is no longer needed, mark it not_done with a one-line reason. If the plan changes, call set_plan again with a few words of explanation.
 Do not repeat the plan in your reply; the screen already shows it. Before you finish, every stage is done or not_done.`;
 
-/** Adds the stage-list rule after any rules the session already has. */
+/**
+ * Deleting goes to the Recycle Bin so the owner can get a file back. This is a
+ * rule the agent is told, not a lock: the program itself still refuses deletes
+ * that reach a whole drive, the home folder, Desktop or Documents.
+ */
+export const ROGUE_DELETE_RULE = `# Deleting files
+Do not delete files for good. Move them to the Recycle Bin so the owner can get them back. On Windows use:
+powershell -NoProfile -Command "Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile('C:\\full\\path\\file.txt','OnlyErrorDialogs','SendToRecycleBin')"
+For a folder use DeleteDirectory with the same options. Name one file or folder at a time. Never delete a whole drive, the home folder, Desktop or Documents.`;
+
+/** Adds the stage-list and deleting rules after any rules the session already has. */
 export function withPlanRule(rules: string | undefined): string {
-	return rules ? `${rules}\n\n${ROGUE_PLAN_RULE}` : ROGUE_PLAN_RULE;
+	const own = `${ROGUE_PLAN_RULE}\n\n${ROGUE_DELETE_RULE}`;
+	return rules ? `${rules}\n\n${own}` : own;
 }

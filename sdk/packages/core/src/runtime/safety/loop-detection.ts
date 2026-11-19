@@ -111,8 +111,9 @@ export interface LoopDetectionCall {
 }
 
 const DEFAULT_CONFIG: LoopDetectionConfig = {
-	softThreshold: 3,
-	hardThreshold: 5,
+	// Rogue Agent: the same step three times in a row pauses the run (was 5).
+	softThreshold: 2,
+	hardThreshold: 3,
 };
 
 /**

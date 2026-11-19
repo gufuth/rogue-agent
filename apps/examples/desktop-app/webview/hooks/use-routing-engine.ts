@@ -47,6 +47,7 @@ import {
 	onBackgroundCapStop,
 	setForegroundSpendSession,
 } from "@/lib/routing/spend-booking";
+import { spendCapState } from "@/lib/routing/spend-cap";
 import {
 	createSpendLedger,
 	onSpendLedgerChange,
@@ -332,10 +333,14 @@ export function useRoutingEngine(params: Params) {
 		const limit = settingsRef.current.dailySpendLimitUsd;
 		if (limit === null) return false;
 		const today = ledger.snapshot().todayUsd;
-		if (today < limit) return false;
+		const cap = spendCapState(today, limit);
+		if (cap === "ok") return false;
 		setBanner({
 			kind: "spend",
-			headline: `Daily spending limit reached ($${today.toFixed(2)} of $${limit.toFixed(2)}). Nothing was sent. Raise the limit in Settings > Routing to keep going.`,
+			headline:
+				cap === "near"
+					? `Close to your daily limit ($${today.toFixed(2)} of $${limit.toFixed(2)}), so no new work was started. Raise the limit in Settings > Routing to keep going.`
+					: `Daily spending limit reached ($${today.toFixed(2)} of $${limit.toFixed(2)}). Nothing was sent. Raise the limit in Settings > Routing to keep going.`,
 			retry: null,
 			candidates: [],
 		});

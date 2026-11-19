@@ -164,7 +164,7 @@ export function RoutingSettingsContent() {
 			<section className="mb-8">
 				<h2 className="mb-1 text-sm font-semibold">Spending</h2>
 				<Row
-					description="The app pauses and asks you once today's estimated spending reaches this amount. It counts every chat and starts over at midnight. Leave empty for no limit."
+					description="The app pauses and asks you once today's estimated spending reaches this amount, and does not start new work in the last 10% before it. It counts every chat and starts over at midnight. Leave empty for no limit."
 					title="Daily limit (USD)"
 				>
 					<AmountField ariaLabel="Daily spending limit in US dollars" onCommit={(value) => patch({ dailySpendLimitUsd: value })} placeholder="No cap" saved={settings.dailySpendLimitUsd} />

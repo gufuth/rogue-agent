@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Clock3, Loader2, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useOptionalWorkspaceRoot } from "@/contexts/workspace-context";
+import { type GrantScope, grantKey } from "@/lib/approval-grants";
 import {
 	approvalButtonLabels,
 	approvalReason,
@@ -100,6 +101,7 @@ export function ToolApprovalPanel({
 	requestErrors,
 	onApprove,
 	onReject,
+	onApproveWithScope,
 	armDelayMs = APPROVAL_ARM_DELAY_MS,
 }: {
 	items: ToolApprovalRequestItem[];
@@ -107,6 +109,8 @@ export function ToolApprovalPanel({
 	requestErrors: Record<string, string>;
 	onApprove: (requestId: string) => void;
 	onReject: (requestId: string) => void;
+	/** Approve now and remember the choice for this chat or for good. */
+	onApproveWithScope?: (requestId: string, scope: GrantScope) => void;
 	armDelayMs?: number;
 }) {
 	const armed = useArmedIds(
@@ -161,11 +165,9 @@ export function ToolApprovalPanel({
 									<span data-testid="approval-touch-line">
 										{describeApprovalTouch(touch)}
 									</span>
-									{reason ? (
-										<span className="mt-0.5 block" data-testid="approval-reason">
-											Why: {reason}
-										</span>
-									) : null}
+									<span className="mt-0.5 block" data-testid="approval-reason">
+										{reason ? `Why: ${reason}` : "Why: it did not say."}
+									</span>
 									<ShowTheCommand input={item.input} />
 								</div>
 								{error ? (
@@ -213,6 +215,34 @@ export function ToolApprovalPanel({
 										No, tell it what to do differently
 									</Button>
 								</div>
+								{onApproveWithScope && grantKey(item.toolName, item.input) ? (
+									<div
+										className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+										data-testid="approval-scope"
+									>
+										<span>Yes, and don't ask again for these:</span>
+										<Button
+											disabled={busy}
+											onClick={() => onApproveWithScope(item.requestId, "chat")}
+											size="sm"
+											title="Approves this now, and approves the same kind of step in this chat without asking. Deleting, moving files and system tools always ask."
+											type="button"
+											variant="ghost"
+										>
+											For this chat
+										</Button>
+										<Button
+											disabled={busy}
+											onClick={() => onApproveWithScope(item.requestId, "always")}
+											size="sm"
+											title="Approves this now, and approves the same kind of step in every chat. You can take this back in Settings. Deleting, moving files and system tools always ask."
+											type="button"
+											variant="ghost"
+										>
+											Always
+										</Button>
+									</div>
+								) : null}
 							</section>
 						);
 				})}

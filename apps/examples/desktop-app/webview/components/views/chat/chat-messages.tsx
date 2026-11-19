@@ -26,6 +26,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { JumpToLatest } from "./jump-to-latest";
 import { toast } from "@/hooks/use-toast";
+import { addGrant, grantKey, hasGrant } from "@/lib/approval-grants";
 import { countMessagesAfter } from "@/lib/checkpoint-later-count";
 import { setTrayPendingApprovals } from "@/lib/desktop-tray";
 import type {
@@ -787,6 +788,31 @@ function ChatMessagesImpl({
 		setAskQuestionErrors((prev) => pruneRequestMap(prev, activeRequestIds));
 	}, [pendingAskQuestions]);
 
+	// A step the owner said "don't ask again" for approves itself. Risky steps never get a key.
+	const autoApproved = useRef<Set<string>>(new Set());
+	const autoApproveFailed = useRef<Set<string>>(new Set());
+	const [, bumpAutoFailed] = useState(0);
+	useEffect(() => {
+		for (const item of pendingToolApprovals) {
+			if (autoApproved.current.has(item.requestId)) continue;
+			const key = grantKey(item.toolName, item.input);
+			if (key && hasGrant(item.sessionId, key)) {
+				autoApproved.current.add(item.requestId);
+				// If it fails, show the card so the owner can decide by hand.
+				void Promise.resolve(onApproveToolApproval(item.requestId)).catch(() => {
+					autoApproveFailed.current.add(item.requestId);
+					bumpAutoFailed((n) => n + 1);
+				});
+			}
+		}
+	}, [pendingToolApprovals, onApproveToolApproval]);
+
+	// Cards that will approve themselves are not drawn, so they do not flash on screen.
+	const visibleToolApprovals = pendingToolApprovals.filter((item) => {
+		const key = grantKey(item.toolName, item.input);
+		return autoApproveFailed.current.has(item.requestId) || !(key && hasGrant(item.sessionId, key));
+	});
+
 	const handleToolApprovalDecision = useCallback(
 		async (
 			requestId: string,
@@ -1322,10 +1348,10 @@ function ChatMessagesImpl({
 										</span>
 									</MessageScrollerItem>
 								) : null}
-								{pendingToolApprovals.length > 0 ? (
+								{visibleToolApprovals.length > 0 ? (
 									<MessageScrollerItem messageId="tool-approvals">
 										<ToolApprovalPanel
-											items={pendingToolApprovals}
+											items={visibleToolApprovals}
 											onApprove={(requestId) =>
 												handleToolApprovalDecision(
 													requestId,
@@ -1340,6 +1366,18 @@ function ChatMessagesImpl({
 													onRejectToolApproval,
 												)
 											}
+											onApproveWithScope={(requestId, scope) => {
+												const item = pendingToolApprovals.find(
+													(p) => p.requestId === requestId,
+												);
+												const key = item ? grantKey(item.toolName, item.input) : null;
+												if (item && key) addGrant(scope, item.sessionId, key);
+												void handleToolApprovalDecision(
+													requestId,
+													"approving",
+													onApproveToolApproval,
+												);
+											}}
 											pendingActions={toolApprovalActions}
 											requestErrors={toolApprovalErrors}
 										/>

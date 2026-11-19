@@ -1,5 +1,13 @@
 # Cline Desktop Changelog
 
+## 1.2.0
+
+- Approval cards always show a "Why:" line, and offer "For this chat" and "Always" for plain, low-risk steps. Deleting, moving files, downloads and system tools always ask. Settings > Trust level lists what you set to "Always" with a Take back button
+- A new message is not started once today's spend is within 10% of your daily limit
+- The same step repeated 3 times in a row pauses the run (it was 5)
+- The agent is told to delete to the Recycle Bin instead of for good
+- The restore screen says what it cannot take back (sent email, other computers, installed programs)
+
 ## 1.1.0
 
 - "Jump to latest" button shows how many new messages arrived while you scrolled up

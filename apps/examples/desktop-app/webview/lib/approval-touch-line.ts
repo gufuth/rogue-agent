@@ -14,7 +14,7 @@ export type TouchInput = {
 	workspaceRoot?: string;
 };
 
-function words(command: string): string[][] {
+export function words(command: string): string[][] {
 	const steps: string[][] = [];
 	let current: string[] = [];
 	let word = "";
@@ -191,7 +191,7 @@ function describeStep(step: string[], workspaceRoot?: string): string | undefine
 	return undefined;
 }
 
-function commandsFrom(input: unknown): string[] {
+export function commandsFrom(input: unknown): string[] {
 	if (typeof input === "string") return [input];
 	if (Array.isArray(input)) return input.flatMap(commandsFrom);
 	if (input && typeof input === "object") {

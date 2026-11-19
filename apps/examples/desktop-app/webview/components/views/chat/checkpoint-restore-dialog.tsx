@@ -286,6 +286,13 @@ export function CheckpointRestoreDialog({
 							</div>
 						)
 					) : null}
+					{touchesFiles ? (
+						<p className="text-muted-foreground text-xs" data-testid="restore-not-covered">
+							This only puts back files in this folder. It cannot take back anything sent
+							out (email, messages, posts), changes on other computers or websites, or
+							programs the agent installed.
+						</p>
+					) : null}
 				</section>
 
 				{journal && onUndoRestore ? (

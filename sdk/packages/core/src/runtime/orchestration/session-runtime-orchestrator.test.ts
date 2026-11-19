@@ -2912,7 +2912,13 @@ describe("SessionRuntime.run — tracker wiring (P1 #3)", () => {
 		];
 		const { deps, abortCalls } = makeScriptedRuntime({ events });
 		const session = new SessionRuntime(
-			makeAgentConfig({ execution: { maxConsecutiveMistakes: 2 } }),
+			makeAgentConfig({
+				// This test is about mistakes, not repeats: the scripted turns repeat one call.
+				execution: {
+					maxConsecutiveMistakes: 2,
+					loopDetection: { softThreshold: 6, hardThreshold: 8 },
+				},
+			}),
 			deps,
 		);
 		await session.run("a");

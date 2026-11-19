@@ -55,7 +55,8 @@ describe("plan rule", () => {
 		expect(ROGUE_PLAN_RULE).toContain("evidence");
 	});
 	it("goes after the rules a session already has", () => {
-		expect(withPlanRule(undefined)).toBe(ROGUE_PLAN_RULE);
+		expect(withPlanRule(undefined).startsWith(ROGUE_PLAN_RULE)).toBe(true);
+		expect(withPlanRule(undefined)).toContain("SendToRecycleBin");
 		expect(withPlanRule("Use tabs.").startsWith("Use tabs.")).toBe(true);
 	});
 });

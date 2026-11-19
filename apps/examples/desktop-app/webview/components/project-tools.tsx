@@ -1,5 +1,6 @@
 "use client";
 
+import { grantLabel, listAlwaysGrants, revokeAlwaysGrant } from "@/lib/approval-grants";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -355,6 +356,39 @@ export function PrivacyPanel() {
 	);
 }
 
+function AlwaysAllowedList() {
+	const [grants, setGrants] = useState(() => listAlwaysGrants());
+	return (
+		<div className="mt-1 rounded-md border border-border px-3 py-2" data-testid="always-allowed">
+			<p className="text-sm font-medium">Always allowed</p>
+			{grants.length === 0 ? (
+				<p className="mt-1 text-sm text-muted-foreground">
+					Nothing yet. When an approval card offers "Always", the step shows up here and you can take it back.
+				</p>
+			) : (
+				<ul className="mt-1 flex flex-col gap-1">
+					{grants.map((g) => (
+						<li className="flex items-center justify-between gap-2 text-sm" key={g.key}>
+							<span>{grantLabel(g.key)}</span>
+							<button
+								className="rounded-md border border-border px-2 py-0.5 text-xs hover:bg-surface-hover"
+								onClick={() => {
+									revokeAlwaysGrant(g.key);
+									setGrants(listAlwaysGrants());
+								}}
+								title="Stop approving these on its own. It will ask again."
+								type="button"
+							>
+								Take back
+							</button>
+						</li>
+					))}
+				</ul>
+			)}
+		</div>
+	);
+}
+
 function TrustPanel() {
 	const [step, setStep] = useState<TrustStep | null>(null);
 	const [saving, setSaving] = useState(false);
@@ -511,6 +545,7 @@ function TrustPanel() {
 				</ul>
 				<p className="mt-1 text-xs text-muted-foreground">{NEVER_NOTICE}</p>
 			</div>
+			<AlwaysAllowedList />
 		</div>
 	);
 }
