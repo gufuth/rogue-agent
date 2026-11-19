@@ -1,5 +1,10 @@
 # Cline Desktop Changelog
 
+## 1.2.1
+
+- Anthropic is no longer offered: not as a provider, not in onboarding or the key-link list, and its Claude models are hidden from model lists (OpenRouter included). OpenRouter and the other API-key providers are unchanged
+- Fallback model names no longer point at a Claude model; they use DeepSeek V4.1 Flash
+
 ## 1.2.0
 
 - Approval cards always show a "Why:" line, and offer "For this chat" and "Always" for plain, low-risk steps. Deleting, moving files, downloads and system tools always ask. Settings > Trust level lists what you set to "Always" with a Take back button

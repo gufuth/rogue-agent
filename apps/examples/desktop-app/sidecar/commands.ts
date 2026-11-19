@@ -100,7 +100,10 @@ import { resolveClineDir, resolveMcpSettingsPath } from "@cline/shared/storage";
 import packageJson from "../package.json";
 import { CLINE_ACCOUNT_NOT_AUTHENTICATED_RESULT } from "../webview/lib/cline-account-state";
 import { MAX_RECORDED_AUDIO_BYTES } from "../webview/lib/voice-input-limits";
-import { withoutClineAccountProviders } from "./rogue-providers";
+import {
+	withoutBlockedModels,
+	withoutClineAccountProviders,
+} from "./rogue-providers";
 import { telemetryView } from "./rogue-telemetry-view";
 import { resolveDesktopTelemetryUser } from "./client-context";
 import { resolveFreshClineAuthToken } from "./cline-auth";
@@ -3141,10 +3144,12 @@ export async function handleCommand(
 			providerId === "cline" &&
 			args?.includeCloudModels === true &&
 			isCloudAgentsEnabled();
-		return await getLocalProviderModels(
-			providerId,
-			manager.getProviderConfig(providerId, { includeKnownModels: false }),
-			{ loadLatest: includeCloudModels },
+		return withoutBlockedModels(
+			await getLocalProviderModels(
+				providerId,
+				manager.getProviderConfig(providerId, { includeKnownModels: false }),
+				{ loadLatest: includeCloudModels },
+			),
 		);
 	}
 	if (command === "list_cline_recommended_models") {

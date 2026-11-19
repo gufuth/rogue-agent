@@ -73,8 +73,8 @@ describe("sortProvidersForApiKeySetup", () => {
 			makeProvider({ id: "baseten", name: "Baseten" }),
 		]);
 		expect(sorted.map((provider) => provider.id)).toEqual([
-			"anthropic",
 			"openrouter",
+			"anthropic",
 			"baseten",
 			"zai",
 		]);
@@ -119,8 +119,8 @@ describe("sortProvidersForApiKeySetup", () => {
 			makeProvider({ id: "anthropic", name: "Anthropic" }),
 		]);
 		expect(sorted.map((provider) => provider.id)).toEqual([
-			"anthropic",
 			"ollama",
+			"anthropic",
 		]);
 	});
 });

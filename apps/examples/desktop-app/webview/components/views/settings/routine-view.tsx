@@ -172,9 +172,8 @@ interface ProcessContext {
 
 const FALLBACK_PROVIDER_MODELS: Record<string, string[]> = {
 	cline: [CLINE_DEFAULT_MODEL_ID],
-	anthropic: ["claude-sonnet-4-6"],
 	"openai-native": ["gpt-5.3-codex"],
-	openrouter: ["anthropic/claude-sonnet-4.6"],
+	openrouter: ["deepseek/deepseek-v4.1-flash"],
 	gemini: ["gemini-2.5-pro"],
 };
 

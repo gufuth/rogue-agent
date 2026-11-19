@@ -171,17 +171,15 @@ export function buildUserInstructionSlashCommands(
 
 const FALLBACK_PROVIDER_MODELS: Record<string, string[]> = {
 	cline: [CLINE_DEFAULT_MODEL_ID],
-	anthropic: ["claude-sonnet-4-6"],
 	"openai-native": ["gpt-5.5"],
-	openrouter: ["anthropic/claude-sonnet-4.6"],
+	openrouter: ["deepseek/deepseek-v4.1-flash"],
 	gemini: ["gemini-3-pro-latest"],
 };
 
 const FALLBACK_PROVIDER_REASONING_MODELS: Record<string, string[]> = {
 	cline: [CLINE_DEFAULT_MODEL_ID],
-	anthropic: ["claude-sonnet-4-6"],
 	"openai-native": ["gpt-5.5"],
-	openrouter: ["anthropic/claude-sonnet-4.6"],
+	openrouter: ["deepseek/deepseek-v4.1-flash"],
 	gemini: ["gemini-3-pro-latest"],
 };
 

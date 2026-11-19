@@ -5,15 +5,15 @@ describe("getProviderApiKeyUrl", () => {
 	it("prefers the catalog docUrl when present", () => {
 		expect(
 			getProviderApiKeyUrl({
-				id: "anthropic",
+				id: "openrouter",
 				docUrl: "https://example.com/keys",
 			}),
 		).toBe("https://example.com/keys");
 	});
 
 	it("falls back to curated URLs for popular providers", () => {
-		expect(getProviderApiKeyUrl({ id: "anthropic" })).toBe(
-			"https://console.anthropic.com/settings/keys",
+		expect(getProviderApiKeyUrl({ id: "deepseek" })).toBe(
+			"https://platform.deepseek.com/api_keys",
 		);
 		expect(getProviderApiKeyUrl({ id: "openai-native" })).toBe(
 			"https://platform.openai.com/api-keys",

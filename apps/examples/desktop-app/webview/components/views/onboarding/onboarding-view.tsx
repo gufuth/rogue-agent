@@ -97,7 +97,6 @@ type SetupMethod = "cline" | "api-key";
  * from the catalog follows alphabetically.
  */
 const PREFERRED_PROVIDER_ORDER = [
-	"anthropic",
 	"openai-native",
 	"openrouter",
 	"gemini",
@@ -750,7 +749,7 @@ function ConnectStep({
 					selected={selectedMethod === "api-key"}
 				>
 					<SetupOptionHeader
-						description="Anthropic, OpenAI, OpenRouter, and more."
+						description="OpenRouter, OpenAI, and more."
 						icon={<KeyRound className="size-4" />}
 						title="Use your own API key"
 					/>
