@@ -2,9 +2,9 @@
 // way as one that closed, exactly once, whichever path notices first.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const oauth = vi.fn(() => 0);
-const mcp = vi.fn(() => 0);
-const composio = vi.fn();
+const oauth = vi.fn((_o: object) => 0);
+const mcp = vi.fn((_o: object) => 0);
+const composio = vi.fn((_o: object) => undefined);
 vi.mock("./oauth-login", async (orig) => ({
 	...(await orig<typeof import("./oauth-login")>()),
 	cancelProviderOAuthLoginsForOwner: (o: object) => oauth(o),

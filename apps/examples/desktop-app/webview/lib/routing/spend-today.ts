@@ -11,7 +11,9 @@ export function formatSpendUsd(value: number): string {
 
 /** A limit reads as a plain number: "$20" for a whole figure, "$7.50" otherwise. */
 function formatLimitUsd(value: number): string {
-	return Number.isInteger(value) ? `$${value}` : `$${value.toFixed(2)}`;
+	return Number.isInteger(value)
+		? `$${value}`
+		: `$${value.toFixed(Math.abs(value) < 1 ? 3 : 2)}`;
 }
 
 /** "Spent today: $0.010" or "Spent today: $0.010 of $20" when a daily cap is set. */

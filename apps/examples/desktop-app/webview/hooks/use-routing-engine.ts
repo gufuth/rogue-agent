@@ -48,6 +48,7 @@ import {
 	setForegroundSpendSession,
 } from "@/lib/routing/spend-booking";
 import { spendCapState } from "@/lib/routing/spend-cap";
+import { formatSpendUsd } from "@/lib/routing/spend-today";
 import {
 	createSpendLedger,
 	onSpendLedgerChange,
@@ -168,6 +169,19 @@ export function useRoutingEngine(params: Params) {
 	if (!engineRef.current)
 		engineRef.current = makeEngine(() => settingsRef.current);
 	const { log, controller, ledger } = engineRef.current;
+
+	// A spend banner describes the limit in force when it appeared. Settings
+	// writes the store directly, so watch the limit here: when it changes and
+	// there is room again, the banner is stale and goes away without Dismiss.
+	const dailyLimitNow = settings.dailySpendLimitUsd;
+	useEffect(() => {
+		const blocked =
+			dailyLimitNow !== null &&
+			spendCapState(ledger.snapshot().todayUsd, dailyLimitNow) !== "ok";
+		if (!blocked) {
+			setBanner((cur) => (cur?.kind === "spend" ? null : cur));
+		}
+	}, [dailyLimitNow, ledger]);
 
 	const enabled = config.provider === OPENROUTER_PROVIDER_ID;
 	const current: ModelRef = useMemo(
@@ -339,8 +353,8 @@ export function useRoutingEngine(params: Params) {
 			kind: "spend",
 			headline:
 				cap === "near"
-					? `Close to your daily limit ($${today.toFixed(2)} of $${limit.toFixed(2)}), so no new work was started. Raise the limit in Settings > Routing to keep going.`
-					: `Daily spending limit reached ($${today.toFixed(2)} of $${limit.toFixed(2)}). Nothing was sent. Raise the limit in Settings > Routing to keep going.`,
+					? `Close to your daily limit (${formatSpendUsd(today)} of ${formatSpendUsd(limit)}), so no new work was started. Raise the limit in Settings > Routing to keep going.`
+					: `Daily spending limit reached (${formatSpendUsd(today)} of ${formatSpendUsd(limit)}). Nothing was sent. Raise the limit in Settings > Routing to keep going.`,
 			retry: null,
 			candidates: [],
 		});
@@ -826,7 +840,7 @@ export function useRoutingEngine(params: Params) {
 				void paramsRef.current.abort();
 				setBanner({
 					kind: "spend",
-					headline: `Estimated spend today ($${snap.todayUsd.toFixed(2)}) reached the $${limit.toFixed(2)} daily limit. The run was stopped. Raise the limit in Settings > Routing to continue.`,
+					headline: `Estimated spend today (${formatSpendUsd(snap.todayUsd)}) reached the ${formatSpendUsd(limit)} daily limit. The run was stopped. Raise the limit in Settings > Routing to continue.`,
 					retry: null,
 					candidates: [],
 				});
@@ -859,7 +873,7 @@ export function useRoutingEngine(params: Params) {
 						? current
 						: {
 								kind: "spend",
-								headline: `Estimated spend today ($${stop.todayUsd.toFixed(2)}) reached the $${stop.limitUsd.toFixed(2)} daily limit. A run in another chat was stopped. Raise the limit in Settings > Routing to continue.`,
+								headline: `Estimated spend today (${formatSpendUsd(stop.todayUsd)}) reached the ${formatSpendUsd(stop.limitUsd)} daily limit. A run in another chat was stopped. Raise the limit in Settings > Routing to continue.`,
 								retry: null,
 								candidates: [],
 							},
