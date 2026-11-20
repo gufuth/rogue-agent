@@ -180,6 +180,7 @@ export const MessageBubble = memo(function MessageBubble({
 	isLastAssistantMessage = false,
 	isFinalAnswer = false,
 	followsWorkingRows = false,
+	routeNote,
 	recoveredError = false,
 	onFixCredentials,
 	reasoningContent,
@@ -218,6 +219,8 @@ export const MessageBubble = memo(function MessageBubble({
 	/** Pulls the bubble closer to the working rows (tool calls/run summary)
 	 * directly above it, which it answers. */
 	followsWorkingRows?: boolean;
+	/** One plain line when the route (model or upstream provider) changed. */
+	routeNote?: string;
 	/** An error row a later answer recovered from (the automatic retry
 	 * worked): shown as a muted note, not a red failure box. */
 	recoveredError?: boolean;
@@ -354,6 +357,14 @@ export const MessageBubble = memo(function MessageBubble({
 			from={agentRole}
 		>
 			<MessageContent className="flex min-w-0 flex-col gap-2 wrap-break-word">
+				{routeNote && message.role === "assistant" ? (
+					<p
+						className="text-[calc(11rem/15)] leading-snug text-muted-foreground"
+						data-ra-route-note
+					>
+						{routeNote}
+					</p>
+				) : null}
 				{(reasoningContent || reasoningRedacted) && chatLevel === "everything" ? (
 					<ReasoningBlock
 						content={reasoningContent}

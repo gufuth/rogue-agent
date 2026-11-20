@@ -4,7 +4,10 @@ import { act, type MouseEvent as ReactMouseEvent } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceProvider } from "@/contexts/workspace-context";
-import { usePromptDraft } from "@/hooks/use-prompt-draft";
+import {
+	startPromptDraftRecoveryForTests,
+	usePromptDraft,
+} from "@/hooks/use-prompt-draft";
 import { PENDING_SUBMISSION_LIMIT, savePendingSubmission } from "@/lib/pending-submission";
 import { resetGuardedStorageMemoryForTests } from "@/lib/guarded-storage";
 import { beginSend } from "@/lib/send-guard";
@@ -119,6 +122,11 @@ beforeEach(() => {
 			value: window.sessionStorage,
 		});
 	}
+	// Saved drafts and the "recover last run" pool live outside React. Without
+	// this, a draft left by one test (for example "Try again") is claimed as a
+	// recovered draft by a later test, depending on run order and timing.
+	window.localStorage.clear();
+	startPromptDraftRecoveryForTests();
 	window.localStorage.removeItem(REASONING_SELECTION_STORAGE_KEY);
 	loadProviderModelCatalogMock.mockReset().mockResolvedValue({
 		providers: [],

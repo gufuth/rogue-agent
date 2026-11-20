@@ -1,5 +1,10 @@
 # Cline Desktop Changelog
 
+## 1.2.2
+
+- When the route changes between two replies (a different model, or the same model served by a different provider), the reply carries one plain line saying so
+- Hardened a chat test that sometimes failed on its own: each test now starts with clean saved drafts (likely cause, not reproduced)
+
 ## 1.2.1
 
 - Anthropic is no longer offered: not as a provider, not in onboarding or the key-link list, and its Claude models are hidden from model lists (OpenRouter included). OpenRouter and the other API-key providers are unchanged

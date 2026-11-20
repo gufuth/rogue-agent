@@ -68,6 +68,8 @@ import {
 	reportsFailure,
 } from "@/lib/status-flavor";
 import { stepLabelForTool } from "@/lib/step-status";
+import { profileForOpenRouterModelId } from "@/lib/model-profiles";
+import { routeNotesForBubbles } from "@/lib/route-notes";
 import { formatTurnUsage, turnUsageTitle } from "@/lib/turn-usage";
 import { RecoveredSteps } from "@/components/recovered-steps";
 import { RunEndCard } from "@/components/run-end-card";
@@ -422,6 +424,19 @@ function ChatMessagesImpl({
 				collapseTrailingRun,
 			}),
 		[messages, collapseTrailingRun],
+	);
+	const routeNotes = useMemo(
+		() =>
+			routeNotesForBubbles(
+				messages,
+				renderItems.flatMap((item) =>
+					item.type === "message" && item.message.role === "assistant"
+						? [item.message.id]
+						: [],
+				),
+				(id) => profileForOpenRouterModelId(id)?.displayName ?? id,
+			),
+		[messages, renderItems],
 	);
 	const recoveredErrors = useMemo(
 		() => recoveredErrorIds(messages),
@@ -1269,6 +1284,7 @@ function ChatMessagesImpl({
 												key={message.id}
 												message={message}
 												recoveredError={recoveredErrors.has(message.id)}
+												routeNote={routeNotes.get(message.id)}
 												runCount={userRunCountByMessage.get(message)}
 												onExpandImage={handleExpandImage}
 												onCopyMessage={handleCopyMessage}

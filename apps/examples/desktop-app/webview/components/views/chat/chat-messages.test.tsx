@@ -98,6 +98,35 @@ describe("ChatMessages error action", () => {
 	});
 });
 
+describe("ChatMessages route note", () => {
+	const answer = (id: string, text: string, modelId: string) => ({
+		id,
+		sessionId: "session-1",
+		role: "assistant" as const,
+		content: text,
+		createdAt: Date.now(),
+		meta: { modelId },
+	});
+
+	it("shows one plain line on the reply where the route changed", async () => {
+		await renderMessages([
+			answer("a1", "First answer", "deepseek/deepseek-v4.1-flash"),
+			answer("a2", "Second answer", "moonshotai/kimi-k3.1-pro"),
+		]);
+		const notes = container.querySelectorAll("[data-ra-route-note]");
+		expect(notes).toHaveLength(1);
+		expect(notes[0]?.textContent).toContain("The route changed");
+	});
+
+	it("shows nothing when every reply used the same route", async () => {
+		await renderMessages([
+			answer("a1", "First answer", "deepseek/deepseek-v4.1-flash"),
+			answer("a2", "Second answer", "deepseek/deepseek-v4.1-flash"),
+		]);
+		expect(container.querySelector("[data-ra-route-note]")).toBeNull();
+	});
+});
+
 describe("ChatMessages tool disclosures", () => {
 	it.each([
 		["run_commands", "lucide-terminal"],

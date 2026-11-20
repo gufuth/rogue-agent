@@ -120,6 +120,16 @@ export function resetPromptDraftRecoveryForTests(): void {
 }
 
 /**
+ * Test helper: pretend the app just started AND the first chat has already
+ * opened. Loads the recovery pool now, so a message queued afterwards is not
+ * swallowed by the first chat that mounts. Call after clearing storage.
+ */
+export function startPromptDraftRecoveryForTests(): void {
+	resetPromptDraftRecoveryForTests();
+	ensureLoaded();
+}
+
+/**
  * Keeps drafts outside the keyed chat pane so navigation can safely unmount it.
  * Keystrokes only update the ref/cache; external edits also update the composer.
  * The caller remounts this hook when the thread changes.
