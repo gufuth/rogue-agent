@@ -54,6 +54,7 @@ import {
 	isRetryableBeyondSdkRetries,
 } from "./error-classification";
 import { extractErrorMessage } from "./format";
+import { isLocalProviderId, normalizeToolSchemaForLocalModel } from "./local-schema";
 import { createRetryEmptyResponseMiddleware } from "./middleware/retry-empty-response";
 import {
 	isAnthropicCompatibleModel,
@@ -914,10 +915,18 @@ function toAiSdkMessages(
 	});
 }
 
-function toAiSdkTools(request: GatewayStreamRequest): ToolSet | undefined {
+function toAiSdkTools(
+	request: GatewayStreamRequest,
+	options?: { localProvider?: boolean },
+): ToolSet | undefined {
 	if (!request.tools?.length) {
 		return undefined;
 	}
+
+	// Sort tools deterministically by name so local KV-cache prefixes stay aligned.
+	const sortedTools = [...request.tools].sort((a, b) =>
+		a.name.localeCompare(b.name),
+	);
 
 	// No validate callback on purpose: schema validation belongs to the tools
 	// themselves (core executors validate with lenient union schemas that
@@ -925,12 +934,13 @@ function toAiSdkTools(request: GatewayStreamRequest): ToolSet | undefined {
 	// property). Rejecting here would return an error to the model without
 	// the tool's own input handling ever seeing the call.
 	const tools: ToolSet = {};
-	for (const definition of request.tools) {
+	for (const definition of sortedTools) {
+		const rawSchema = options?.localProvider
+			? normalizeToolSchemaForLocalModel(definition.inputSchema)
+			: definition.inputSchema;
 		tools[definition.name] = {
 			description: definition.description,
-			inputSchema: jsonSchema(
-				normalizeAiSdkToolInputSchema(definition.inputSchema),
-			),
+			inputSchema: jsonSchema(normalizeAiSdkToolInputSchema(rawSchema)),
 		};
 	}
 	return tools;
@@ -2563,6 +2573,9 @@ function createAiSdkProvider(
 				const aiSdkTelemetry = streamTelemetry.telemetry;
 				recordTraceError = streamTelemetry.recordError;
 				getAiSdkCallId = streamTelemetry.getCallId;
+				const isLocalProvider =
+					context.provider.metadata?.localProvider === true ||
+					isLocalProviderId(context.provider.id);
 				const externalToolExecutionDisabled =
 					providerDisablesExternalToolExecution(context);
 				const toolCallingDisabled =
@@ -2570,7 +2583,7 @@ function createAiSdkProvider(
 					!modelSupportsToolCalling(context.model);
 				const runtimeTools = toolCallingDisabled
 					? undefined
-					: toAiSdkTools(request);
+					: toAiSdkTools(request, { localProvider: isLocalProvider });
 				const activeModelTools = toolCallingDisabled
 					? []
 					: (request.modelTools ?? []).filter(
@@ -2642,7 +2655,7 @@ function createAiSdkProvider(
 							...(useSystemOption ? { system: systemPrompt } : {}),
 							...(tools ? { tools } : {}),
 							abortSignal: request.signal,
-							maxRetries: MODEL_REQUEST_MAX_RETRIES,
+							maxRetries: isLocalProvider ? 0 : MODEL_REQUEST_MAX_RETRIES,
 							experimental_repairToolCall: repairMalformedToolCall as never,
 							telemetry: {
 								...aiSdkTelemetry,
@@ -2671,7 +2684,7 @@ function createAiSdkProvider(
 								? { stopWhen: stepCountIs(8) }
 								: {}),
 							...requestConfig,
-							streamRetries: MODEL_STREAM_MAX_RETRIES,
+							streamRetries: isLocalProvider ? 0 : MODEL_STREAM_MAX_RETRIES,
 							...(portableReasoning ? { reasoning: portableReasoning } : {}),
 							onLanguageModelCallStart: () => {
 								capturedError.current = undefined;

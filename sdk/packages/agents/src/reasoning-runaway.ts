@@ -16,6 +16,22 @@
 export const REASONING_RUNAWAY_TOKEN_THRESHOLD = 6_000;
 /** Time in one request, with reasoning and no visible output, before we say so. */
 export const REASONING_RUNAWAY_MS = 90_000;
+/** Hard abort defaults for local reasoning models stuck in thinking loops. */
+export const LOCAL_REASONING_ABORT_TOKENS = 8_192;
+export const LOCAL_REASONING_ABORT_MS = 180_000;
+const REPETITION_THRESHOLD = 4;
+
+export interface ReasoningAbortDecision {
+	reason: "reasoning_repetition" | "reasoning_budget_exceeded";
+	message: string;
+}
+
+export interface ReasoningRunawayOptions {
+	hardAbort?: {
+		maxTokens?: number;
+		maxMs?: number;
+	};
+}
 
 export interface ReasoningRunawayReport {
 	/** Time since the request was sent. */
@@ -54,8 +70,13 @@ export class ReasoningRunawayWatch {
 	private flagged = false;
 	private reportedTokens?: number;
 	private cleared = false;
+	private reasoningBuffer = "";
+	private repetitionDetected = false;
 
-	constructor(private readonly startedAt: number) {}
+	constructor(
+		private readonly startedAt: number,
+		private readonly options: ReasoningRunawayOptions = {},
+	) {}
 
 	get isFlagged(): boolean {
 		return this.flagged && !this.cleared;
@@ -63,6 +84,50 @@ export class ReasoningRunawayWatch {
 
 	noteReasoning(): void {
 		this.sawReasoning = true;
+	}
+
+	noteReasoningDelta(delta: string): void {
+		this.sawReasoning = true;
+		if (this.sawOutput || this.repetitionDetected || !delta) return;
+		this.reasoningBuffer = (this.reasoningBuffer + delta.replace(/\s+/g, " ")).slice(-1536);
+		if (this.reasoningBuffer.length < 256) return;
+		const needle = this.reasoningBuffer.slice(-64).trim();
+		if (needle.length < 48) return;
+		let count = 0;
+		let idx = 0;
+		while ((idx = this.reasoningBuffer.indexOf(needle, idx)) !== -1) {
+			count += 1;
+			if (count >= REPETITION_THRESHOLD) {
+				this.repetitionDetected = true;
+				break;
+			}
+			idx += needle.length;
+		}
+	}
+
+	shouldAbort(now: number): ReasoningAbortDecision | undefined {
+		if (this.sawOutput || this.cleared) return undefined;
+		if (this.repetitionDetected) {
+			return {
+				reason: "reasoning_repetition",
+				message: "Stopped because the model repeated itself while thinking.",
+			};
+		}
+		const hardAbort = this.options.hardAbort;
+		if (!hardAbort || !this.sawReasoning) return undefined;
+		const elapsedMs = Math.max(0, now - this.startedAt);
+		const maxTokens = hardAbort.maxTokens ?? LOCAL_REASONING_ABORT_TOKENS;
+		const maxMs = hardAbort.maxMs ?? LOCAL_REASONING_ABORT_MS;
+		if (
+			(this.reasoningTokens !== undefined && this.reasoningTokens >= maxTokens) ||
+			elapsedMs >= maxMs
+		) {
+			return {
+				reason: "reasoning_budget_exceeded",
+				message: "Stopped because thinking exceeded the local reasoning budget without producing an answer.",
+			};
+		}
+		return undefined;
 	}
 
 	noteReasoningTokens(tokens: number | undefined): void {

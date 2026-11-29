@@ -309,6 +309,7 @@ export function RunProgressBar({
 	onRollBack,
 	contextUsed,
 	contextWindow,
+	providerId,
 }: {
 	status: string;
 	messages: ChatMessage[];
@@ -332,6 +333,8 @@ export function RunProgressBar({
 	/** Tokens in the chat so far and the model's window, for the context bar. */
 	contextUsed?: number;
 	contextWindow?: number;
+	/** Active provider id so local cold-starts show connecting/loading states. */
+	providerId?: string;
 }) {
 	const [now, setNow] = useState(() => Date.now());
 	const lastActivity = useRef(Date.now());
@@ -342,6 +345,12 @@ export function RunProgressBar({
 	const needsYouSince = useRef<number | null>(null);
 	const clock = useRef<WorkClock>(NEW_WORK_CLOCK);
 	const clockRun = useRef<number>(Number.NaN);
+	const streamStatsRef = useRef<{
+		startedAt: number;
+		firstTokenAt: number | null;
+		baselineChars: number;
+		lastChars: number;
+	}>({ startedAt: 0, firstTokenAt: null, baselineChars: 0, lastChars: 0 });
 
 	// Any change to the transcript (a streamed token, a tool result) or to the
 	// run status counts as the agent moving.
@@ -350,6 +359,26 @@ export function RunProgressBar({
 	}, [messages, status, pendingApprovals, pendingQuestions]);
 
 	const busy = status === "starting" || status === "running" || status === "stopping";
+	useEffect(() => {
+		const lastMsg = messages[messages.length - 1];
+		const lastChars = lastMsg?.role === "assistant" ? lastMsg.content.length : 0;
+		if (busy && streamStatsRef.current.startedAt === 0) {
+			streamStatsRef.current = {
+				startedAt: Date.now(),
+				firstTokenAt: streaming && lastChars > 0 ? Date.now() : null,
+				baselineChars: lastChars,
+				lastChars,
+			};
+		} else if (busy) {
+			if (streaming && lastChars > streamStatsRef.current.baselineChars && streamStatsRef.current.firstTokenAt === null) {
+				streamStatsRef.current.firstTokenAt = Date.now();
+			}
+			streamStatsRef.current.lastChars = lastChars;
+		} else if (!busy && !streaming) {
+			streamStatsRef.current.startedAt = 0;
+		}
+	}, [busy, messages, streaming]);
+
 	useEffect(() => {
 		if (!busy) return;
 		setNow(Date.now());
@@ -369,8 +398,9 @@ export function RunProgressBar({
 				pendingApprovals,
 				pendingQuestions,
 				streaming,
+				providerId,
 			}),
-		[status, messages, now, pendingApprovals, pendingQuestions, streaming],
+		[status, messages, now, pendingApprovals, pendingQuestions, streaming, providerId],
 	);
 
 	// Track how long the agent has waited on the owner. Only a real answer
@@ -551,6 +581,19 @@ export function RunProgressBar({
 	const madeUrl = runEnd?.url ? cleanLocalUrl(runEnd.url) : null;
 	const hasStages = Boolean(plan && plan.stages.length > 0);
 	const ctxLeft = contextLeft(contextUsed ?? 0, contextWindow);
+	const stats = streamStatsRef.current;
+	const ttftSec =
+		stats.startedAt > 0 && stats.firstTokenAt !== null
+			? ((stats.firstTokenAt - stats.startedAt) / 1000).toFixed(1)
+			: null;
+	const streamElapsedSec =
+		stats.firstTokenAt !== null ? Math.max(0.2, (now - stats.firstTokenAt) / 1000) : 0;
+	const approxTokens = Math.max(0, Math.round((stats.lastChars - stats.baselineChars) / 4));
+	const tokPerSec =
+		streaming && streamElapsedSec > 0 && approxTokens >= 4
+			? Math.round(approxTokens / streamElapsedSec)
+			: null;
+
 	return (
 		<aside
 			aria-label="Progress"
@@ -563,7 +606,16 @@ export function RunProgressBar({
 			data-variant="pane"
 		>
 			<div className="flex shrink-0 items-center justify-between gap-2 border-b border-calm-line px-3 py-2.5">
-				{stateWord}
+				<div className="min-w-0">
+					{stateWord}
+					{busy && (tokPerSec !== null || ttftSec !== null) ? (
+						<div className="mt-0.5 font-mono text-[11px] tabular-nums text-calm-t3" data-testid="run-speed-readout">
+							{tokPerSec !== null ? `${tokPerSec} tok/s` : ""}
+							{tokPerSec !== null && ttftSec !== null ? " · " : ""}
+							{ttftSec !== null ? `${ttftSec}s TTFT` : ""}
+						</div>
+					) : null}
+				</div>
 				{busy && worked ? (
 					<span className="tabular-nums" data-testid="run-clock">
 						{worked}

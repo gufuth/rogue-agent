@@ -890,15 +890,30 @@ function ChatMessagesImpl({
 		[onAnswerAskQuestion],
 	);
 
+	const copyMessageTimerRef = useRef<number | null>(null);
+
+	useEffect(() => {
+		return () => {
+			if (copyMessageTimerRef.current !== null) {
+				window.clearTimeout(copyMessageTimerRef.current);
+				copyMessageTimerRef.current = null;
+			}
+		};
+	}, []);
+
 	const handleCopyMessage = useCallback(
 		async (messageId: string, text: string) => {
 			try {
 				await navigator.clipboard.writeText(text);
 				setCopiedMessageId(messageId);
-				window.setTimeout(() => {
+				if (copyMessageTimerRef.current !== null) {
+					window.clearTimeout(copyMessageTimerRef.current);
+				}
+				copyMessageTimerRef.current = window.setTimeout(() => {
 					setCopiedMessageId((current) =>
 						current === messageId ? null : current,
 					);
+					copyMessageTimerRef.current = null;
 				}, 1600);
 			} catch {
 				toast({

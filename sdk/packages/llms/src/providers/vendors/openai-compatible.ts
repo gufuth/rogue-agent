@@ -233,6 +233,35 @@ export function withToolCapableOpenRouterProviders(
 	return withOpenRouterProviderPreferences(body, { requireParameters: true });
 }
 
+export function isTernaryBonsai27B(modelId: unknown): boolean {
+	if (typeof modelId !== "string") return false;
+	return /bonsai.*2\.5.*27b|ternary[-_ ]?bonsai/i.test(modelId);
+}
+
+/**
+ * Local LLM request transforms:
+ * - LM Studio: inject `ttl: 600` (10 min idle eviction) so VRAM frees automatically.
+ * - Ternary Bonsai 2.5 27B: lock `reasoning_effort: "medium"` (never `"low"`,
+ *   which silently falls back to `"xhigh"`).
+ */
+export function withLocalProviderRequestTransforms(
+	providerId: string,
+	body: Record<string, unknown>,
+	options?: { localIdleTtlSeconds?: number },
+): Record<string, unknown> {
+	let next = body;
+	if (providerId === "lmstudio") {
+		const ttl = options?.localIdleTtlSeconds ?? 600;
+		if (ttl > 0 && next.ttl === undefined) {
+			next = { ...next, ttl };
+		}
+	}
+	if (isTernaryBonsai27B(next.model)) {
+		next = { ...next, reasoning_effort: "medium" };
+	}
+	return next;
+}
+
 export async function createOpenAICompatibleProviderModule(
 	config: GatewayResolvedProviderConfig,
 	context: GatewayProviderContext,
@@ -264,7 +293,20 @@ export async function createOpenAICompatibleProviderModule(
 							withMaxCompletionTokensForReasoningModels(body),
 							config.options?.openRouterRouting,
 						)
-				: context.provider.id === "openrouter" ? (body: Record<string, unknown>) => withToolCapableOpenRouterProviders(withMaxCompletionTokensForReasoningModels(body)) : withMaxCompletionTokensForReasoningModels,
+				: context.provider.id === "openrouter"
+					? (body: Record<string, unknown>) =>
+							withToolCapableOpenRouterProviders(
+								withMaxCompletionTokensForReasoningModels(body),
+							)
+					: context.provider.id === "lmstudio" ||
+							context.provider.id === "strata" ||
+							context.provider.metadata?.localProvider === true
+						? (body: Record<string, unknown>) =>
+								withLocalProviderRequestTransforms(
+									context.provider.id,
+									withMaxCompletionTokensForReasoningModels(body),
+								)
+						: withMaxCompletionTokensForReasoningModels,
 	} as never);
 	const useOpenRouterImageTransport =
 		context.provider.metadata?.imageTransport === "openrouter" &&

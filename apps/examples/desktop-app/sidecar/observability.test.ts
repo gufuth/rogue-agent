@@ -69,7 +69,7 @@ describe("desktop observability", () => {
 			metadata: expect.objectContaining({
 				extension_version: version,
 				cline_type: "desktop",
-				platform: "Cline Desktop",
+				platform: "Rogue Agent",
 				platform_version: version,
 			}),
 		});

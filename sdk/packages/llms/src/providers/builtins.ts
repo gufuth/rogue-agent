@@ -518,6 +518,25 @@ function fallbackModelInfo(id: string, spec?: BuiltinSpec): ModelInfo {
 		id,
 		name: id,
 	};
+	const isLocal =
+		spec?.id === "lmstudio" ||
+		spec?.id === "strata" ||
+		spec?.id === "ollama" ||
+		spec?.metadata?.localProvider === true;
+	if (isLocal) {
+		info.contextWindow = 32_768;
+		info.maxInputTokens = 32_768;
+		info.maxTokens = 4_096;
+		const caps: NonNullable<ModelInfo["capabilities"]> = ["streaming", "tools"];
+		if (/gemma[-_ ]?4.*12b/i.test(id)) {
+			caps.push("images");
+		}
+		if (/bonsai.*2\.5.*27b|ternary[-_ ]?bonsai|qwen3\.8[-_ ]?flash/i.test(id)) {
+			caps.push("reasoning");
+		}
+		info.capabilities = caps;
+		return info;
+	}
 	if (spec?.family === "openai-compatible") {
 		info.contextWindow = 128_000;
 		info.maxInputTokens = 128_000;
@@ -1028,7 +1047,7 @@ const OPENAI_COMPATIBLE_SPEC_OVERRIDES: BuiltinSpecOverride[] = [
 		family: "openai-compatible",
 		popular: 20,
 		capabilities: ["reasoning", "prompt-cache"],
-		defaultModelId: "anthropic/claude-sonnet-5.5",
+		defaultModelId: "deepseek/deepseek-v4.1-flash",
 		apiKeyEnv: ["OPENROUTER_API_KEY"],
 		modelsProviderId: "openrouter",
 		docsUrl: "https://openrouter.ai/models",
@@ -1068,7 +1087,19 @@ const OPENAI_COMPATIBLE_SPEC_OVERRIDES: BuiltinSpecOverride[] = [
 		modelsProviderId: "lmstudio",
 		defaults: { baseUrl: "http://localhost:1234/v1" },
 		modelsSourceUrl: "http://localhost:1234/v1/models",
-		metadata: { apiKeyOptional: true },
+		metadata: { apiKeyOptional: true, localProvider: true },
+	},
+	{
+		id: "strata",
+		name: "Strata (Local)",
+		description: "Local MoE inference via Strata (http://127.0.0.1:8080/v1)",
+		family: "openai-compatible",
+		defaultModelId: "",
+		apiKeyEnv: ["STRATA_API_KEY"],
+		modelsFactory: () => ({}),
+		defaults: { baseUrl: "http://127.0.0.1:8080/v1" },
+		modelsSourceUrl: "http://127.0.0.1:8080/v1/models",
+		metadata: { apiKeyOptional: true, localProvider: true },
 	},
 	{
 		id: "oca",

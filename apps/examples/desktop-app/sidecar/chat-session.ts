@@ -824,6 +824,13 @@ function buildCoreSessionConfig(
 			: readPositiveInteger(
 					config.thinkingBudgetTokens ?? config.thinking_budget_tokens,
 				);
+	const providerId = String(config.provider ?? config.providerId ?? "")
+		.trim()
+		.toLowerCase();
+	const isLocalProvider =
+		providerId === "lmstudio" ||
+		providerId === "strata" ||
+		providerId === "ollama";
 	return {
 		sessionId: config.sessionId ?? config.session_id,
 		providerId: config.provider ?? config.providerId ?? "",
@@ -838,6 +845,12 @@ function buildCoreSessionConfig(
 		systemPrompt: config.systemPrompt ?? config.system_prompt ?? "",
 		maxIterations: config.maxIterations ?? config.max_iterations,
 		enableTools: config.enableTools ?? config.enable_tools ?? true,
+		maxParallelToolCalls: 4,
+		...(isLocalProvider
+			? { disableMcpSettingsTools: true }
+			: config.disableMcpSettingsTools !== undefined
+				? { disableMcpSettingsTools: config.disableMcpSettingsTools }
+				: {}),
 		...(thinking !== undefined ? { thinking } : {}),
 		...(reasoningEffort ? { reasoningEffort } : {}),
 		...(thinkingBudgetTokens !== undefined ? { thinkingBudgetTokens } : {}),

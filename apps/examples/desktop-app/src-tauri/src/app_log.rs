@@ -10,13 +10,17 @@
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 pub const FILE_NAME: &str = "app.log";
 pub const MAX_BYTES: u64 = 2 * 1024 * 1024;
 
+static LOG_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
 /// Appends one line to `path`, rotating to `<path>.1` first when the line
 /// would not fit under `max_bytes`. Never panics; returns whether it wrote.
 pub fn append_capped(path: &Path, line: &str, max_bytes: u64) -> bool {
+    let _guard = LOG_LOCK.get_or_init(|| Mutex::new(())).lock().ok();
     if let Some(parent) = path.parent() {
         if fs::create_dir_all(parent).is_err() {
             return false;
@@ -81,6 +85,12 @@ pub fn log_path() -> Option<PathBuf> {
             std::env::var_os("LOCALAPPDATA")
                 .filter(|value| !value.is_empty())
                 .map(|dir| PathBuf::from(dir).join("RogueAgent").join("cline"))
+        })
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .or_else(|| std::env::var_os("USERPROFILE"))
+                .filter(|value| !value.is_empty())
+                .map(|dir| PathBuf::from(dir).join(".independent-agent").join("cline"))
         })?;
     Some(base.join("data").join("logs").join(FILE_NAME))
 }

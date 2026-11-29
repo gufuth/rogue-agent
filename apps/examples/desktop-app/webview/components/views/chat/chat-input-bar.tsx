@@ -56,6 +56,9 @@ import {
 	isSupportedImageAttachment,
 } from "@/lib/image-attachments";
 import {
+	isTernaryBonsaiModel,
+} from "@/lib/local-providers";
+import {
 	getDefaultProfile,
 	OPENROUTER_PROVIDER_ID,
 	recordUserSelection,
@@ -848,8 +851,10 @@ function ChatInputBarImpl({
 	}, [executionTarget, onProviderChange, provider]);
 	const hasExplicitReasoningSelection =
 		thinking !== undefined || reasoningEffort !== undefined;
-	const effortLabel =
-		!hasExplicitReasoningSelection && modelSupportsReasoning === null
+	const bonsaiLocked = isTernaryBonsaiModel(model);
+	const effortLabel = bonsaiLocked
+		? "Medium (locked)"
+		: !hasExplicitReasoningSelection && modelSupportsReasoning === null
 			? "Reasoning"
 			: !hasExplicitReasoningSelection && modelSupportsReasoning === false
 				? "None"
@@ -860,7 +865,7 @@ function ChatInputBarImpl({
 			: PROMPT_INPUT_COLLAPSED_ROWS;
 	const handleEffortChange = useCallback(
 		(value: string) => {
-			if (modelSupportsReasoning !== true) {
+			if (modelSupportsReasoning !== true || bonsaiLocked) {
 				return;
 			}
 			const nextOption = EFFORT_LEVELS.find((option) => option.value === value);
@@ -876,7 +881,7 @@ function ChatInputBarImpl({
 				}
 			}
 		},
-		[modelSupportsReasoning, onReasoningChange, provider],
+		[bonsaiLocked, modelSupportsReasoning, onReasoningChange, provider],
 	);
 
 	const seededReasoningProviderRef = useRef<string | null>(null);

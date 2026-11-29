@@ -16,33 +16,33 @@
 	/* One text unit that follows the app zoom. The zoom sets the root font size
 	   (15px by default), so 13 * --calm-u is 13px at the default and grows with it. */
 	--calm-u: calc(1rem / 15);
-	--calm-s0: oklch(0.985 0.004 255);
-	--calm-s1: oklch(0.965 0.006 255);
-	--calm-s2: oklch(0.935 0.008 255);
-	--calm-line: oklch(0.86 0.01 255);
-	--calm-t1: oklch(0.22 0.012 255);
-	--calm-t2: oklch(0.38 0.014 255);
-	--calm-t3: oklch(0.46 0.014 255);
-	--calm-live: oklch(0.5 0.17 255);
-	--calm-ask: oklch(0.5 0.12 70);
+	--calm-s0: oklch(0.985 0.004 260);
+	--calm-s1: oklch(0.965 0.006 260);
+	--calm-s2: oklch(0.935 0.008 260);
+	--calm-line: oklch(0.86 0.01 260);
+	--calm-t1: oklch(0.22 0.012 260);
+	--calm-t2: oklch(0.38 0.014 260);
+	--calm-t3: oklch(0.46 0.014 260);
+	--calm-live: oklch(0.5 0.17 248);
+	--calm-ask: oklch(0.49 0.11 182);
 	--calm-done: oklch(0.45 0.12 155);
-	--calm-fail: oklch(0.5 0.19 25);
-	--calm-think: oklch(0.48 0.14 300);
+	--calm-fail: oklch(0.5 0.17 45);
+	--calm-think: oklch(0.45 0.04 235);
 }
 
 .dark {
-	--calm-s0: oklch(0.17 0.012 255);
-	--calm-s1: oklch(0.21 0.013 255);
-	--calm-s2: oklch(0.25 0.014 255);
-	--calm-line: oklch(0.31 0.014 255);
-	--calm-t1: oklch(0.94 0.005 255);
-	--calm-t2: oklch(0.76 0.012 255);
-	--calm-t3: oklch(0.65 0.014 255); /* spec said 0.62; 4.4:1 on surface-2, so raised */
-	--calm-live: oklch(0.74 0.13 250);
-	--calm-ask: oklch(0.82 0.13 80);
-	--calm-done: oklch(0.78 0.14 155);
-	--calm-fail: oklch(0.72 0.16 25);
-	--calm-think: oklch(0.74 0.1 300);
+	--calm-s0: oklch(0.177 0.009 260);
+	--calm-s1: oklch(0.236 0.012 260);
+	--calm-s2: oklch(0.281 0.014 260);
+	--calm-line: oklch(0.352 0.015 260);
+	--calm-t1: oklch(0.94 0.005 260);
+	--calm-t2: oklch(0.79 0.01 260);
+	--calm-t3: oklch(0.7 0.012 260);
+	--calm-live: oklch(0.74 0.13 245);
+	--calm-ask: oklch(0.8 0.11 182);
+	--calm-done: oklch(0.78 0.13 155);
+	--calm-fail: oklch(0.75 0.16 48);
+	--calm-think: oklch(0.72 0.04 235);
 }
 
 @theme inline {
@@ -157,10 +157,22 @@
 }
 [data-ra-voice] .cline-markdown :is(h1, h2, h3, h4, h5, h6) {
 	color: var(--calm-t1);
-	font-size: calc(14 * var(--calm-u));
 	font-weight: 600;
-	line-height: 1.4;
+	line-height: 1.38;
 	margin-block: 0.9em 0.35em;
+}
+[data-ra-voice] .cline-markdown h1 {
+	font-size: calc(17 * var(--calm-u));
+}
+[data-ra-voice] .cline-markdown h2 {
+	font-size: calc(15.5 * var(--calm-u));
+}
+[data-ra-voice] .cline-markdown h3 {
+	font-size: calc(14 * var(--calm-u));
+}
+[data-ra-voice] .cline-markdown :is(h4, h5, h6) {
+	font-size: calc(13.5 * var(--calm-u));
+	font-weight: 500;
 }
 [data-ra-voice] .cline-markdown [data-streamdown="table"],
 [data-ra-voice] .cline-markdown [data-streamdown="table"] :is(th, td) {

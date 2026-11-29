@@ -15,6 +15,8 @@ export type ErrorKind =
 	| "rate_limit"
 	| "provider_unavailable"
 	| "network"
+	| "local_server_offline"
+	| "local_model_not_loaded"
 	| "model_not_found"
 	| "malformed_tool_args"
 	| "context_overflow"
@@ -49,6 +51,8 @@ export type ErrorInput = {
 	runtimeClass?: "context_window_exceeded" | "auth" | "unknown";
 	/** Runtime finish reason, e.g. "content-filter". */
 	finishReason?: string;
+	/** Active provider id so local loopback failures do not show OpenRouter copy. */
+	providerId?: string;
 	now?: number;
 };
 
@@ -263,6 +267,13 @@ export function classifyRoutingError(input: ErrorInput): ClassifiedError {
 		return done("provider_unavailable", true);
 	}
 	if (any(NETWORK_PATTERNS, message)) {
+		const isLocal =
+			input.providerId === "lmstudio" ||
+			input.providerId === "strata" ||
+			input.providerId === "ollama";
+		if (isLocal) {
+			return done("local_server_offline", false);
+		}
 		return done("network", true);
 	}
 	if (any(UNAVAILABLE_PATTERNS, message)) {
@@ -274,8 +285,18 @@ export function classifyRoutingError(input: ErrorInput): ClassifiedError {
 	return done("unknown", false, true);
 }
 
-export function describeErrorKind(kind: ErrorKind): string {
+export function describeErrorKind(kind: ErrorKind, providerId?: string): string {
 	switch (kind) {
+		case "local_server_offline":
+			if (providerId === "strata") {
+				return "Strata is offline at http://127.0.0.1:8080/v1. Start Strata or switch to OpenRouter.";
+			}
+			if (providerId === "lmstudio") {
+				return "LM Studio is offline at http://localhost:1234/v1. Start LM Studio or switch to OpenRouter.";
+			}
+			return "The local model server is offline. Start the local server or switch to OpenRouter.";
+		case "local_model_not_loaded":
+			return "No model is loaded in the local server. Load a model or switch to OpenRouter.";
 		case "auth":
 			return "OpenRouter rejected the API key.";
 		case "insufficient_credit":

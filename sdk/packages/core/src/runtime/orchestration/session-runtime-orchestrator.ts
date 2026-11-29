@@ -435,10 +435,16 @@ export class SessionRuntime {
 			config.sessionId ?? this.agentId,
 		);
 		const messageBuilderOptions = getMessageBuilderOptionsFromEnv();
+		const isLocalProvider =
+			config.providerId === "lmstudio" ||
+			config.providerId === "strata" ||
+			config.providerId === "ollama";
 		this.maxCachedResultChars =
-			messageBuilderOptions.maxToolResultChars ?? DEFAULT_MAX_TOOL_RESULT_CHARS;
+			messageBuilderOptions.maxToolResultChars ??
+			(isLocalProvider ? 4_000 : DEFAULT_MAX_TOOL_RESULT_CHARS);
 		this.messageBuilder = new MessageBuilder({
 			...messageBuilderOptions,
+			maxToolResultChars: this.maxCachedResultChars,
 			getToolResultRecovery: (result) =>
 				this.cacheableToolNames.has(result.name ?? "")
 					? { uri: this.toolResultCache.uriFor(result.tool_use_id) }
@@ -469,7 +475,8 @@ export class SessionRuntime {
 		this.contributionRegistry.resolve();
 		this.contributionRegistry.validate();
 
-		const maxMistakes = config.execution?.maxConsecutiveMistakes ?? 6;
+		const maxMistakes =
+			config.execution?.maxConsecutiveMistakes ?? (isLocalProvider ? 4 : 6);
 		this.mistakeTracker = new MistakeTracker({
 			maxConsecutiveMistakes: maxMistakes,
 			onLimitReached: config.onConsecutiveMistakeLimitReached,

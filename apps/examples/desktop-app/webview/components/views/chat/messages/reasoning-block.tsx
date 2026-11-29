@@ -22,7 +22,7 @@ export function ReasoningBlock({
 
 	return (
 		<ThinkingBlock
-			className="my-0"
+			className="my-0 min-h-[28px]"
 			durationMilliseconds={durationMilliseconds}
 			isStreaming={streaming}
 			redacted={redacted}

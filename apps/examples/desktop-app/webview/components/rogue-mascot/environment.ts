@@ -17,6 +17,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 let minimized = false;
 const minimizedListeners = new Set<() => void>();
 let minimizedWatching = false;
+let unlistenResized: (() => void) | null = null;
 
 function setMinimized(next: boolean): void {
 	if (next === minimized) return;
@@ -35,7 +36,8 @@ function watchMinimized(): void {
 				void current.isMinimized().then(setMinimized, () => undefined);
 			};
 			sync();
-			await current.onResized(sync);
+			unlistenResized?.();
+			unlistenResized = await current.onResized(sync);
 		})
 		.catch(() => {
 			minimizedWatching = false;

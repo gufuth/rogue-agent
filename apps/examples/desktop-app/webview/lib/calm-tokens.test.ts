@@ -62,13 +62,26 @@ describe("calm colour tokens", () => {
 		});
 	}
 
-	it("dark theme matches the spec values", () => {
-		expect(dark.s0).toBe("0.17 0.012 255");
-		expect(dark.live).toBe("0.74 0.13 250");
-		expect(dark.ask).toBe("0.82 0.13 80");
-		expect(dark.done).toBe("0.78 0.14 155");
-		expect(dark.fail).toBe("0.72 0.16 25");
-		expect(dark.think).toBe("0.74 0.1 300");
+	it("dark theme matches the unified Rogue Agent values", () => {
+		expect(dark.s0).toBe("0.177 0.009 260");
+		expect(dark.live).toBe("0.74 0.13 245");
+		expect(dark.ask).toBe("0.8 0.11 182");
+		expect(dark.done).toBe("0.78 0.13 155");
+		expect(dark.fail).toBe("0.75 0.16 48");
+		expect(dark.think).toBe("0.72 0.04 235");
+	});
+
+	it("forbids violet (275..345) and amber/gold (65..105) hues in both themes", () => {
+		for (const [name, theme] of [
+			["light", light],
+			["dark", dark],
+		] as const) {
+			for (const job of JOBS) {
+				const hueDeg = Number(theme[job].split(/\s+/)[2]);
+				expect(hueDeg >= 275 && hueDeg <= 345, `${name}.${job} violet hue ${hueDeg}`).toBe(false);
+				expect(hueDeg >= 65 && hueDeg <= 105, `${name}.${job} gold hue ${hueDeg}`).toBe(false);
+			}
+		}
 	});
 
 	it("each job colour is its own hue (no two jobs share a colour)", () => {

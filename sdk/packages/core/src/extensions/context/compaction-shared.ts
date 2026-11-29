@@ -17,6 +17,9 @@ export const DEFAULT_MAX_INPUT_TOKENS = 128_000;
 export const CONTEXT_WINDOW_INPUT_RATIO = 0.9;
 /** Compact once the transcript consumes this share of the usable input budget. */
 export const COMPACTION_TRIGGER_RATIO = 0.9;
+/** Earlier compaction ratio for <= 40K local context windows. */
+export const LOCAL_COMPACTION_TRIGGER_RATIO = 0.78;
+export const SMALL_CONTEXT_THRESHOLD_TOKENS = 40_960;
 /**
  * Upper bound on how far the provider's actual input count may scale the
  * compaction budget down relative to the character-based estimate. Dense

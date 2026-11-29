@@ -30,6 +30,8 @@ import {
 	OPENROUTER_PROVIDER_ID,
 	profileForOpenRouterModelId,
 } from "@/lib/model-profiles";
+import { isLocalProvider } from "@/lib/local-providers";
+import { classifyRoutingError, describeErrorKind } from "@/lib/routing/error-taxonomy";
 import {
 	isAppNotePrompt,
 	RETRY_CONTINUATION_PROMPT,
@@ -448,7 +450,12 @@ export function useRoutingEngine(params: Params) {
 				retry: null,
 				candidates: [],
 			});
-			p.setConfig((prev) => ({ ...prev, model: profile.openRouterModelId }));
+			p.setConfig((prev) => ({
+				...prev,
+				provider: OPENROUTER_PROVIDER_ID,
+				baseUrl: undefined,
+				model: profile.openRouterModelId,
+			}));
 			return true;
 		},
 		[clearRetryTimer, controller, refreshEvents, toHandoffMessages],
@@ -626,7 +633,7 @@ export function useRoutingEngine(params: Params) {
 
 	// Failure handling (case A, and case C when the provider filtered).
 	useEffect(() => {
-		if (!enabled || !sessionId) return;
+		if (!sessionId) return;
 		if (status !== "error" && status !== "failed") return;
 		// Fall back to the failure row in the transcript when the session error
 		// field is empty, so a failed run still gets its banner.
@@ -638,6 +645,26 @@ export function useRoutingEngine(params: Params) {
 			}
 		}
 		if (!failureText) return;
+		if (!enabled) {
+			if (!isLocalProvider(config.provider)) return;
+			const localKey = `local:${sessionId}:${messages.length}:${failureText}`;
+			if (handledErrorRef.current === localKey) return;
+			handledErrorRef.current = localKey;
+			const classified = classifyRoutingError({
+				message: failureText,
+				providerId: config.provider,
+			});
+			setBanner({
+				kind: "failure",
+				headline: describeErrorKind(classified.kind, config.provider),
+				details: failureText,
+				retry: { delayMs: 0 },
+				candidates: [getModelProfile("kimi-main")].filter(
+					(p): p is ModelProfile => Boolean(p),
+				),
+			});
+			return;
+		}
 		const key = `${sessionId}:${messages.length}:${failureText}`;
 		if (handledErrorRef.current === key) return;
 		handledErrorRef.current = key;

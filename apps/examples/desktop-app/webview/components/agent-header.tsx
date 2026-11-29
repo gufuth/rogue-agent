@@ -60,6 +60,8 @@ type AgentHeaderProps = {
 	changesOpen?: boolean;
 	showSessionActions?: boolean;
 	status?: ChatSessionStatus;
+	/** Rogue Agent: compact Provider & Health Switcher pill. */
+	providerStatusPill?: ReactNode;
 	/** Rogue Agent: live spend vs daily cap, shown in the header. */
 	spendMeter?: ReactNode;
 	/** Rogue Agent: the button that opens and closes the right-hand Progress pane. */
@@ -96,6 +98,7 @@ function AgentHeaderImpl({
 	changesOpen = false,
 	showSessionActions = true,
 	status,
+	providerStatusPill,
 	spendMeter,
 	progressToggle,
 	temporaryToggle,
@@ -157,6 +160,7 @@ function AgentHeaderImpl({
 			actions={
 				showSessionActions ? (
 					<>
+						{providerStatusPill}
 						{spendMeter}
 						{temporaryToggle}
 						{progressToggle}
@@ -168,41 +172,31 @@ function AgentHeaderImpl({
 							onOpenAgentSession={onOpenAgentSession}
 							onOpenChange={onAgentsOpenChange}
 						/>
-						{onOpenChanges && (
+						{(onOpenChanges || hasChanges) && (
 							<Button
-								aria-label="Changes made by the agent, with undo"
+								aria-label={
+									hasChanges
+										? `Changes: ${additions} additions, ${deletions} deletions`
+										: "Changes made by the agent, with undo"
+								}
 								aria-pressed={changesOpen}
-								className="flex items-center gap-1 rounded-md px-2 py-1 text-xs"
+								className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs"
 								id="changes-toggle"
-								onClick={() => onOpenChanges()}
+								onClick={() => (onOpenChanges ? onOpenChanges() : onOpenDiff?.())}
 								size="sm"
 								title="Review and undo the agent's file changes"
 								type="button"
 								variant={changesOpen ? "default" : "secondary"}
 							>
-								Changes
-							</Button>
-						)}
-						{hasChanges && (
-							<Button
-								aria-label={`Open diff: ${additions} additions, ${deletions} deletions`}
-								className={cn(
-									"flex items-center gap-1 rounded-md bg-secondary px-2 py-1 text-xs font-mono transition-colors",
-									hasChanges
-										? "hover:bg-secondary/80"
-										: "cursor-default opacity-60",
-								)}
-								disabled={!hasChanges}
-								id="diff-stats"
-								onClick={() => onOpenDiff?.()}
-								size="sm"
-								type="button"
-								variant="secondary"
-							>
-								<span className="text-calm-done">+{additions}</span>
-								<span className={deletions > 0 ? "text-calm-fail" : "text-calm-t3"}>
-									-{deletions}
-								</span>
+								<span>Changes</span>
+								{hasChanges ? (
+									<span className="flex items-center gap-1 font-mono text-[11px]">
+										<span className="text-calm-done">+{additions}</span>
+										<span className={deletions > 0 ? "text-calm-fail" : "text-calm-t3"}>
+											-{deletions}
+										</span>
+									</span>
+								) : null}
 							</Button>
 						)}
 						{/* A child agent run leads back to its parent instead of starting a

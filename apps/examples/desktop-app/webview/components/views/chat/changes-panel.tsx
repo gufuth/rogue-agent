@@ -118,8 +118,17 @@ export function ChangesPanel({
 	useEffect(() => {
 		setLoading(true);
 		void refresh();
-		const timer = window.setInterval(() => void refresh(), 4000);
-		return () => window.clearInterval(timer);
+		const onVisible = () => {
+			if (document.visibilityState === "visible") {
+				void refresh();
+			}
+		};
+		const timer = window.setInterval(onVisible, 4000);
+		document.addEventListener("visibilitychange", onVisible);
+		return () => {
+			window.clearInterval(timer);
+			document.removeEventListener("visibilitychange", onVisible);
+		};
 	}, [refresh]);
 
 	// The review card needs each active change's text to count its lines.

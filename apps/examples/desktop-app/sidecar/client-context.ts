@@ -10,9 +10,9 @@ import { version } from "../package.json";
 
 /** Shared identity for request headers, Hub attribution, and telemetry. */
 export const DESKTOP_CLIENT_CONTEXT = {
-	name: "cline-desktop",
+	name: "rogue-desktop",
 	version,
-	platform: "Cline Desktop",
+	platform: "Rogue Agent",
 	platformVersion: version,
 	isMultiRoot: false,
 } as const satisfies ClientContext;

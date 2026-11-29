@@ -1,0 +1,119 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { desktopClient } from "@/lib/desktop-client";
+import { ProviderStatusPill } from "./provider-status-pill";
+
+vi.mock("@/lib/desktop-client", () => ({
+	desktopClient: {
+		checkLocalProviderHealth: vi.fn(),
+		unloadLocalProvider: vi.fn(),
+	},
+}));
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+	vi.clearAllMocks();
+	container = document.createElement("div");
+	document.body.appendChild(container);
+	root = createRoot(container);
+	vi.mocked(desktopClient.checkLocalProviderHealth).mockResolvedValue({
+		providerId: "lmstudio",
+		baseUrl: "http://localhost:1234/v1",
+		online: true,
+		latencyMs: 12,
+		models: [
+			{
+				id: "ternary-bonsai-2.5-27b",
+				contextLength: 32768,
+				loaded: true,
+			},
+		],
+	});
+	vi.mocked(desktopClient.unloadLocalProvider).mockResolvedValue({ ok: true });
+});
+
+afterEach(() => {
+	act(() => root.unmount());
+	container.remove();
+});
+
+describe("ProviderStatusPill", () => {
+	it("renders Cloud label and does not poll local servers when OpenRouter is active", () => {
+		act(() => {
+			root.render(
+				<ProviderStatusPill
+					modelId="deepseek/deepseek-v4.1-flash"
+					onSelectProvider={vi.fn()}
+					providerId="openrouter"
+				/>,
+			);
+		});
+		const pill = container.querySelector('[data-testid="provider-status-pill"]');
+		expect(pill?.textContent).toContain("Cloud");
+		act(() => {
+			pill?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		});
+		expect(desktopClient.checkLocalProviderHealth).not.toHaveBeenCalled();
+	});
+
+	it("switches to LM Studio and automatically unloads VRAM when toggling away", async () => {
+		const onSelectProvider = vi.fn();
+		act(() => {
+			root.render(
+				<ProviderStatusPill
+					modelId="deepseek/deepseek-v4.1-flash"
+					onSelectProvider={onSelectProvider}
+					providerId="openrouter"
+				/>,
+			);
+		});
+
+		const pill = container.querySelector('[data-testid="provider-status-pill"]');
+		act(() => {
+			pill?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		});
+		const lmBtn = Array.from(document.body.querySelectorAll("button")).find((btn) =>
+			btn.textContent?.includes("Local Fast · LM Studio"),
+		);
+		expect(lmBtn).toBeTruthy();
+		act(() => {
+			lmBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		});
+		expect(onSelectProvider).toHaveBeenCalledWith(
+			"lmstudio",
+			"ternary-bonsai-2.5-27b",
+		);
+
+		await act(async () => {
+			root.render(
+				<ProviderStatusPill
+					modelId="ternary-bonsai-2.5-27b"
+					onSelectProvider={onSelectProvider}
+					providerId="lmstudio"
+				/>,
+			);
+		});
+		const pill2 = container.querySelector('[data-testid="provider-status-pill"]');
+		await act(async () => {
+			pill2?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		});
+		expect(desktopClient.checkLocalProviderHealth).toHaveBeenCalledWith({
+			providerId: "lmstudio",
+			baseUrl: "http://localhost:1234/v1",
+		});
+
+		const cloudBtn = Array.from(document.body.querySelectorAll("button")).find((btn) =>
+			btn.textContent?.includes("Cloud · OpenRouter"),
+		);
+		act(() => {
+			cloudBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		});
+		expect(desktopClient.unloadLocalProvider).toHaveBeenCalledWith("lmstudio");
+	});
+});

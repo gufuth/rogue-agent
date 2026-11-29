@@ -28,6 +28,7 @@ export const ChatSessionConfigSchema = z.object({
 	model: z.string().min(1),
 	mode: z.enum(["act", "plan"]).default("act"),
 	apiKey: z.string(),
+	baseUrl: z.string().optional(),
 	systemPrompt: z.string().optional(),
 	rules: z.string().optional(),
 	maxIterations: z.number().int().positive().optional(),

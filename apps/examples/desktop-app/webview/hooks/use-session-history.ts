@@ -767,10 +767,10 @@ export function useSessionHistory({
 			});
 		};
 		void collectScheduledSessionLinks();
-		const interval = window.setInterval(
-			() => void collectScheduledSessionLinks(),
-			2 * 60 * 1000,
-		);
+		const interval = window.setInterval(() => {
+			if (document.hidden) return;
+			void collectScheduledSessionLinks();
+		}, 2 * 60 * 1000);
 		return () => {
 			cancelled = true;
 			window.clearInterval(interval);

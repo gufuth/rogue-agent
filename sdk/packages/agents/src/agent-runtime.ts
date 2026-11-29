@@ -59,17 +59,21 @@ import {
 	UNBACKED_ACTION_CLAIM_NUDGE,
 } from "./unbacked-action-claim";
 import {
+	LOCAL_REASONING_ABORT_MS,
+	LOCAL_REASONING_ABORT_TOKENS,
 	REASONING_RUNAWAY_MS,
 	REASONING_RUNAWAY_TOKEN_THRESHOLD,
+	type ReasoningAbortDecision,
 	type ReasoningRunawayReport,
 	ReasoningRunawayWatch,
 } from "./reasoning-runaway";
 
 /** Rogue Agent: stream-loop callbacks that feed the reasoning-runaway watch. */
 interface ReasoningRunawayHooks {
-	reasoning(): void;
+	reasoning(text?: string): void;
 	output(): void;
 	usage(): void;
+	getAbortDecision?(): ReasoningAbortDecision | undefined;
 }
 
 /** A model request after turn preparation, ready to be issued (possibly more than once). */
@@ -2081,15 +2085,39 @@ export class AgentRuntime {
 		finishReason: AgentModelFinishReason;
 		interrupted?: boolean;
 	}> {
-		const watch = new ReasoningRunawayWatch(Date.now());
+		const providerId = this.telemetryProviderId?.toLowerCase();
+		const isLocalProvider =
+			providerId === "lmstudio" ||
+			providerId === "strata" ||
+			providerId === "ollama";
+		const watch = new ReasoningRunawayWatch(Date.now(), {
+			hardAbort: isLocalProvider
+				? {
+						maxTokens: LOCAL_REASONING_ABORT_TOKENS,
+						maxMs: LOCAL_REASONING_ABORT_MS,
+					}
+				: undefined,
+		});
 		const reasoningTokensBefore = this.state.usage.reasoningTokenCount ?? 0;
+		let reasoningAbortDecision: ReasoningAbortDecision | undefined;
 		const check = () => {
-			const report = watch.check(Date.now());
+			const now = Date.now();
+			const abortDecision = watch.shouldAbort(now);
+			if (abortDecision && !steerController.signal.aborted) {
+				reasoningAbortDecision = abortDecision;
+				steerController.abort(new Error(abortDecision.message));
+				return;
+			}
+			const report = watch.check(now);
 			if (report) this.emitReasoningRunawayNotice("started", report);
 		};
 		const hooks: ReasoningRunawayHooks = {
-			reasoning: () => {
-				watch.noteReasoning();
+			reasoning: (text?: string) => {
+				if (text) {
+					watch.noteReasoningDelta(text);
+				} else {
+					watch.noteReasoning();
+				}
 				check();
 			},
 			output: () => {
@@ -2101,6 +2129,7 @@ export class AgentRuntime {
 				);
 				check();
 			},
+			getAbortDecision: () => reasoningAbortDecision,
 		};
 		const timer = setTimeout(check, REASONING_RUNAWAY_MS);
 		try {
@@ -2254,7 +2283,7 @@ export class AgentRuntime {
 				}
 				case "reasoning-delta": {
 					accumulatedReasoning += event.text;
-					runaway.reasoning();
+					runaway.reasoning(event.text);
 					const last = sequence.at(-1);
 					if (last?.type === "part" && last.part.type === "reasoning") {
 						last.part.text += event.text;
@@ -2449,8 +2478,17 @@ export class AgentRuntime {
 			}
 		}
 		this.throwIfAborted();
-		const interrupted = steerController.signal.aborted;
-		if (interrupted) finishReason = "stop";
+		const reasoningAbort = runaway.getAbortDecision?.();
+		const interrupted = steerController.signal.aborted && !reasoningAbort;
+		if (reasoningAbort) {
+			finishReason = "error";
+			this.state.lastError = reasoningAbort.message;
+			this.state.lastErrorClass = "unknown";
+			this.state.lastErrorRetryable = false;
+			this.state.lastErrorReported = true;
+		} else if (interrupted) {
+			finishReason = "stop";
+		}
 
 		for (const item of sequence) {
 			// A cancelled stream may contain incomplete tool JSON or unsigned

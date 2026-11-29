@@ -120,11 +120,11 @@ export function ToolApprovalPanel({
 	const workspaceRoot = useOptionalWorkspaceRoot();
 	return (
 		<section
-			className="rounded-xl border border-calm-ask/35 bg-calm-ask/12 p-3"
+			className="rounded-xl border border-[var(--accent-6)] bg-[var(--accent-2)] p-3"
 			data-testid="approval-panel"
 		>
 			<div className="flex items-center gap-2 text-sm font-medium text-foreground">
-				<ShieldAlert className="h-4 w-4 text-calm-ask" />
+				<ShieldAlert className="h-4 w-4 text-[var(--accent-11)]" />
 				Okay to go ahead?
 			</div>
 			<p className="mt-1 text-xs text-muted-foreground">

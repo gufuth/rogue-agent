@@ -51,8 +51,17 @@ export function useJournalDiffSummary(
 		setChanges([]);
 		if (!sessionId || !enabled) return;
 		void refresh();
-		const timer = window.setInterval(() => void refresh(), POLL_MS);
-		return () => window.clearInterval(timer);
+		const onVisible = () => {
+			if (document.visibilityState === "visible") {
+				void refresh();
+			}
+		};
+		const timer = window.setInterval(onVisible, POLL_MS);
+		document.addEventListener("visibilitychange", onVisible);
+		return () => {
+			window.clearInterval(timer);
+			document.removeEventListener("visibilitychange", onVisible);
+		};
 	}, [sessionId, enabled, refresh]);
 
 	return { summary, changes, refresh };

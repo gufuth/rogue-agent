@@ -5,6 +5,7 @@ import {
 	parseToolPayload,
 } from "@/components/views/chat/messages/tool-summaries";
 import { describeCommandPlainRunning } from "@/lib/command-plain";
+import { isLocalProvider } from "@/lib/local-providers";
 import { isPlanToolName } from "@/lib/plan-state";
 import { singleCommand, stepLabelForTool } from "@/lib/step-status";
 import { targetPaths } from "@/lib/status-flavor";
@@ -107,6 +108,7 @@ export function deriveRunProgress(input: {
 	pendingApprovals: number;
 	pendingQuestions: number;
 	streaming: boolean;
+	providerId?: string;
 }): RunProgress | null {
 	if (!isRunBusy(input.status)) return null;
 	const { messages } = input;
@@ -139,6 +141,13 @@ export function deriveRunProgress(input: {
 	const waitingOnCommand =
 		toolRunning && (toolName ?? "").toLowerCase() === "run_commands";
 
+	const localActive = isLocalProvider(input.providerId);
+	const preFirstToken =
+		!toolRunning &&
+		!input.streaming &&
+		(last?.role !== "assistant" || last.content.trim().length === 0);
+	const quietFor = Math.max(0, input.now - input.lastActivityAt);
+
 	let nowLabel = "Thinking";
 	if (input.status === "stopping") nowLabel = "Stopping";
 	else if (toolRunning) {
@@ -153,14 +162,30 @@ export function deriveRunProgress(input: {
 		input.now - input.lastActivityAt < STREAM_FRESH_MS
 	) {
 		nowLabel = "Writing the answer";
+	} else if (localActive && preFirstToken) {
+		const engine =
+			input.providerId?.toLowerCase() === "strata" ? "Strata" : "LM Studio";
+		nowLabel =
+			quietFor < 3_000
+				? `Connecting to ${engine}...`
+				: "Loading model & reading prompt...";
 	}
 
 	const needsYou = input.pendingApprovals + input.pendingQuestions > 0;
 	if (needsYou) nowLabel = "Waiting for your answer";
 
-	const quietFor = Math.max(0, input.now - input.lastActivityAt);
-	const quietAt = waitingOnCommand ? COMMAND_QUIET_AFTER_MS : QUIET_AFTER_MS;
-	const stuckAt = waitingOnCommand ? COMMAND_STUCK_AFTER_MS : STUCK_AFTER_MS;
+	const localQuietAt =
+		input.providerId?.toLowerCase() === "strata" ? 120_000 : 60_000;
+	const quietAt = waitingOnCommand
+		? COMMAND_QUIET_AFTER_MS
+		: localActive && preFirstToken
+			? localQuietAt
+			: QUIET_AFTER_MS;
+	const stuckAt = waitingOnCommand
+		? COMMAND_STUCK_AFTER_MS
+		: localActive && preFirstToken
+			? Math.max(STUCK_AFTER_MS, localQuietAt * 2)
+			: STUCK_AFTER_MS;
 	let light: RunLight = "working";
 	if (needsYou) light = "needs-you";
 	else if (input.status !== "stopping" && quietFor >= stuckAt) light = "stuck";

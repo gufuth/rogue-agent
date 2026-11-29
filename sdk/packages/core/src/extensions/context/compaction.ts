@@ -29,8 +29,10 @@ import {
 	DEFAULT_PRESERVE_RECENT_TOKENS,
 	DEFAULT_TARGET_RATIO,
 	findLatestSummaryIndex,
+	LOCAL_COMPACTION_TRIGGER_RATIO,
 	MAX_INPUT_UNDERESTIMATE_FACTOR,
 	resolveEffectiveMaxInputTokens,
+	SMALL_CONTEXT_THRESHOLD_TOKENS,
 } from "./compaction-shared";
 
 export interface ContextPipelinePrepareTurnInput {
@@ -352,7 +354,11 @@ export function createContextCompactionPrepareTurn(
 					)
 				: 1;
 		const maxInputTokens = rawMaxInputTokens / underestimateFactor;
-		const requestTriggerTokens = maxInputTokens * COMPACTION_TRIGGER_RATIO;
+		const triggerRatio =
+			rawMaxInputTokens <= SMALL_CONTEXT_THRESHOLD_TOKENS
+				? LOCAL_COMPACTION_TRIGGER_RATIO
+				: COMPACTION_TRIGGER_RATIO;
+		const requestTriggerTokens = maxInputTokens * triggerRatio;
 		const messageTriggerTokens = translateRequestBudgetToMessages(
 			requestTriggerTokens,
 			requestOverheadTokens,
@@ -545,7 +551,27 @@ export function createContextCompactionPrepareTurn(
 			result = await userCompaction.compact(compactionContext);
 		} else {
 			try {
-				result = await runBuiltinStrategy(builtinOptions);
+				const isLocal =
+					config.providerId === "lmstudio" ||
+					config.providerId === "strata" ||
+					config.providerId === "ollama";
+				if (strategy === "agentic" && isLocal) {
+					const timeoutMs = 20_000;
+					let timer: ReturnType<typeof setTimeout> | undefined;
+					result = await Promise.race([
+						runBuiltinStrategy(builtinOptions),
+						new Promise<never>((_, reject) => {
+							timer = setTimeout(
+								() => reject(new Error(`Local agentic compaction timed out after ${timeoutMs}ms`)),
+								timeoutMs,
+							);
+						}),
+					]).finally(() => {
+						if (timer) clearTimeout(timer);
+					});
+				} else {
+					result = await runBuiltinStrategy(builtinOptions);
+				}
 			} catch (error) {
 				if (
 					strategy !== "agentic" ||

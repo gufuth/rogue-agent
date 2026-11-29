@@ -1,6 +1,7 @@
 "use client";
 
 import type { SearchComboboxOption, SearchComboboxSection } from "@cline/ui";
+import { getCuratedLocalModels } from "@/lib/local-providers";
 import { MODEL_PROFILES, OPENROUTER_PROVIDER_ID } from "@/lib/model-profiles";
 import type {
 	ProviderModel,
@@ -171,6 +172,30 @@ export function buildModelPickerData(
 			sections: [
 				{ id: "profiles", label: "Rogue Agent profiles" },
 				{ id: "all", label: "All OpenRouter models" },
+			],
+		};
+	}
+
+	if (providerId === "lmstudio" || providerId === "strata") {
+		const curated = getCuratedLocalModels(providerId);
+		const curatedIds = new Set(curated.map((item) => item.modelId));
+		const curatedOptions: SearchComboboxOption[] = curated.map((item) => ({
+			description: item.badge,
+			label: item.displayName,
+			section: "recommended",
+			tooltip: item.quantNote,
+			value: item.modelId,
+		}));
+		const discovered = flatOptions(
+			models.filter((model) => !curatedIds.has(model.id)),
+		).map((option) => ({ ...option, section: "discovered" }));
+		return {
+			options: [...curatedOptions, ...discovered],
+			sections: [
+				{ id: "recommended", label: "Recommended local" },
+				...(discovered.length > 0
+					? [{ id: "discovered", label: "Loaded on server" }]
+					: []),
 			],
 		};
 	}

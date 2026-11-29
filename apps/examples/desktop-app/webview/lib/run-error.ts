@@ -108,9 +108,19 @@ const PLAIN_FAILURES: Array<{ test: RegExp; plain: string }> = [
  * nothing is returned unchanged with no details. Safe to call on text that
  * `formatRunError` already produced, and on its own output.
  */
+const LOCAL_LOOPBACK_OFFLINE =
+	/ECONNREFUSED|127\.0\.0\.1:(?:1234|8080)|localhost:(?:1234|8080)/i;
+
 export function describeRunFailure(text: string): RunFailureText {
 	const raw = text.trim();
 	const body = raw.replace(RUN_FAILED_PREFIX, "");
+	if (LOCAL_LOOPBACK_OFFLINE.test(body)) {
+		return {
+			message:
+				"The run failed: the local model server is offline or refused the connection. Start the local server or switch to OpenRouter.",
+			details: body,
+		};
+	}
 	for (const { test, plain } of PLAIN_FAILURES) {
 		if (test.test(body)) {
 			return { message: `The run failed: ${plain}`, details: body };

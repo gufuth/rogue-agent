@@ -319,10 +319,18 @@ export function defaultMcpServers(
 	};
 }
 
+export function resolveDefaultMcpHome(
+	env: Partial<NodeJS.ProcessEnv> = process.env,
+): string | undefined {
+	const rogueHome = env.ROGUE_AGENT_HOME?.trim();
+	if (rogueHome) return join(rogueHome, "mcp-home");
+	const localAppData = env.LOCALAPPDATA?.trim();
+	if (localAppData) return join(localAppData, "RogueAgent", "mcp-home");
+	return undefined;
+}
+
 export function seedDefaultMcpServers(
-	mcpHome: string | undefined = process.env.LOCALAPPDATA
-		? join(process.env.LOCALAPPDATA, "RogueAgent", "mcp-home")
-		: undefined,
+	mcpHome: string | undefined = resolveDefaultMcpHome(),
 	platform: string = process.platform,
 	terminatorInstalled?: boolean,
 	nodeFound?: boolean,

@@ -155,6 +155,8 @@ export interface GatewayProviderMetadata {
 	 * `resolveProviderApiKeyOptional`.
 	 */
 	apiKeyOptional?: boolean;
+	/** True for local loopback inference engines (LM Studio, Strata, Ollama). */
+	localProvider?: boolean;
 	configFields?: readonly ProviderConfigField[];
 	[key: string]:
 		| JsonValue

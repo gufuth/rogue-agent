@@ -187,7 +187,7 @@ function RogueMascotImpl({
 			? { width: edge, aspectRatio: String(ratio) }
 			: { height: edge, aspectRatio: String(ratio) }),
 		"--ra-seed": seed,
-	} as CSSProperties;
+	} as unknown as CSSProperties;
 	return (
 		<span
 			{...(label

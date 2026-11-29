@@ -446,7 +446,18 @@ impl DesktopBackendState {
                     }
                     // Wave 14: only processes that still have the start time
                     // they had in the table read; a reused pid is left alone.
-                    kill_processes_verified(&doomed, &born);
+                    if table.is_empty() && keep.is_empty() {
+                        app_log!("[desktop-backend] process table snapshot empty; killing sidecar tree via taskkill fallback");
+                        #[cfg(windows)]
+                        {
+                            let mut cmd = Command::new("taskkill");
+                            cmd.args(["/PID", &sidecar_pid.to_string(), "/T", "/F"]);
+                            hide_console_window(&mut cmd);
+                            let _ = cmd.output();
+                        }
+                    } else {
+                        kill_processes_verified(&doomed, &born);
+                    }
                     // Whatever the sidecar started between the table read and
                     // its death is an orphan whose parent pid is still the dead
                     // sidecar's. End those too (second table read, same 3 s
@@ -1111,8 +1122,16 @@ fn resolve_workspace_root(launch_cwd: &str) -> String {
 
 fn resolve_desktop_backend_script_path(context: &AppContext) -> Option<PathBuf> {
     let launch_cwd = PathBuf::from(&context.launch_cwd);
+    let workspace_root = PathBuf::from(&context.workspace_root);
     let candidates = [
-        PathBuf::from(&context.workspace_root)
+        workspace_root
+            .join("apps")
+            .join("examples")
+            .join("desktop-app")
+            .join("sidecar")
+            .join("index.ts"),
+        workspace_root
+            .join("upstream")
             .join("apps")
             .join("examples")
             .join("desktop-app")
@@ -1155,12 +1174,26 @@ fn non_empty_env_path(name: &str) -> Option<PathBuf> {
 }
 
 fn desktop_app_bin_dir(context: &AppContext) -> PathBuf {
-    PathBuf::from(&context.workspace_root)
+    let direct = PathBuf::from(&context.workspace_root)
         .join("apps")
         .join("examples")
         .join("desktop-app")
         .join("src-tauri")
-        .join("bin")
+        .join("bin");
+    if direct.exists() {
+        return direct;
+    }
+    let upstream = PathBuf::from(&context.workspace_root)
+        .join("upstream")
+        .join("apps")
+        .join("examples")
+        .join("desktop-app")
+        .join("src-tauri")
+        .join("bin");
+    if upstream.exists() {
+        return upstream;
+    }
+    direct
 }
 
 fn resolve_desktop_cli_path(context: &AppContext) -> Option<PathBuf> {
@@ -1214,7 +1247,8 @@ fn spawn_desktop_backend_process(context: &AppContext) -> Result<Child, String> 
         command
             .arg("run")
             .arg(script_path.to_string_lossy().to_string())
-            .current_dir(&context.workspace_root);
+            .current_dir(&context.workspace_root)
+            .env("CLINE_DESKTOP_WORKSPACE_ROOT", &context.workspace_root);
         command
     } else if let (Some(cli_path), Some(bundle_path)) = (
         cli_path.as_ref(),
@@ -1429,13 +1463,21 @@ fn resolve_data_dir_checked() -> Result<PathBuf, String> {
         PathBuf::from(data_dir)
     } else if let Some(cline_dir) = non_empty_env("CLINE_DIR") {
         PathBuf::from(cline_dir).join("data")
+    } else if let Some(rogue_home) = non_empty_env("ROGUE_AGENT_HOME") {
+        PathBuf::from(rogue_home).join("cline").join("data")
+    } else if let Some(local_app_data) = non_empty_env("LOCALAPPDATA") {
+        PathBuf::from(local_app_data)
+            .join("RogueAgent")
+            .join("cline")
+            .join("data")
     } else {
-        // USERPROFILE is the Windows equivalent of HOME (and what the sidecar's
-        // homedir() resolves there); HOME is usually unset on Windows.
         let home = std::env::var("HOME")
             .or_else(|_| std::env::var("USERPROFILE"))
             .map_err(|_| "neither HOME nor USERPROFILE is set".to_string())?;
-        PathBuf::from(home).join(".cline").join("data")
+        PathBuf::from(home)
+            .join(".independent-agent")
+            .join("cline")
+            .join("data")
     })
 }
 
@@ -1906,27 +1948,6 @@ fn clamp_main_window_to_work_area(window: &tauri::WebviewWindow) {
     };
     let _ = window.set_size(tauri::LogicalSize::new(width, height));
     let _ = window.center();
-}
-
-/// Hide the main window instead of destroying it so the tray and Dock can
-/// bring it back. On macOS, hiding a window that is in native fullscreen
-/// leaves its now-empty fullscreen space on screen, so leave fullscreen first.
-/// `toggleFullScreen:` is asynchronous and animated, and tao reports
-/// `is_fullscreen() == false` as soon as it is requested, so the hide is
-/// deferred until the transition has had time to finish.
-#[allow(dead_code)]
-fn hide_main_window(window: &tauri::Window) {
-    #[cfg(target_os = "macos")]
-    if window.is_fullscreen().unwrap_or(false) {
-        let _ = window.set_fullscreen(false);
-        let window = window.clone();
-        thread::spawn(move || {
-            thread::sleep(Duration::from_millis(1000));
-            let _ = window.hide();
-        });
-        return;
-    }
-    let _ = window.hide();
 }
 
 fn queue_desktop_action(app: &tauri::AppHandle, action: DesktopAction) {
@@ -2446,13 +2467,20 @@ fn main() {
                     run_update_loop(app_handle, update_state).await;
                 });
             }
-            thread::spawn(move || loop {
-                thread::sleep(Duration::from_secs(5));
-                if backend_state.is_shutting_down() {
-                    break;
-                }
-                if let Err(error) = ensure_desktop_backend_started(&backend_state, &app_context) {
-                    app_log!("[desktop-backend] health check failed: {error}");
+            thread::spawn(move || {
+                let mut backoff_secs = 5u64;
+                loop {
+                    thread::sleep(Duration::from_secs(backoff_secs));
+                    if backend_state.is_shutting_down() {
+                        break;
+                    }
+                    match ensure_desktop_backend_started(&backend_state, &app_context) {
+                        Ok(()) => backoff_secs = 5,
+                        Err(error) => {
+                            app_log!("[desktop-backend] health check failed: {error}");
+                            backoff_secs = (backoff_secs * 2).min(60);
+                        }
+                    }
                 }
             });
             Ok(())

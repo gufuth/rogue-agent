@@ -98,4 +98,22 @@ describe("ReasoningRunawayWatch", () => {
 			elapsedMs: REASONING_RUNAWAY_MS,
 		});
 	});
+
+	it("detects repeated reasoning chunks and triggers abort", () => {
+		const watch = new ReasoningRunawayWatch(0);
+		const block = "Let me re-verify the exact same condition in the file before editing anything else. ".repeat(2);
+		for (let i = 0; i < 5; i++) {
+			watch.noteReasoningDelta(block);
+		}
+		expect(watch.shouldAbort(1_000)?.reason).toBe("reasoning_repetition");
+	});
+
+	it("enforces hardAbort budget for local models when no output arrives", () => {
+		const watch = new ReasoningRunawayWatch(0, {
+			hardAbort: { maxTokens: 8_192, maxMs: 180_000 },
+		});
+		watch.noteReasoning();
+		watch.noteReasoningTokens(8_192);
+		expect(watch.shouldAbort(10_000)?.reason).toBe("reasoning_budget_exceeded");
+	});
 });

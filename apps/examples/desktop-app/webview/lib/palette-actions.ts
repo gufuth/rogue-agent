@@ -37,6 +37,10 @@ export function buildPaletteActions(input: {
 		{ id: "tool:recipes", label: "My recipes", group: "Do", keywords: "saved prompts snippets" },
 		{ id: "tool:trust", label: "How much to trust the agent", group: "Do", keywords: "approve ask guarded full access permissions" },
 		{ id: "tool:privacy", label: "What leaves this machine", group: "Do", keywords: "privacy data telemetry sent" },
+		{ id: "provider:openrouter", label: "Use Cloud (OpenRouter)", group: "Do", keywords: "provider model cloud openrouter" },
+		{ id: "provider:lmstudio", label: "Use Local Fast (LM Studio)", group: "Do", keywords: "provider model local lmstudio vram gpu" },
+		{ id: "provider:strata", label: "Use Local Heavy (Strata)", group: "Do", keywords: "provider model local strata moe" },
+		{ id: "local:unload-vram", label: "Free graphics memory (LM Studio)", group: "Do", keywords: "unload vram gpu memory lmstudio" },
 	);
 	for (const s of input.specialists ?? []) {
 		actions.push({

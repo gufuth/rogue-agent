@@ -10,6 +10,7 @@ import {
 	statSync,
 } from "node:fs";
 import { homedir } from "node:os";
+import { checkLocalProviderHealth, unloadLocalProvider } from "./local-providers";
 import { checkProviderKey } from "./provider-key-check";
 import {
 	basename,
@@ -4078,6 +4079,35 @@ export async function handleCommand(
 				: undefined;
 		const editor = await openFileInCodeEditor(filePath, requestedEditor);
 		return { path: filePath, editor };
+	}
+
+	if (command === "check_local_provider_health") {
+		const providerId = String(args?.providerId ?? "").trim();
+		const baseUrl =
+			typeof args?.baseUrl === "string" ? args.baseUrl.trim() : undefined;
+		if (!providerId) {
+			throw new Error("providerId is required");
+		}
+		return await checkLocalProviderHealth({ providerId, baseUrl });
+	}
+	if (command === "unload_local_provider") {
+		const providerId = String(args?.providerId ?? "lmstudio").trim();
+		return await unloadLocalProvider({ providerId });
+	}
+	if (command === "restart_mcp_server") {
+		const name = String(args?.name ?? "").trim();
+		if (!name) {
+			throw new Error("MCP server name is required");
+		}
+		const binding = getCommandRuntimeBinding(ctx, args);
+		const manager = binding.sessionManager as
+			| { restartMcpServer?: (serverName: string) => Promise<unknown> }
+			| undefined;
+		if (manager?.restartMcpServer) {
+			await manager.restartMcpServer(name);
+			return { restarted: true, name };
+		}
+		return { restarted: false, name };
 	}
 
 	throw new Error(`unsupported desktop command: ${command}`);

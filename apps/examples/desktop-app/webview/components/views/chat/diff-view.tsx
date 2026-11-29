@@ -114,6 +114,15 @@ function DiffFileSection({
 	const copyResetTimerRef = useRef<number | null>(null);
 	const resolvedPath = resolveWorkspaceFilePath(file.path, cwd);
 
+	useEffect(() => {
+		return () => {
+			if (copyResetTimerRef.current !== null) {
+				window.clearTimeout(copyResetTimerRef.current);
+				copyResetTimerRef.current = null;
+			}
+		};
+	}, []);
+
 	const handleCopyPath = useCallback(async () => {
 		try {
 			await navigator.clipboard.writeText(resolvedPath);

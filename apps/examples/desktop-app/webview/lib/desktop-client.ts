@@ -854,6 +854,28 @@ class DesktopClient {
 		);
 		return response.policy;
 	}
+
+	async checkLocalProviderHealth(input: {
+		providerId: string;
+		baseUrl?: string;
+	}): Promise<{
+		providerId: string;
+		baseUrl: string;
+		online: boolean;
+		latencyMs?: number;
+		models: Array<{ id: string; contextLength?: number }>;
+		error?: string;
+	}> {
+		return await this.invoke("check_local_provider_health", { ...input });
+	}
+
+	async unloadLocalProvider(providerId: string): Promise<{
+		ok: boolean;
+		skipped?: boolean;
+		reason?: string;
+	}> {
+		return await this.invoke("unload_local_provider", { providerId });
+	}
 }
 
 export const desktopClient = new DesktopClient();

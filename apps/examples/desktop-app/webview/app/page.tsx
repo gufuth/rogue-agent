@@ -25,6 +25,13 @@ import {
 	useState,
 } from "react";
 import { AgentHeader } from "@/components/agent-header";
+import { ProviderStatusPill } from "@/components/provider-status-pill";
+import {
+	CURATED_LOCAL_MODELS,
+	isLocalProvider,
+	LOCAL_PROVIDER_DEFAULTS,
+} from "@/lib/local-providers";
+import { getDefaultProfile, OPENROUTER_PROVIDER_ID } from "@/lib/model-profiles";
 import {
 	AgentSidebar,
 	type ProjectToolTarget,
@@ -916,6 +923,10 @@ export default function Home() {
 				});
 			} else if (id.startsWith("settings:")) {
 				handleSettingsSectionChange(id.slice("settings:".length) as SettingsSection);
+			} else if (id.startsWith("provider:") || id === "local:unload-vram") {
+				window.dispatchEvent(
+					new CustomEvent("rogue:palette-provider", { detail: { id } }),
+				);
 			}
 		},
 		[handleNewThread, handleSettingsSectionChange, handleViewChange],
@@ -1733,8 +1744,15 @@ function ChatThreadPane({
 		});
 	}, [loadProviderCredentials]);
 
+	const [localModelContextWindow, setLocalModelContextWindow] = useState<
+		number | undefined
+	>(undefined);
 	const modelContextWindow =
-		providerModelContextWindows[config.provider.trim()]?.[config.model.trim()];
+		isLocalProvider(config.provider) && localModelContextWindow
+			? localModelContextWindow
+			: providerModelContextWindows[config.provider.trim()]?.[
+					config.model.trim()
+				];
 
 	useEffect(() => {
 		const selected = providerCredentials[config.provider];
@@ -2587,9 +2605,14 @@ function ChatThreadPane({
 			setConfig((prev) => {
 				const selected = providerCredentials[nextProvider];
 				const nextApiKey = selected?.apiKey ?? "";
+				const nextBaseUrl =
+					nextProvider === "lmstudio" || nextProvider === "strata"
+						? LOCAL_PROVIDER_DEFAULTS[nextProvider].baseUrl
+						: undefined;
 				if (
 					prev.provider === nextProvider &&
 					prev.apiKey === nextApiKey &&
+					prev.baseUrl === nextBaseUrl &&
 					prev.providerAuth === selected?.auth
 				) {
 					return prev;
@@ -2598,6 +2621,7 @@ function ChatThreadPane({
 					...prev,
 					provider: nextProvider,
 					apiKey: nextApiKey,
+					baseUrl: nextBaseUrl,
 					providerAuth: selected?.auth,
 				};
 			});
@@ -2619,6 +2643,34 @@ function ChatThreadPane({
 		window.addEventListener(SEND_PROMPT_EVENT, onSend);
 		return () => window.removeEventListener(SEND_PROMPT_EVENT, onSend);
 	}, [handleSendPrompt]);
+	useEffect(() => {
+		const onPaletteProvider = (event: Event) => {
+			const id = (event as CustomEvent<{ id?: string }>).detail?.id;
+			if (id === "provider:openrouter") {
+				if (config.provider === "lmstudio") {
+					void desktopClient.unloadLocalProvider("lmstudio").catch(() => undefined);
+				}
+				setLocalModelContextWindow(undefined);
+				handleProviderChange(OPENROUTER_PROVIDER_ID);
+				handleModelChange(getDefaultProfile().openRouterModelId);
+			} else if (id === "provider:lmstudio") {
+				const lmDefault = CURATED_LOCAL_MODELS.find((m) => m.providerId === "lmstudio");
+				handleProviderChange("lmstudio");
+				if (lmDefault) handleModelChange(lmDefault.modelId);
+			} else if (id === "provider:strata") {
+				if (config.provider === "lmstudio") {
+					void desktopClient.unloadLocalProvider("lmstudio").catch(() => undefined);
+				}
+				const strataDefault = CURATED_LOCAL_MODELS.find((m) => m.providerId === "strata");
+				handleProviderChange("strata");
+				if (strataDefault) handleModelChange(strataDefault.modelId);
+			} else if (id === "local:unload-vram") {
+				void desktopClient.unloadLocalProvider("lmstudio").catch(() => undefined);
+			}
+		};
+		window.addEventListener("rogue:palette-provider", onPaletteProvider);
+		return () => window.removeEventListener("rogue:palette-provider", onPaletteProvider);
+	}, [config.provider, handleModelChange, handleProviderChange]);
 	// "Summarize from here" cuts the chat back in place (the session id stays
 	// the same), then the digest goes out as the next message once the restore
 	// has settled.
@@ -2868,7 +2920,8 @@ function ChatThreadPane({
 		);
 	}
 
-	const spendMeter = (
+	const localProviderActive = isLocalProvider(config.provider);
+	const spendMeter = localProviderActive ? null : (
 		<SpendMeter
 			dailyLimitUsd={routing.settings.dailySpendLimitUsd}
 			historyNotSaved={routing.spendHistoryNotSaved}
@@ -2901,6 +2954,7 @@ function ChatThreadPane({
 			costUsd={summary.totalCostUsd}
 			messages={displayedMessages}
 			onStop={handleAbort}
+			providerId={config.provider}
 			runEnd={paneRunEnd}
 			pendingApprovals={pendingToolApprovals.length}
 			pendingQuestions={pendingAskQuestions.length}
@@ -2911,9 +2965,23 @@ function ChatThreadPane({
 	) : null;
 	const composer = (
 		<div className="@container flex min-h-0 flex-col">
-			<div className="mx-auto flex w-full max-w-3xl justify-end px-3">
-				{isWelcomeState ? spendMeter : null}
-			</div>
+			{isWelcomeState ? (
+				<div className="mx-auto flex w-full max-w-3xl items-center justify-end gap-2 px-3 pb-1">
+					<ProviderStatusPill
+						modelId={config.model}
+						onLocalContextWindow={setLocalModelContextWindow}
+						onOpenProviderSettings={onOpenModelSettings}
+						onSelectProvider={(nextProvider, nextModel) => {
+							handleProviderChange(nextProvider);
+							if (nextModel) {
+								handleModelChange(nextModel);
+							}
+						}}
+						providerId={config.provider}
+					/>
+					{spendMeter}
+				</div>
+			) : null}
 			{paneVisible ? null : <BackgroundServersBar />}
 			{paneVisible || isWelcomeState || isCloudSession ? null : (
 				<RunProgressBar
@@ -3061,6 +3129,22 @@ function ChatThreadPane({
 										<ProgressPaneToggle
 											open={progressPaneOpen}
 											onToggle={() => setProgressPaneOpen(!progressPaneOpen)}
+										/>
+									)
+								}
+								providerStatusPill={
+									isCloudSession ? undefined : (
+										<ProviderStatusPill
+											modelId={config.model}
+											onLocalContextWindow={setLocalModelContextWindow}
+											onOpenProviderSettings={onOpenModelSettings}
+											onSelectProvider={(nextProvider, nextModel) => {
+												handleProviderChange(nextProvider);
+												if (nextModel) {
+													handleModelChange(nextModel);
+												}
+											}}
+											providerId={config.provider}
 										/>
 									)
 								}
