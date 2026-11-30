@@ -35,7 +35,7 @@ export const MODEL_GUIDE: readonly ModelGuideEntry[] = [
 	{
 		id: "gemma-4-12b",
 		providerId: "lmstudio",
-		modelId: "gemma-4-12b-unified",
+		modelId: "gemma-4-12b-it-qat",
 		displayName: "Gemma 4 12B Unified",
 		shortName: "Gemma 4 12B",
 		tierLabel: "Local Fast · Free",
@@ -51,7 +51,7 @@ export const MODEL_GUIDE: readonly ModelGuideEntry[] = [
 	{
 		id: "qwen3.8-strata",
 		providerId: "strata",
-		modelId: "Qwen3.8-Flash-Next",
+		modelId: "qwen3.8-flash-next-iq2_xs",
 		displayName: "Qwen3.8-Flash-Next (125B)",
 		shortName: "Qwen3.8 Heavy",
 		tierLabel: "Local Heavy · Free",
@@ -155,7 +155,9 @@ export function matchLiveLocalModelId(
 	const exact = discovered.find((d) => d.id === presetModelId);
 	if (exact) return exact.id;
 	const guide = MODEL_GUIDE.find(
-		(entry) => entry.modelId.toLowerCase() === presetModelId.toLowerCase(),
+		(entry) =>
+			entry.modelId.toLowerCase() === presetModelId.toLowerCase() ||
+			entry.matchPattern.test(presetModelId),
 	);
 	if (!guide) return undefined;
 	return discovered.find((d) => guide.matchPattern.test(d.id))?.id;

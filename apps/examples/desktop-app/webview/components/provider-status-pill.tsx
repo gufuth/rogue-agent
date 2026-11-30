@@ -523,6 +523,37 @@ export function ProviderStatusPill({
 									</div>
 								) : null}
 
+								{localId === "lmstudio" && health && !health.online ? (
+									<div className="mt-2 border-t border-border/60 pt-1.5">
+										<p className="text-[11px] text-[var(--ra-risk)]">
+											LM Studio server is offline on localhost:1234. Open LM Studio or run:
+										</p>
+										<div className="mt-1 flex items-center gap-1">
+											<code className="flex-1 truncate rounded bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+												lms server start --port 1234
+											</code>
+											<Button
+												className="h-6 px-2 text-[10px]"
+												onClick={() => {
+													void navigator.clipboard
+														.writeText("lms server start --port 1234")
+														.then(() => {
+															setCopiedCmd(true);
+															window.setTimeout(() => setCopiedCmd(false), 1600);
+														})
+														.catch(() => undefined);
+												}}
+												size="sm"
+												type="button"
+												variant="secondary"
+											>
+												<Copy className="mr-1 size-3" />
+												{copiedCmd ? "Copied" : "Copy"}
+											</Button>
+										</div>
+									</div>
+								) : null}
+
 								{localId === "strata" && health && !health.online ? (
 									<div className="mt-2 border-t border-border/60 pt-1.5">
 										<p className="text-[11px] text-[var(--ra-risk)]">

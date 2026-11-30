@@ -78,7 +78,7 @@ async function probeLmStudioNativeModels(
 					typeof item.loaded_context_length === "number"
 						? item.loaded_context_length
 						: typeof item.max_context_length === "number"
-							? item.max_context_length
+							? Math.min(item.max_context_length, 32_768)
 							: undefined,
 			}));
 		return {
@@ -152,9 +152,13 @@ export async function checkLocalProviderHealth(input: {
 							typeof item.loaded_context_length === "number"
 								? item.loaded_context_length
 								: typeof item.max_context_length === "number"
-									? item.max_context_length
+									? providerId === "lmstudio"
+										? Math.min(item.max_context_length, 32_768)
+										: item.max_context_length
 									: typeof item.context_length === "number"
-										? item.context_length
+										? providerId === "lmstudio"
+											? Math.min(item.context_length, 32_768)
+											: item.context_length
 										: undefined,
 					}))
 			: [];

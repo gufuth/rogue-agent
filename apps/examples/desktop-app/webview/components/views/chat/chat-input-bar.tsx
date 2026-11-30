@@ -2146,11 +2146,15 @@ const ModelSelector = memo(function ModelSelector({
 		const selected = modelDetails[normalizedProvider]?.find(
 			(entry) => entry.id === model,
 		);
-		onModelSupportsImagesChange(
+		const catalogImages =
 			selected?.inputModalities !== undefined
 				? selected.inputModalities.includes("image")
-				: (selected?.supportsVision ?? null),
-		);
+				: (selected?.supportsVision ?? null);
+		const fallbackImages =
+			catalogImages ??
+			lookupModelGuide(normalizedProvider, model)?.supportsImages ??
+			null;
+		onModelSupportsImagesChange(fallbackImages);
 	}, [modelDetails, normalizedProvider, model, onModelSupportsImagesChange]);
 
 	const modelPicker = useMemo(

@@ -1015,6 +1015,29 @@ export function hasProviderChanged(
 	return nextProviderId !== undefined && currentProviderId !== nextProviderId;
 }
 
+function withLocalDisciplineRule(
+	rules: string | undefined,
+	providerId: string,
+	modelId: string,
+): string | undefined {
+	const p = providerId.trim().toLowerCase();
+	if (p !== "lmstudio" && p !== "strata" && p !== "ollama") {
+		return rules;
+	}
+	const lines = [
+		"# Local model discipline",
+		"- Keep the 32K context window clean: use targeted searches and bounded line ranges instead of reading whole folders or dumping long build logs.",
+		"- Run tool calls focused and serial; do not spawn `/team` subagent swarms on local single-GPU / single-slot servers.",
+	];
+	if (p === "strata" || /qwen\s*3\.?8[-_ ]?flash[-_ ]?next/i.test(modelId)) {
+		lines.push(
+			"- When asked a question or investigation, analyze and share your findings before editing files; only mutate files when the user asks for changes.",
+		);
+	}
+	const block = lines.join("\n");
+	return rules ? `${rules}\n\n${block}` : block;
+}
+
 async function resolveSystemPrompt(config: JsonRecord): Promise<string> {
 	const cwd = String(
 		config.cwd ?? config.workspaceRoot ?? config.workspace_root ?? "",
@@ -1023,6 +1046,7 @@ async function resolveSystemPrompt(config: JsonRecord): Promise<string> {
 		return String(config.systemPrompt ?? config.system_prompt ?? "").trim();
 	}
 	const providerId = String(config.provider ?? config.providerId ?? "").trim();
+	const modelId = String(config.model ?? config.modelId ?? "").trim();
 	const mode = resolveDesktopSessionMode(config);
 	const metadata = await consumeWorkspaceMetadata(cwd);
 	const inlineRules =
@@ -1035,12 +1059,16 @@ async function resolveSystemPrompt(config: JsonRecord): Promise<string> {
 		workspaceName: basename(cwd),
 		metadata,
 		rules: withMemoryBlock(
-			withPlanRule(
-				withRecoveryRule(
-					withChatVoiceRules(
-						withWebSkillPointer(inlineRules, isRemoteEnvironment(config)),
+			withLocalDisciplineRule(
+				withPlanRule(
+					withRecoveryRule(
+						withChatVoiceRules(
+							withWebSkillPointer(inlineRules, isRemoteEnvironment(config)),
+						),
 					),
 				),
+				providerId,
+				modelId,
 			),
 			{ workspace: cwd, temporary: config.temporaryChat === true },
 		),

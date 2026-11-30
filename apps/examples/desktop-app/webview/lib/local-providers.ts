@@ -53,7 +53,7 @@ export const CURATED_LOCAL_MODELS: readonly LocalProviderProfile[] = [
 	},
 	{
 		providerId: "lmstudio",
-		modelId: "gemma-4-12b-unified",
+		modelId: "gemma-4-12b-it-qat",
 		displayName: "Gemma 4 12B Unified",
 		badge: "QAT Q4_0 · Vision · 32K",
 		contextWindow: 32_768,
@@ -63,7 +63,7 @@ export const CURATED_LOCAL_MODELS: readonly LocalProviderProfile[] = [
 	},
 	{
 		providerId: "strata",
-		modelId: "Qwen3.8-Flash-Next",
+		modelId: "qwen3.8-flash-next-iq2_xs",
 		displayName: "Qwen3.8-Flash-Next (125B MoE)",
 		badge: "IQ2_XS · -t 8 · 32K",
 		contextWindow: 32_768,

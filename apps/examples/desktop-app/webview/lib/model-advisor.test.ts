@@ -31,7 +31,7 @@ describe("model-advisor", () => {
 			{ id: "gemma-4-12b-it-qat" },
 			{ id: "ternary-bonsai-2.5-27b-q2_0" },
 		];
-		expect(matchLiveLocalModelId("gemma-4-12b-unified", discovered)).toBe(
+		expect(matchLiveLocalModelId("gemma-4-12b-it-qat", discovered)).toBe(
 			"gemma-4-12b-it-qat",
 		);
 		expect(matchLiveLocalModelId("ternary-bonsai-2.5-27b", discovered)).toBe(
@@ -60,7 +60,7 @@ describe("model-advisor", () => {
 			currentModelId: "ternary-bonsai-2.5-27b",
 		});
 		expect(img?.kind).toBe("image-mismatch");
-		expect(img?.options.map((o) => o.modelId)).toContain("gemma-4-12b-unified");
+		expect(img?.options.map((o) => o.modelId)).toContain("gemma-4-12b-it-qat");
 
 		const large = adviseModelForTask({
 			prompt: "Refactor the authentication architecture across multiple files in the repo",
