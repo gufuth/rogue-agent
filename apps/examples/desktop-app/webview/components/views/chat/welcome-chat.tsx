@@ -624,9 +624,9 @@ export function WelcomeScreen({
 							className="cline-view-enter mt-4 flex flex-wrap justify-center gap-2"
 							data-testid="starter-tasks"
 						>
-							{buildStarterTasks(workspaceRoot, workspaces).map((task) => (
+							{buildStarterTasks(workspaceRoot, workspaces, 3).map((task) => (
 								<button
-									className="rounded-full border border-calm-line px-3 py-1.5 text-[13px] text-calm-t2 hover:bg-calm-s2 hover:text-calm-t1"
+									className="rounded-full border border-border/60 bg-surface/45 px-3.5 py-1.5 text-[12.5px] text-calm-t2 transition-all duration-150 hover:border-border hover:bg-surface-hover hover:text-calm-t1 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 									key={task.label}
 									onClick={() => onPickStarter(task.text)}
 									title="Puts this in the message box. Nothing runs until you press Send."

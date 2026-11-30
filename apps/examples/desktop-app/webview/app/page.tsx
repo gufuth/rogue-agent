@@ -2967,25 +2967,12 @@ function ChatThreadPane({
 			variant="pane"
 		/>
 	) : null;
+	const isComposerBusy =
+		displayedStatus === "starting" ||
+		displayedStatus === "running" ||
+		displayedStatus === "stopping";
 	const composer = (
 		<div className="@container flex min-h-0 flex-col">
-			{isWelcomeState ? (
-				<div className="mx-auto flex w-full max-w-3xl items-center justify-end gap-2 px-3 pb-1">
-					<ProviderStatusPill
-						modelId={config.model}
-						onLocalContextWindow={setLocalModelContextWindow}
-						onOpenProviderSettings={onOpenModelSettings}
-						onSelectProvider={(nextProvider, nextModel) => {
-							handleProviderChange(nextProvider);
-							if (nextModel) {
-								handleModelChange(nextModel);
-							}
-						}}
-						providerId={config.provider}
-					/>
-					{spendMeter}
-				</div>
-			) : null}
 			{paneVisible ? null : <BackgroundServersBar />}
 			{paneVisible || isWelcomeState || isCloudSession ? null : (
 				<RunProgressBar
@@ -3051,11 +3038,30 @@ function ChatThreadPane({
 				promptsInQueue={promptsInQueue}
 				promptDraft={promptDraft}
 				provider={config.provider}
+				providerSwitcher={
+					isCloudSession ? undefined : (
+						<ProviderStatusPill
+							disabled={isComposerBusy}
+							modelId={config.model}
+							onLocalContextWindow={setLocalModelContextWindow}
+							onOpenProviderSettings={onOpenModelSettings}
+							onSelectProvider={(nextProvider, nextModel) => {
+								handleProviderChange(nextProvider);
+								if (nextModel) {
+									handleModelChange(nextModel);
+								}
+							}}
+							providerId={config.provider}
+							variant="composer"
+						/>
+					)
+				}
 				reasoningEffort={config.reasoningEffort}
 				status={status}
 				summary={summary}
 				thinking={config.thinking}
 				variant={isWelcomeState ? "welcome" : "conversation"}
+				welcomeFooterEnd={isWelcomeState ? spendMeter : undefined}
 			/>
 		</div>
 	);
@@ -3134,22 +3140,6 @@ function ChatThreadPane({
 										<ProgressPaneToggle
 											open={progressPaneOpen}
 											onToggle={() => setProgressPaneOpen(!progressPaneOpen)}
-										/>
-									)
-								}
-								providerStatusPill={
-									isCloudSession ? undefined : (
-										<ProviderStatusPill
-											modelId={config.model}
-											onLocalContextWindow={setLocalModelContextWindow}
-											onOpenProviderSettings={onOpenModelSettings}
-											onSelectProvider={(nextProvider, nextModel) => {
-												handleProviderChange(nextProvider);
-												if (nextModel) {
-													handleModelChange(nextModel);
-												}
-											}}
-											providerId={config.provider}
 										/>
 									)
 								}

@@ -187,9 +187,10 @@
 }
 .ra-welcome-hero__title {
 	margin: 0;
-	font-size: 24px;
+	font-size: 26px;
 	font-weight: 600;
-	line-height: 1.2;
+	letter-spacing: -0.02em;
+	line-height: 1.18;
 }
 .ra-welcome-hero__sub {
 	margin: 6px 0 0;
@@ -202,7 +203,7 @@
 	font-size: 13px;
 	line-height: 1.4;
 	font-style: italic;
-	opacity: 0.55;
+	opacity: 0.72;
 }
 /* Context row (workspace, branch, worktree) sits under the composer, quieter
  * than the headline: smaller, dimmer, full strength on hover or focus. */
@@ -212,9 +213,9 @@
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
-	margin-top: 10px;
+	margin-top: 12px;
 	font-size: 12px;
-	opacity: 0.6;
+	opacity: 0.85;
 	transition: opacity 120ms ease;
 }
 .ra-welcome-context:hover,

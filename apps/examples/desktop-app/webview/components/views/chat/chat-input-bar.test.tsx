@@ -3630,3 +3630,79 @@ describe("wave 21: the answer of handleSend reaches the real composer", () => {
 		expect(box().value).toBe("");
 	});
 });
+
+describe("ChatInputBar unified providerSwitcher & reasoning visibility", () => {
+	it("renders providerSwitcher instead of legacy ModelSelector, hides disabled Thinking level, and renders welcomeFooterEnd", async () => {
+		loadProviderModelCatalogMock.mockResolvedValue({
+			providers: [],
+			enabledProviderIds: ["cline"],
+			providerModels: { cline: ["plain-model", "reasoning-model"] },
+			providerReasoningModels: { cline: ["reasoning-model"] },
+			voiceInput: null,
+		});
+
+		const renderWithModel = async (model: string) => {
+			await act(async () => {
+				root.render(
+					<WorkspaceProvider value={workspaceValue}>
+						<ChatInputBar
+							attachments={[]}
+							environmentId="local"
+							gitBranch="main"
+							mode="act"
+							model={model}
+							onAbort={vi.fn()}
+							onAttachFiles={vi.fn()}
+							onEditPromptInQueue={vi.fn()}
+							onListGitBranches={vi.fn(async () => ({
+								current: "main",
+								branches: ["main"],
+							}))}
+							onModeToggle={vi.fn()}
+							onModelChange={vi.fn()}
+							onPromptInputChange={vi.fn()}
+							onProviderChange={vi.fn()}
+							onReasoningChange={vi.fn()}
+							onRemoveAttachment={vi.fn()}
+							onRemovePromptInQueue={vi.fn()}
+							onSend={vi.fn()}
+							onSteerPromptInQueue={vi.fn()}
+							onSwitchGitBranch={vi.fn(async () => true)}
+							promptDraft={{ version: 0, value: "" }}
+							promptsInQueue={[]}
+							provider="cline"
+							providerSwitcher={
+								<button data-testid="unified-switcher" type="button">
+									Unified Switcher
+								</button>
+							}
+							reasoningEffort="medium"
+							status="idle"
+							summary={{ toolCalls: 0, tokensIn: 0, tokensOut: 0 }}
+							thinking
+							variant="welcome"
+							welcomeFooterEnd={
+								<span data-testid="welcome-footer-end">$0.000 of $20</span>
+							}
+						/>
+					</WorkspaceProvider>,
+				);
+			});
+		};
+
+		await renderWithModel("plain-model");
+		expect(container.querySelector('[data-testid="unified-switcher"]')).not.toBeNull();
+		expect(container.querySelector('[aria-label^="Provider:"]')).toBeNull();
+		expect(container.querySelector('[aria-label="Thinking level"]')).toBeNull();
+		expect(container.querySelector('[data-testid="welcome-footer-end"]')?.textContent).toBe(
+			"$0.000 of $20",
+		);
+
+		await renderWithModel("reasoning-model");
+		await vi.waitFor(() => {
+			expect(
+				container.querySelector('[aria-label="Thinking level"]'),
+			).not.toBeNull();
+		});
+	});
+});

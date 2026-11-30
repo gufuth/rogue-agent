@@ -1,5 +1,13 @@
 # Cline Desktop Changelog
 
+## 1.5.1
+
+- Unified model and provider switching into a single `ProviderStatusPill` inside the composer footer (removing the duplicate floating header/welcome pills and legacy split dropdowns)
+- Elevated dark composer card surface with hairline border, Rogue Blue focus halo, and tactile send-button feedback
+- Hid the dead disabled `None` thinking control when the active model does not support reasoning effort
+- Refined welcome screen proportions with 3 balanced starter pills in a single row and crisper contrast
+- Aligned Windows custom titlebar height (`2.5rem` / `2.25rem` narrow) with sidebar navigation controls so icons never clip
+
 ## 1.5.0
 
 - Added on-demand Local LLM provider switcher (`Cloud · OpenRouter`, `Local Fast · LM Studio`, `Local Heavy · Strata`) with zero idle VRAM footprint (`ttl: 600`, auto-unload when switching away)

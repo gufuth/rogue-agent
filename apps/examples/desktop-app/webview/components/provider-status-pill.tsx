@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, Cpu, Globe, Info, RefreshCw, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Copy, Cpu, Globe, Info, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -38,6 +38,8 @@ type ProviderStatusPillProps = {
 	onSelectProvider: (providerId: string, modelId?: string) => void;
 	onLocalContextWindow?: (contextLength: number | undefined) => void;
 	onOpenProviderSettings?: () => void;
+	variant?: "header" | "composer";
+	disabled?: boolean;
 };
 
 function shortModelLabel(modelId: string): string {
@@ -45,6 +47,12 @@ function shortModelLabel(modelId: string): string {
 	if (!trimmed) return "No model";
 	const tail = trimmed.split("/").pop() ?? trimmed;
 	return tail.length > 26 ? `${tail.slice(0, 24)}…` : tail;
+}
+
+function activeModelDisplayName(providerId: string, modelId: string): string {
+	const guide = lookupModelGuide(providerId, modelId);
+	if (guide?.displayName) return guide.displayName;
+	return shortModelLabel(modelId);
 }
 
 function providerShortLabel(providerId: string): string {
@@ -61,6 +69,8 @@ export function ProviderStatusPill({
 	onSelectProvider,
 	onLocalContextWindow,
 	onOpenProviderSettings,
+	variant = "header",
+	disabled = false,
 }: ProviderStatusPillProps) {
 	const [open, setOpen] = useState(false);
 	const [checking, setChecking] = useState<LocalProviderId | null>(null);
@@ -189,8 +199,13 @@ export function ProviderStatusPill({
 			<PopoverTrigger asChild>
 				<Button
 					aria-label={`Model provider: ${providerShortLabel(providerId)}, ${modelId}`}
-					className="flex h-7 max-w-[230px] items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+					className={cn(
+						variant === "composer"
+							? "flex h-7 max-w-[260px] items-center gap-1.5 rounded-lg border border-transparent px-2 text-xs text-muted-foreground transition-colors hover:border-border/70 hover:bg-surface-hover hover:text-foreground data-[state=open]:border-border/80 data-[state=open]:bg-surface"
+							: "flex h-7 max-w-[230px] items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+					)}
 					data-testid="provider-status-pill"
+					disabled={disabled}
 					size="sm"
 					title="Switch between Cloud (OpenRouter), Local Fast (LM Studio), and Local Heavy (Strata)"
 					type="button"
@@ -200,12 +215,19 @@ export function ProviderStatusPill({
 					<span className="truncate font-medium text-foreground">
 						{providerShortLabel(providerId)}
 					</span>
-					<span className="hidden truncate opacity-75 sm:inline">
-						· {shortModelLabel(modelId)}
+					<span className="hidden truncate opacity-80 sm:inline">
+						· {activeModelDisplayName(providerId, modelId)}
 					</span>
+					<ChevronDown className="size-3 shrink-0 opacity-65" />
 				</Button>
 			</PopoverTrigger>
-			<PopoverContent align="end" className="w-84 p-3" data-testid="provider-switcher-popover">
+			<PopoverContent
+				align={variant === "composer" ? "start" : "end"}
+				className="w-[22rem] max-w-[calc(100vw-2rem)] rounded-xl border border-border/85 bg-popover/95 p-3 shadow-2xl backdrop-blur-md"
+				data-testid="provider-switcher-popover"
+				side={variant === "composer" ? "top" : undefined}
+				sideOffset={variant === "composer" ? 8 : undefined}
+			>
 				<div className="flex items-center justify-between border-b border-border pb-2">
 					<span className="text-xs font-medium text-foreground">
 						Where models run
@@ -278,8 +300,13 @@ export function ProviderStatusPill({
 												title={`${entry.bestFor} Skip: ${entry.avoidFor}`}
 												type="button"
 											>
-												<span className="truncate font-medium text-foreground">
-													{entry.displayName}
+												<span className="flex min-w-0 items-center gap-1.5">
+													{isSelected ? (
+														<Check className="size-3 shrink-0 text-[var(--accent-11)]" />
+													) : null}
+													<span className="truncate font-medium text-foreground">
+														{entry.displayName}
+													</span>
 												</span>
 												<span className="shrink-0 text-[10px] text-muted-foreground">
 													{entry.costLabel}
@@ -442,8 +469,13 @@ export function ProviderStatusPill({
 														type="button"
 													>
 														<div className="flex items-center justify-between gap-2">
-															<span className="truncate font-medium text-foreground">
-																{preset.displayName}
+															<span className="flex min-w-0 items-center gap-1.5">
+																{selectedGuide ? (
+																	<Check className="size-3 shrink-0 text-[var(--accent-11)]" />
+																) : null}
+																<span className="truncate font-medium text-foreground">
+																	{preset.displayName}
+																</span>
 															</span>
 															{liveMatch?.loaded === true ? (
 																<span className="shrink-0 text-[10px] text-calm-done">
@@ -599,7 +631,7 @@ export function ProviderStatusPill({
 							type="button"
 							variant="ghost"
 						>
-							Provider settings
+							All models & providers
 						</Button>
 					</div>
 				) : null}

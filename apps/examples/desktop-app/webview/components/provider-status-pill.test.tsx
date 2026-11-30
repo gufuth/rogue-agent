@@ -161,8 +161,11 @@ describe("ProviderStatusPill", () => {
 		expect(infoCard?.textContent).toContain("Good for:");
 		expect(infoCard?.textContent).toContain("Skip for:");
 
-		const gemmaBtn = Array.from(document.body.querySelectorAll("button")).find((btn) =>
-			btn.textContent?.includes("Gemma 4 12B Unified"),
+		const popover = document.body.querySelector(
+			'[data-testid="provider-switcher-popover"]',
+		);
+		const gemmaBtn = Array.from(popover?.querySelectorAll("button") ?? []).find(
+			(btn) => btn.textContent?.includes("Gemma 4 12B Unified"),
 		);
 		act(() => {
 			gemmaBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -171,5 +174,22 @@ describe("ProviderStatusPill", () => {
 			"lmstudio",
 			"gemma-4-12b-it-qat",
 		);
+	});
+
+	it("renders the friendly model display name in composer variant", () => {
+		act(() => {
+			root.render(
+				<ProviderStatusPill
+					modelId="deepseek/deepseek-v4.1-flash"
+					onSelectProvider={vi.fn()}
+					providerId="openrouter"
+					variant="composer"
+				/>,
+			);
+		});
+		const pill = container.querySelector('[data-testid="provider-status-pill"]');
+		expect(pill?.textContent).toContain("Cloud");
+		expect(pill?.textContent).toContain("DeepSeek V4.1 Flash");
+		expect(pill?.textContent).not.toContain("deepseek-v4.1-flash");
 	});
 });

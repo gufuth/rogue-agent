@@ -83,7 +83,7 @@ export function WindowControls() {
 	const appWindow = getCurrentWindow();
 	return (
 		<div
-			className="pointer-events-auto fixed top-0 right-0 z-[110] flex h-(--window-title-bar-height) bg-background"
+			className="pointer-events-auto fixed top-0 right-0 z-[110] flex h-(--window-title-bar-height) bg-transparent"
 			data-slot="window-controls"
 			onPointerDownCapture={(event) => {
 				// Caption actions stay above app overlays, even when a modal disables

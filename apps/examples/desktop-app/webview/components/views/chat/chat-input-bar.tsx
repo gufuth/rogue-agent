@@ -31,7 +31,15 @@ import {
 	Plus,
 	X,
 } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	memo,
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { SpeechInput } from "@/components/ai-elements/speech-input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -367,6 +375,10 @@ type ChatInputBarProps = {
 	) => Promise<void> | void;
 	onRemovePromptInQueue: (promptId: string) => Promise<void> | void;
 	onOpenModelSettings?: () => void;
+	/** Unified model/provider switcher rendered in place of legacy ModelSelector triggers. */
+	providerSwitcher?: ReactNode;
+	/** Optional right-aligned footer node when variant === "welcome" (e.g. SpendMeter). */
+	welcomeFooterEnd?: ReactNode;
 	summary: {
 		toolCalls: number;
 		tokensIn: number;
@@ -411,6 +423,8 @@ function ChatInputBarImpl({
 	onEditPromptInQueue,
 	onRemovePromptInQueue,
 	onOpenModelSettings,
+	providerSwitcher,
+	welcomeFooterEnd,
 	summary,
 }: ChatInputBarProps) {
 	const {
@@ -1262,7 +1276,7 @@ function ChatInputBarImpl({
 	);
 
 	return (
-		<AgentComposer variant={variant}>
+		<AgentComposer className="ra-composer" variant={variant}>
 			{/* Input area */}
 			<PullRequestBar cwd={workspaceRoot} branch={gitBranch} />
 			<AgentComposerBody variant={variant} hasQueue={promptsInQueue.length > 0}>
@@ -1684,6 +1698,7 @@ function ChatInputBarImpl({
 							{(!isBusy || canSend) && (
 								<AgentComposerSendButton
 									aria-label="Send message"
+									className="ra-composer__send"
 									variant={variant}
 									disabled={!canSend}
 									onClick={handleSend}
@@ -1729,7 +1744,7 @@ function ChatInputBarImpl({
 			</AgentComposerBody>
 
 			{/* Composer settings */}
-			<AgentComposerSettings>
+			<AgentComposerSettings className="ra-composer__settings">
 				<AgentComposerSettingsGroup>
 					<button
 						aria-label={
@@ -1792,10 +1807,14 @@ function ChatInputBarImpl({
 							Act
 						</button>
 					</div>
-					<div className="min-w-0">
+					{providerSwitcher ? (
+						<div className="min-w-0 shrink-0">{providerSwitcher}</div>
+					) : null}
+					<div className={providerSwitcher ? "hidden" : "min-w-0"}>
 						<ModelSelector
 							key={executionTarget}
-							autoCorrectModel={!cloudSettingsLocked}
+							autoCorrectModel={!cloudSettingsLocked && !providerSwitcher}
+							hidden={Boolean(providerSwitcher)}
 							includeCloudModels={executionTarget === "cloud"}
 							isBusy={isBusy}
 							model={model}
@@ -1867,36 +1886,38 @@ function ChatInputBarImpl({
 							</button>
 						</div>
 					) : null}
-					<Select
-						disabled={cloudSettingsLocked || modelSupportsReasoning !== true}
-						onValueChange={handleEffortChange}
-						value={EFFORT_LEVELS[effortIndex]?.value ?? "low"}
-					>
-						<SelectTrigger
-							aria-label="Thinking level"
-							className="gap-1.5 border-0 px-2 text-sm shadow-none data-[size=sm]:h-7 [&>svg:last-child]:hidden @max-[560px]:size-7 @max-[560px]:justify-center @max-[560px]:p-0 bg-transparent! hover:bg-surface-hover!"
-							size="sm"
-							title={
-								cloudSettingsLocked
-									? "Thinking level is fixed when a cloud session starts"
-									: modelSupportsReasoning === false
-										? "The selected model does not report reasoning support"
-										: undefined
-							}
+					{!providerSwitcher || modelSupportsReasoning === true ? (
+						<Select
+							disabled={cloudSettingsLocked || modelSupportsReasoning !== true}
+							onValueChange={handleEffortChange}
+							value={EFFORT_LEVELS[effortIndex]?.value ?? "low"}
 						>
-							<Brain className="size-3" />
-							<span className="@max-[560px]:sr-only">
-								<SelectValue>{effortLabel}</SelectValue>
-							</span>
-						</SelectTrigger>
-						<SelectContent align="start">
-							{EFFORT_LEVELS.map((option) => (
-								<SelectItem key={option.value} value={option.value}>
-									{option.label}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
+							<SelectTrigger
+								aria-label="Thinking level"
+								className="gap-1.5 border-0 px-2 text-sm shadow-none data-[size=sm]:h-7 [&>svg:last-child]:hidden @max-[560px]:size-7 @max-[560px]:justify-center @max-[560px]:p-0 bg-transparent! hover:bg-surface-hover!"
+								size="sm"
+								title={
+									cloudSettingsLocked
+										? "Thinking level is fixed when a cloud session starts"
+										: modelSupportsReasoning === false
+											? "The selected model does not report reasoning support"
+											: undefined
+								}
+							>
+								<Brain className="size-3" />
+								<span className="@max-[560px]:sr-only">
+									<SelectValue>{effortLabel}</SelectValue>
+								</span>
+							</SelectTrigger>
+							<SelectContent align="start">
+								{EFFORT_LEVELS.map((option) => (
+									<SelectItem key={option.value} value={option.value}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					) : null}
 				</AgentComposerSettingsGroup>
 
 				{/* Reserve room for the model and thinking controls so a long
@@ -1938,6 +1959,8 @@ function ChatInputBarImpl({
 								}}
 							/>
 						</div>
+					) : welcomeFooterEnd ? (
+						<div className="flex min-w-0 items-center">{welcomeFooterEnd}</div>
 					) : null}
 				</AgentComposerSettingsEnd>
 			</AgentComposerSettings>
@@ -1958,6 +1981,7 @@ const ADD_PROVIDER_OPTION_VALUE = "__add-provider__";
 const ModelSelector = memo(function ModelSelector({
 	allowedProviderIds,
 	autoCorrectModel = true,
+	hidden = false,
 	includeCloudModels = false,
 	persistSelection = true,
 	provider,
@@ -1972,6 +1996,7 @@ const ModelSelector = memo(function ModelSelector({
 }: {
 	allowedProviderIds?: string[];
 	autoCorrectModel?: boolean;
+	hidden?: boolean;
 	includeCloudModels?: boolean;
 	persistSelection?: boolean;
 	provider: string;
@@ -2373,6 +2398,9 @@ const ModelSelector = memo(function ModelSelector({
 	}, [lastSelection, persistSelection]);
 
 	useEffect(() => {
+		if (hidden) {
+			return;
+		}
 		if (providers.length === 0) {
 			return;
 		}
@@ -2391,6 +2419,7 @@ const ModelSelector = memo(function ModelSelector({
 		}
 	}, [
 		autoCorrectModel,
+		hidden,
 		includeCloudModels,
 		isBusy,
 		model,
@@ -2551,6 +2580,9 @@ const ModelSelector = memo(function ModelSelector({
 		/>
 	);
 
+	if (hidden) {
+		return null;
+	}
 	if (
 		includeCloudModels &&
 		reasoningCapabilitySource === "fallback" &&

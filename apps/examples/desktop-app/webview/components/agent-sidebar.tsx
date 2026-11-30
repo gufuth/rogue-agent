@@ -896,7 +896,7 @@ export function AgentSidebar({
 			<div className="ra-sidebar flex h-full min-h-0 w-full min-w-0 shrink-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground">
 				<div
 					className={cn(
-						"flex h-12 shrink-0 items-center justify-end gap-0.5 pr-2 pl-19",
+						"flex h-(--window-title-bar-height) shrink-0 items-center justify-end gap-0.5 pr-2 pl-19",
 						isCollapsed && "px-0",
 					)}
 					data-tauri-drag-region
@@ -1140,7 +1140,7 @@ export function AgentSidebar({
 					</div>
 				) : (
 					<>
-						<div className="mt-5 shrink-0 pl-4 pr-2">
+						<div className="mt-4 shrink-0 border-t border-sidebar-border/60 pt-3 pl-4 pr-2">
 							<div className="flex h-8 items-center justify-between gap-2">
 								<button
 									className={cn(

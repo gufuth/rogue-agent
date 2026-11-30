@@ -239,12 +239,12 @@
 }
 
 :root {
-	--window-title-bar-height: 3rem;
+	--window-title-bar-height: 2.5rem;
 }
 
 @variant max-md {
 	:root {
-		--window-title-bar-height: 1.75rem;
+		--window-title-bar-height: 2.25rem;
 	}
 }
 
@@ -474,6 +474,53 @@ html[data-windows-custom-titlebar] [data-slot="toast-viewport"] {
  * row. The mascot size, art and copy are untouched. */
 .ra-welcome-hero[data-welcome-hero] {
 	row-gap: 12px;
+}
+
+/* Elevated composer card: clear surface separation + calm Rogue Blue focus halo. */
+.ra-composer {
+	background-color: var(--card);
+	border-color: color-mix(in srgb, var(--border) 90%, transparent);
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 0.04),
+		0 14px 36px -22px rgb(0 0 0 / 0.35);
+	transition:
+		border-color 150ms ease,
+		box-shadow 150ms ease,
+		background-color 150ms ease;
+}
+.dark .ra-composer {
+	background-color: color-mix(in srgb, var(--neutral-2) 78%, var(--neutral-1));
+	border-color: color-mix(in srgb, var(--neutral-4) 85%, transparent);
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 0.05),
+		0 16px 40px -20px rgb(0 0 0 / 0.72);
+}
+.ra-composer:focus-within {
+	border-color: var(--accent-8);
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 0.06),
+		0 0 0 3px var(--accent-a4),
+		0 18px 44px -18px rgb(0 0 0 / 0.45);
+}
+.dark .ra-composer:focus-within {
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 0.07),
+		0 0 0 3px var(--accent-a4),
+		0 18px 44px -18px rgb(0 0 0 / 0.8);
+}
+.ra-composer__settings {
+	border-top-color: color-mix(in srgb, var(--border) 60%, transparent);
+	background-color: color-mix(in srgb, var(--background) 38%, transparent);
+	padding-inline: 0.625rem;
+}
+.ra-composer__send {
+	transition: transform 120ms ease, filter 150ms ease, opacity 150ms ease;
+}
+.ra-composer__send:disabled {
+	opacity: 0.35;
+}
+.ra-composer__send:not(:disabled):active {
+	transform: scale(0.94);
 }
 
 /*
