@@ -1,5 +1,13 @@
 # Cline Desktop Changelog
 
+## 1.5.0
+
+- Added on-demand Local LLM provider switcher (`Cloud · OpenRouter`, `Local Fast · LM Studio`, `Local Heavy · Strata`) with zero idle VRAM footprint (`ttl: 600`, auto-unload when switching away)
+- Added built-in Model Guide (`i`) info markers, pre-send Task Advisor nudges, and an on-demand "Which model?" picker across all 7 Cloud and Local models
+- Expanded live stall, mistake-limit, failure, and 85% local context-pressure escalation banners with 1-click session handoff across Local Fast, Local Heavy, and Cloud
+- Added automatic Lean Local Tools (`disableMcpSettingsTools`), strict local JSON tool-schema normalization, reasoning-loop runaway guards, and local-model discipline rules
+- Dark-surface UI polish, markdown heading hierarchy, and Rogue Blue disclosure styling
+
 ## 1.2.3
 
 - The "close to your daily limit" banner now clears by itself when you raise the limit
