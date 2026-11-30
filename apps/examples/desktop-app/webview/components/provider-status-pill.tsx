@@ -73,7 +73,7 @@ export function ProviderStatusPill({
 	disabled = false,
 }: ProviderStatusPillProps) {
 	const [open, setOpen] = useState(false);
-	const [checking, setChecking] = useState<LocalProviderId | null>(null);
+	const [checking, setChecking] = useState<Partial<Record<LocalProviderId, boolean>>>({});
 	const [unloading, setUnloading] = useState(false);
 	const [unloadNotice, setUnloadNotice] = useState<string | null>(null);
 	const [copiedCmd, setCopiedCmd] = useState(false);
@@ -94,7 +94,7 @@ export function ProviderStatusPill({
 
 	const checkHealth = useCallback(
 		async (target: LocalProviderId) => {
-			setChecking(target);
+			setChecking((prev) => ({ ...prev, [target]: true }));
 			try {
 				const res = await desktopClient.checkLocalProviderHealth({
 					providerId: target,
@@ -127,19 +127,18 @@ export function ProviderStatusPill({
 					},
 				}));
 			} finally {
-				setChecking((prev) => (prev === target ? null : prev));
+				setChecking((prev) => ({ ...prev, [target]: false }));
 			}
 		},
 		[modelId, normalizedProvider, onLocalContextWindow],
 	);
 
-	// On-demand only: check active local provider when popover opens (never poll in background).
+	// On-demand only: never poll while closed; check both local servers when the picker opens.
 	useEffect(() => {
 		if (!open) return;
-		if (normalizedProvider === "lmstudio" || normalizedProvider === "strata") {
-			void checkHealth(normalizedProvider);
-		}
-	}, [open, normalizedProvider, checkHealth]);
+		void checkHealth("lmstudio");
+		void checkHealth("strata");
+	}, [open, checkHealth]);
 
 	const handleSwitch = async (nextProvider: string, nextModel?: string) => {
 		const prevLocal = normalizedProvider;
@@ -363,7 +362,7 @@ export function ProviderStatusPill({
 							(m) => m.providerId === localId,
 						);
 						const discovered = health?.models ?? [];
-						const isChecking = checking === localId;
+						const isChecking = Boolean(checking[localId]);
 						const title =
 							localId === "lmstudio"
 								? "Local Fast · LM Studio"

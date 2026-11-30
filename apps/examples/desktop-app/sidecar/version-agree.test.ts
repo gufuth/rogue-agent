@@ -6,13 +6,13 @@ const ROOT = join(__dirname, "..");
 const read = (file: string) => readFileSync(join(ROOT, file), "utf8");
 
 describe("one product version everywhere", () => {
-	it("package.json, tauri.conf.json, Cargo.toml and Cargo.lock all say 1.5.1", () => {
+	it("package.json, tauri.conf.json, Cargo.toml and Cargo.lock all say 1.5.2", () => {
 		const pkg = JSON.parse(read("package.json")).version;
 		const tauri = JSON.parse(read("src-tauri/tauri.conf.json")).version;
 		const cargo = /^version\s*=\s*"([^"]+)"/m.exec(read("src-tauri/Cargo.toml"))?.[1];
 		const lock = /name = "cline-app"\r?\nversion = "([^"]+)"/.exec(
 			read("src-tauri/Cargo.lock"),
 		)?.[1];
-		expect([pkg, tauri, cargo, lock]).toEqual(["1.5.1", "1.5.1", "1.5.1", "1.5.1"]);
+		expect([pkg, tauri, cargo, lock]).toEqual(["1.5.2", "1.5.2", "1.5.2", "1.5.2"]);
 	});
 });

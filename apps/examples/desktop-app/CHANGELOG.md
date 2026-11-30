@@ -1,5 +1,11 @@
 # Cline Desktop Changelog
 
+## 1.5.2
+
+- Added a whisper-subtle Rogue Blue radial spotlight behind the Welcome screen hero and composer (clears automatically once a chat starts)
+- Model switcher now automatically checks both LM Studio and Strata live status on open (no background polling while closed)
+- Replaced the standalone sidebar search icon with a Raycast/Linear-style `Search... Ctrl+P` pill button
+
 ## 1.5.1
 
 - Unified model and provider switching into a single `ProviderStatusPill` inside the composer footer (removing the duplicate floating header/welcome pills and legacy split dropdowns)

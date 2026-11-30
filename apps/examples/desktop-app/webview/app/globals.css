@@ -523,6 +523,23 @@ html[data-windows-custom-titlebar] [data-slot="toast-viewport"] {
 	transform: scale(0.94);
 }
 
+/* Whisper-subtle Welcome spotlight (ambient depth on welcome screen only). */
+.ra-welcome-surface > div {
+	background-image: radial-gradient(
+		760px 440px at 50% 34%,
+		color-mix(in srgb, var(--accent-9) 6%, transparent) 0%,
+		transparent 72%
+	);
+}
+.dark .ra-welcome-surface > div {
+	background-image: radial-gradient(
+		780px 460px at 50% 34%,
+		color-mix(in srgb, var(--accent-9) 8%, transparent) 0%,
+		color-mix(in srgb, var(--accent-9) 2.5%, transparent) 42%,
+		transparent 74%
+	);
+}
+
 /*
  * Reduced motion (D7): when Windows "Show animations" is off, nothing in the
  * app moves except the busy spinner, which carries meaning.

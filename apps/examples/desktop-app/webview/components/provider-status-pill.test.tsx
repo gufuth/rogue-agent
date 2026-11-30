@@ -44,7 +44,7 @@ afterEach(() => {
 });
 
 describe("ProviderStatusPill", () => {
-	it("renders Cloud label and does not poll local servers when OpenRouter is active", () => {
+	it("renders Cloud label, stays idle while closed, and checks both local servers when opened", async () => {
 		act(() => {
 			root.render(
 				<ProviderStatusPill
@@ -56,10 +56,19 @@ describe("ProviderStatusPill", () => {
 		});
 		const pill = container.querySelector('[data-testid="provider-status-pill"]');
 		expect(pill?.textContent).toContain("Cloud");
-		act(() => {
+		expect(desktopClient.checkLocalProviderHealth).not.toHaveBeenCalled();
+
+		await act(async () => {
 			pill?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 		});
-		expect(desktopClient.checkLocalProviderHealth).not.toHaveBeenCalled();
+		expect(desktopClient.checkLocalProviderHealth).toHaveBeenCalledWith({
+			providerId: "lmstudio",
+			baseUrl: "http://localhost:1234/v1",
+		});
+		expect(desktopClient.checkLocalProviderHealth).toHaveBeenCalledWith({
+			providerId: "strata",
+			baseUrl: "http://127.0.0.1:8080/v1",
+		});
 	});
 
 	it("switches to LM Studio and automatically unloads VRAM when toggling away", async () => {

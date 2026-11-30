@@ -1019,21 +1019,25 @@ export function AgentSidebar({
 							</Badge>
 						) : null}
 					</div>
-					{!isCollapsed ? (
-						<div className="flex items-center gap-1">
-							<Button
-								aria-label="Search sessions"
-								className="size-8 shrink-0 justify-center px-0"
-								onClick={onOpenSearch}
-								title="Search sessions (Cmd/Ctrl+P)"
-								type="button"
-								variant="sidebarItem"
-							>
-								<Search className="size-4" />
-							</Button>
-						</div>
-					) : null}
 				</div>
+
+				{!isCollapsed ? (
+					<div className="shrink-0 px-2 pb-1">
+						<button
+							aria-label="Search sessions"
+							className="flex h-8 w-full items-center gap-2 rounded-lg border border-sidebar-border/80 bg-background/50 px-2.5 text-xs text-muted-foreground transition-colors hover:border-border hover:bg-surface-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+							onClick={onOpenSearch}
+							title="Search sessions (Ctrl+P)"
+							type="button"
+						>
+							<Search className="size-3.5 shrink-0 opacity-75" />
+							<span className="flex-1 truncate text-left">Search...</span>
+							<kbd className="rounded border border-border/70 bg-surface/60 px-1.5 py-0.5 font-sans text-[10px] font-medium leading-none text-muted-foreground">
+								Ctrl+P
+							</kbd>
+						</button>
+					</div>
+				) : null}
 
 				{!isCollapsed ? (
 					<nav
