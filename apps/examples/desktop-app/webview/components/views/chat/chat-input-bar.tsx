@@ -24,13 +24,16 @@ import {
 	Brain,
 	CircleStop,
 	Cloud,
+	Compass,
 	Cpu,
+	Info,
 	Paperclip,
 	Plus,
 	X,
 } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SpeechInput } from "@/components/ai-elements/speech-input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
 	Select,
 	SelectContent,
@@ -58,6 +61,12 @@ import {
 import {
 	isTernaryBonsaiModel,
 } from "@/lib/local-providers";
+import {
+	type AdvisorOption,
+	adviseModelForTask,
+	lookupModelGuide,
+	MODEL_GUIDE,
+} from "@/lib/model-advisor";
 import {
 	getDefaultProfile,
 	OPENROUTER_PROVIDER_ID,
@@ -1173,6 +1182,85 @@ function ChatInputBarImpl({
 		[promptsInQueue],
 	);
 
+	const [advisorOpen, setAdvisorOpen] = useState(false);
+	const [cheatSheetOpen, setCheatSheetOpen] = useState(false);
+	const [dismissedAdviceKey, setDismissedAdviceKey] = useState<string | null>(
+		null,
+	);
+	const imageCount = useMemo(
+		() => attachments.filter((attachment) => attachment.isImage).length,
+		[attachments],
+	);
+	const fileCount = attachments.length - imageCount;
+	const activeGuide = useMemo(
+		() => lookupModelGuide(provider, model),
+		[provider, model],
+	);
+	const autoAdvice = useMemo(() => {
+		if (isBusy || readOnly || executionTarget === "cloud") return null;
+		return adviseModelForTask({
+			prompt: promptInput,
+			imageCount,
+			fileCount,
+			currentProviderId: provider,
+			currentModelId: model,
+		});
+	}, [
+		executionTarget,
+		fileCount,
+		imageCount,
+		isBusy,
+		model,
+		promptInput,
+		provider,
+		readOnly,
+	]);
+	const autoAdviceKey = autoAdvice
+		? `${autoAdvice.kind}:${provider}:${model}`
+		: null;
+	const activeAdvice = useMemo(() => {
+		if (executionTarget === "cloud" || readOnly) return null;
+		if (advisorOpen) {
+			return adviseModelForTask({
+				prompt: promptInput,
+				imageCount,
+				fileCount,
+				currentProviderId: provider,
+				currentModelId: model,
+				explicit: true,
+			});
+		}
+		if (autoAdvice && autoAdviceKey !== dismissedAdviceKey) {
+			return autoAdvice;
+		}
+		return null;
+	}, [
+		advisorOpen,
+		autoAdvice,
+		autoAdviceKey,
+		dismissedAdviceKey,
+		executionTarget,
+		fileCount,
+		imageCount,
+		model,
+		promptInput,
+		provider,
+		readOnly,
+	]);
+
+	const applyAdvisorOption = useCallback(
+		(option: AdvisorOption) => {
+			if (option.providerId !== provider) {
+				onProviderChange(option.providerId);
+			}
+			onModelChange(option.modelId);
+			setAdvisorOpen(false);
+			setCheatSheetOpen(false);
+			setDismissedAdviceKey(null);
+		},
+		[onModelChange, onProviderChange, provider],
+	);
+
 	return (
 		<AgentComposer variant={variant}>
 			{/* Input area */}
@@ -1184,6 +1272,100 @@ function ChatInputBarImpl({
 					onRemove={onRemovePromptInQueue}
 					onSteer={onSteerPromptInQueue}
 				/>
+				{activeAdvice ? (
+					<div
+						className={cn(
+							"mb-1.5 rounded-md border px-2.5 py-2 text-xs",
+							activeAdvice.kind === "image-mismatch"
+								? "border-[var(--ra-risk)]/45 bg-[var(--ra-risk)]/8"
+								: "border-[var(--accent-7)]/45 bg-[var(--accent-2)]/35",
+						)}
+						data-testid="task-model-advisor"
+					>
+						<div className="flex items-start justify-between gap-2">
+							<span className="font-medium text-foreground">
+								{activeAdvice.headline}
+							</span>
+							<div className="flex shrink-0 items-center gap-1.5">
+								{advisorOpen ? (
+									<button
+										className="text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+										onClick={() => setCheatSheetOpen((open) => !open)}
+										type="button"
+									>
+										{cheatSheetOpen ? "Hide guide" : "All models"}
+									</button>
+								) : null}
+								<button
+									aria-label="Dismiss model suggestion"
+									className="rounded p-0.5 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+									onClick={() => {
+										if (advisorOpen) {
+											setAdvisorOpen(false);
+											setCheatSheetOpen(false);
+										} else if (autoAdviceKey) {
+											setDismissedAdviceKey(autoAdviceKey);
+										}
+									}}
+									type="button"
+								>
+									<X className="size-3" />
+								</button>
+							</div>
+						</div>
+						<div className="mt-1.5 flex flex-wrap gap-1.5">
+							{activeAdvice.options.map((option) => (
+								<button
+									className="flex flex-col rounded border border-border bg-background/80 px-2 py-1 text-left transition-colors hover:border-[var(--accent-7)] hover:bg-surface-hover"
+									key={`${option.providerId}:${option.modelId}`}
+									onClick={() => applyAdvisorOption(option)}
+									title={option.reason}
+									type="button"
+								>
+									<span className="font-medium text-foreground">
+										{option.displayName}{" "}
+										<span className="font-normal text-muted-foreground">
+											· {option.tierLabel}
+										</span>
+									</span>
+									<span className="text-[10px] text-muted-foreground">
+										{option.reason}
+									</span>
+								</button>
+							))}
+						</div>
+						{advisorOpen && cheatSheetOpen ? (
+							<div className="mt-2 grid gap-1 border-t border-border/60 pt-2 sm:grid-cols-2">
+								{MODEL_GUIDE.map((entry) => (
+									<button
+										className="rounded border border-border/70 bg-background/60 px-2 py-1 text-left transition-colors hover:bg-surface-hover"
+										key={entry.id}
+										onClick={() =>
+											applyAdvisorOption({
+												providerId: entry.providerId,
+												modelId: entry.modelId,
+												displayName: entry.shortName,
+												tierLabel: entry.tierLabel,
+												reason: entry.bestFor,
+											})
+										}
+										type="button"
+									>
+										<div className="font-medium text-foreground">
+											{entry.displayName}{" "}
+											<span className="font-normal text-muted-foreground">
+												· {entry.tierLabel}
+											</span>
+										</div>
+										<div className="text-[10px] text-muted-foreground">
+											{entry.bestFor}
+										</div>
+									</button>
+								))}
+							</div>
+						) : null}
+					</div>
+				) : null}
 				<div className="relative">
 					{slashOpen && (
 						<div
@@ -1631,6 +1813,60 @@ function ChatInputBarImpl({
 							provider={provider}
 						/>
 					</div>
+					{executionTarget !== "cloud" ? (
+						<div className="flex shrink-0 items-center gap-0.5">
+							{activeGuide ? (
+								<Popover>
+									<PopoverTrigger asChild>
+										<button
+											aria-label={`About ${activeGuide.displayName}`}
+											className="rounded-md p-1.5 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+											data-testid="active-model-info-button"
+											title={`${activeGuide.displayName}: ${activeGuide.bestFor}`}
+											type="button"
+										>
+											<Info className="size-3" />
+										</button>
+									</PopoverTrigger>
+									<PopoverContent align="start" className="w-72 p-2.5 text-xs">
+										<div className="font-medium text-foreground">
+											{activeGuide.displayName}
+										</div>
+										<div className="text-[11px] text-muted-foreground">
+											{activeGuide.tierLabel}
+										</div>
+										<p className="mt-1.5 text-[11px] text-muted-foreground">
+											<span className="font-medium text-foreground">
+												Good for:{" "}
+											</span>
+											{activeGuide.bestFor}
+										</p>
+										<p className="mt-1 text-[11px] text-muted-foreground">
+											<span className="font-medium text-foreground">
+												Skip for:{" "}
+											</span>
+											{activeGuide.avoidFor}
+										</p>
+									</PopoverContent>
+								</Popover>
+							) : null}
+							<button
+								aria-expanded={advisorOpen}
+								aria-label="Suggest the best model for this task"
+								className={cn(
+									"inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+									advisorOpen && "bg-surface text-foreground",
+								)}
+								data-testid="suggest-model-button"
+								onClick={() => setAdvisorOpen((open) => !open)}
+								title="Suggest the best model for this task"
+								type="button"
+							>
+								<Compass className="size-3" />
+								<span className="hidden sm:inline">Which model?</span>
+							</button>
+						</div>
+					) : null}
 					<Select
 						disabled={cloudSettingsLocked || modelSupportsReasoning !== true}
 						onValueChange={handleEffortChange}

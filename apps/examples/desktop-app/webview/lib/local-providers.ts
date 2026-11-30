@@ -71,7 +71,7 @@ export const CURATED_LOCAL_MODELS: readonly LocalProviderProfile[] = [
 		quantNote:
 			"125B MoE IQ2_XS: hot layers in <=10 GB VRAM, cold experts in 64 GB DDR5-5200. Always use -t 8 (P-cores), never 28.",
 		launchCommand:
-			"strata --model G:\\AI\\Models\\Qwen3.8-Flash-Next-IQ2_XS.gguf --host 127.0.0.1 --port 8080 -t 8 -c 32768 -ctk q8_0 -ctv q8_0 -fa on",
+			"powershell -ExecutionPolicy Bypass -File G:\\AI\\Scripts\\start_strata.ps1",
 	},
 ];
 

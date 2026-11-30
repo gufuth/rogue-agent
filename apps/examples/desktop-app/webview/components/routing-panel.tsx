@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import type { RoutingBanner as RoutingBannerState } from "@/hooks/use-routing-engine";
+import type { AdvisorOption } from "@/lib/model-advisor";
 import type { ModelProfileId } from "@/lib/model-profiles";
 import { RETRY_BUTTON_LABEL } from "@/lib/routing/retry-policy";
 import {
@@ -116,11 +117,13 @@ export function RoutingBanner({
 	banner,
 	onRetry,
 	onTakeOver,
+	onTakeOverOption,
 	onDismiss,
 }: {
 	banner: RoutingBannerState | null;
 	onRetry: () => void;
 	onTakeOver: (profileId: ModelProfileId) => void;
+	onTakeOverOption?: (option: AdvisorOption) => void;
 	onDismiss: () => void;
 }) {
 	if (!banner) return null;
@@ -158,6 +161,25 @@ export function RoutingBanner({
 						Continue with {profile.displayName}
 					</Button>
 				))}
+				{onTakeOverOption
+					? (banner.escalationOptions ?? []).map((option, index) => (
+							<Button
+								className="h-auto min-w-0 max-w-full whitespace-normal py-1.5 text-left"
+								key={`${option.providerId}:${option.modelId}`}
+								onClick={() => onTakeOverOption(option)}
+								size="sm"
+								title={option.reason}
+								type="button"
+								variant={
+									banner.candidates.length === 0 && index === 0
+										? "default"
+										: "secondary"
+								}
+							>
+								Switch to {option.displayName} ({option.tierLabel})
+							</Button>
+						))
+					: null}
 				<Button onClick={onDismiss} size="sm" type="button" variant="ghost">
 					Dismiss
 				</Button>

@@ -30,10 +30,18 @@ import {
 	OPENROUTER_PROVIDER_ID,
 	profileForOpenRouterModelId,
 } from "@/lib/model-profiles";
-import { isLocalProvider } from "@/lib/local-providers";
+import { desktopClient } from "@/lib/desktop-client";
+import { isLocalProvider, LOCAL_PROVIDER_DEFAULTS } from "@/lib/local-providers";
+import {
+	type AdvisorOption,
+	getEscalationOptions,
+	lookupModelGuide,
+} from "@/lib/model-advisor";
 import { classifyRoutingError, describeErrorKind } from "@/lib/routing/error-taxonomy";
 import {
+	buildHandoffPackage,
 	isAppNotePrompt,
+	renderHandoffPrompt,
 	RETRY_CONTINUATION_PROMPT,
 } from "@/lib/routing/handoff";
 import {
@@ -72,6 +80,8 @@ export type RoutingBanner = {
 	/** Same-model resend offered after a transient error. */
 	retry: { delayMs: number } | null;
 	candidates: ModelProfile[];
+	/** Cross-provider or local escalation choices. */
+	escalationOptions?: AdvisorOption[];
 };
 
 type Params = {
@@ -82,6 +92,8 @@ type Params = {
 	lastFinishReason?: string | null;
 	messages: readonly ChatMessage[];
 	config: ChatSessionConfig;
+	contextUsed?: number;
+	contextWindow?: number | null;
 	totalCostUsd: number;
 	/** Part of totalCostUsd priced from the catalog (no OpenRouter figure). */
 	estimatedCostUsd?: number;
@@ -461,6 +473,82 @@ export function useRoutingEngine(params: Params) {
 		[clearRetryTimer, controller, refreshEvents, toHandoffMessages],
 	);
 
+	const takeOverTarget = useCallback(
+		async (
+			option: AdvisorOption,
+			reason: RoutingReason = "manual",
+		) => {
+			const p = paramsRef.current;
+			if (!p.sessionId) return false;
+			const from = currentRef.current;
+			const nextProfileId =
+				option.providerId === OPENROUTER_PROVIDER_ID
+					? (profileForOpenRouterModelId(option.modelId)?.profileId ?? null)
+					: null;
+			const to: ModelRef = {
+				providerId: option.providerId,
+				modelId: option.modelId,
+				profileId: nextProfileId,
+			};
+			clearRetryTimer();
+			const stopGenerationAtSchedule = userStopGenRef.current;
+			if (BUSY.has(p.status)) {
+				internalAbortRef.current = true;
+				await p.abort();
+			}
+			if (userStopGenRef.current !== stopGenerationAtSchedule) {
+				internalAbortRef.current = false;
+				return false;
+			}
+			if (from.providerId === "lmstudio" && option.providerId !== "lmstudio") {
+				void desktopClient.unloadLocalProvider("lmstudio").catch(() => undefined);
+			}
+			const guide = lookupModelGuide(option.providerId, option.modelId);
+			const prompt = renderHandoffPrompt(
+				buildHandoffPackage({
+					messages: toHandoffMessages(),
+					from,
+					to,
+					reason,
+					workspaceRoot: p.config.workspaceRoot,
+					cwd: p.config.cwd,
+					authority: {
+						autoApproveTools: Boolean(p.config.autoApproveTools),
+						mode: p.config.mode,
+					},
+					targetAcceptsImages: guide?.supportsImages,
+				}),
+			);
+			controller.recordUserSwitch(p.sessionId, from, to);
+			refreshEvents();
+			pendingSendRef.current = {
+				prompt,
+				model: option.modelId,
+				stopGeneration: stopGenerationAtSchedule,
+				sessionId: p.sessionId,
+			};
+			setBanner({
+				kind: "info",
+				headline: `Continuing with ${option.displayName} (${option.tierLabel}).`,
+				retry: null,
+				candidates: [],
+			});
+			const nextBaseUrl =
+				option.baseUrl ??
+				(option.providerId === "lmstudio" || option.providerId === "strata"
+					? LOCAL_PROVIDER_DEFAULTS[option.providerId].baseUrl
+					: undefined);
+			p.setConfig((prev) => ({
+				...prev,
+				provider: option.providerId,
+				baseUrl: nextBaseUrl,
+				model: option.modelId,
+			}));
+			return true;
+		},
+		[clearRetryTimer, controller, refreshEvents, toHandoffMessages],
+	);
+
 	// Send the handoff once the session is idle on the new model.
 	const { sendPrompt } = params;
 	useEffect(() => {
@@ -659,8 +747,11 @@ export function useRoutingEngine(params: Params) {
 				headline: describeErrorKind(classified.kind, config.provider),
 				details: failureText,
 				retry: { delayMs: 0 },
-				candidates: [getModelProfile("kimi-main")].filter(
-					(p): p is ModelProfile => Boolean(p),
+				candidates: [],
+				escalationOptions: getEscalationOptions(
+					config.provider,
+					config.model,
+					"failure",
 				),
 			});
 			return;
@@ -717,14 +808,29 @@ export function useRoutingEngine(params: Params) {
 		takeOver,
 	]);
 
-	// Poor progress (case B).
+	// Poor progress (case B) — runs for both OpenRouter and local providers.
 	useEffect(() => {
-		if (!enabled || !sessionId || status !== "running") return;
+		const isLocal = isLocalProvider(config.provider);
+		if ((!enabled && !isLocal) || !sessionId || status !== "running") return;
 		const verdict = detectStall(messages);
 		if (!verdict.stalled) return;
 		const key = `${sessionId}:${lastUser?.id ?? ""}`;
 		if (stallFlaggedRef.current === key) return;
 		stallFlaggedRef.current = key;
+		if (isLocal) {
+			setBanner({
+				kind: "stall",
+				headline: `${verdict.detail} This model is going in circles — switch and hand off this task cleanly:`,
+				retry: null,
+				candidates: [],
+				escalationOptions: getEscalationOptions(
+					config.provider,
+					config.model,
+					"stall",
+				),
+			});
+			return;
+		}
 		const decision = controller.handleStall({
 			sessionId,
 			current: currentRef.current,
@@ -742,6 +848,8 @@ export function useRoutingEngine(params: Params) {
 			void takeOver(decision.target.profileId, "poor_progress", "auto");
 		}
 	}, [
+		config.model,
+		config.provider,
 		controller,
 		enabled,
 		lastUser?.id,
@@ -756,11 +864,26 @@ export function useRoutingEngine(params: Params) {
 	// another model (or switch, only if automatic takeover is on).
 	const mistakeFlaggedRef = useRef<string | null>(null);
 	useEffect(() => {
-		if (!enabled || !sessionId || lastFinishReason !== "mistake_limit") return;
+		const isLocal = isLocalProvider(config.provider);
+		if ((!enabled && !isLocal) || !sessionId || lastFinishReason !== "mistake_limit") return;
 		const key = `${sessionId}:${lastUser?.id ?? ""}`;
 		if (mistakeFlaggedRef.current === key) return;
 		mistakeFlaggedRef.current = key;
 		const detail = "The model stopped after repeated mistakes.";
+		if (isLocal) {
+			setBanner({
+				kind: "stall",
+				headline: `${detail} Hand off this task to a stronger model:`,
+				retry: null,
+				candidates: [],
+				escalationOptions: getEscalationOptions(
+					config.provider,
+					config.model,
+					"stall",
+				),
+			});
+			return;
+		}
 		const decision = controller.handleStall({
 			sessionId,
 			current: currentRef.current,
@@ -777,6 +900,8 @@ export function useRoutingEngine(params: Params) {
 			void takeOver(decision.target.profileId, "poor_progress", "auto");
 		}
 	}, [
+		config.model,
+		config.provider,
 		controller,
 		enabled,
 		lastFinishReason,
@@ -784,6 +909,46 @@ export function useRoutingEngine(params: Params) {
 		refreshEvents,
 		sessionId,
 		takeOver,
+	]);
+
+	// Local context-window pressure watcher (>= 85% of 32K window).
+	const contextFlaggedRef = useRef<string | null>(null);
+	const contextUsed = params.contextUsed ?? 0;
+	const contextWindow = params.contextWindow ?? null;
+	useEffect(() => {
+		if (!sessionId || status !== "running") return;
+		if (!isLocalProvider(config.provider)) return;
+		if (!contextWindow || contextWindow <= 0 || contextUsed <= 0) return;
+		const ratio = contextUsed / contextWindow;
+		if (ratio < 0.85) return;
+		const key = `${sessionId}:${lastUser?.id ?? ""}`;
+		if (contextFlaggedRef.current === key) return;
+		contextFlaggedRef.current = key;
+		const pct = Math.min(99, Math.round(ratio * 100));
+		const windowK = Math.round(contextWindow / 1000);
+		setBanner((cur) =>
+			cur && cur.kind === "failure"
+				? cur
+				: {
+						kind: "stall",
+						headline: `Local memory is ${pct}% full (${windowK}K window). If answers start drifting, hand off cleanly:`,
+						retry: null,
+						candidates: [],
+						escalationOptions: getEscalationOptions(
+							config.provider,
+							config.model,
+							"context",
+						),
+					},
+		);
+	}, [
+		config.model,
+		config.provider,
+		contextUsed,
+		contextWindow,
+		lastUser?.id,
+		sessionId,
+		status,
 	]);
 
 	// Stop: nothing may restart this task (retry, fallback or takeover).
@@ -946,6 +1111,23 @@ export function useRoutingEngine(params: Params) {
 	const continueWithAnotherModel = useCallback(async () => {
 		const p = paramsRef.current;
 		if (!p.sessionId) return false;
+		if (isLocalProvider(p.config.provider)) {
+			const options = getEscalationOptions(
+				p.config.provider,
+				p.config.model,
+				"stall",
+			);
+			const target = options[0];
+			if (!target) return false;
+			setBanner({
+				kind: "declined",
+				headline: "Hand off this local task cleanly to another model:",
+				retry: null,
+				candidates: [],
+				escalationOptions: options,
+			});
+			return true;
+		}
 		const decision = controller.handleDecline({
 			sessionId: p.sessionId,
 			current: currentRef.current,
@@ -1008,7 +1190,10 @@ export function useRoutingEngine(params: Params) {
 	}, [messages]);
 	/** Show the takeover button on a finished answer, never while a turn runs. */
 	const canContinueElsewhere =
-		enabled && Boolean(sessionId) && lastIsAssistant && !BUSY.has(status);
+		(enabled || isLocalProvider(config.provider)) &&
+		Boolean(sessionId) &&
+		lastIsAssistant &&
+		!BUSY.has(status);
 
 	const dailyLimit = settings.dailySpendLimitUsd;
 	const spendBlocked =
@@ -1028,6 +1213,7 @@ export function useRoutingEngine(params: Params) {
 		spendGateBlocks,
 		spendHistoryNotSaved,
 		takeOver,
+		takeOverTarget,
 		retryNow,
 		offerContinue,
 		continueWithAnotherModel,

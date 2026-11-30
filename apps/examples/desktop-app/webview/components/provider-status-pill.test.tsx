@@ -116,4 +116,60 @@ describe("ProviderStatusPill", () => {
 		});
 		expect(desktopClient.unloadLocalProvider).toHaveBeenCalledWith("lmstudio");
 	});
+
+	it("expands info markers with plain-English guidance and resolves live LM Studio IDs", async () => {
+		const onSelectProvider = vi.fn();
+		vi.mocked(desktopClient.checkLocalProviderHealth).mockResolvedValue({
+			providerId: "lmstudio",
+			baseUrl: "http://localhost:1234/v1",
+			online: true,
+			latencyMs: 9,
+			models: [
+				{
+					id: "gemma-4-12b-it-qat",
+					contextLength: 32768,
+					loaded: true,
+				},
+			],
+		});
+
+		await act(async () => {
+			root.render(
+				<ProviderStatusPill
+					modelId="gemma-4-12b-it-qat"
+					onSelectProvider={onSelectProvider}
+					providerId="lmstudio"
+				/>,
+			);
+		});
+
+		const pill = container.querySelector('[data-testid="provider-status-pill"]');
+		await act(async () => {
+			pill?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		});
+
+		const infoBtn = document.body.querySelector(
+			'[data-testid="model-info-toggle-gemma-4-12b"]',
+		);
+		expect(infoBtn).toBeTruthy();
+		act(() => {
+			infoBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		});
+		const infoCard = document.body.querySelector(
+			'[data-testid="model-info-card-gemma-4-12b"]',
+		);
+		expect(infoCard?.textContent).toContain("Good for:");
+		expect(infoCard?.textContent).toContain("Skip for:");
+
+		const gemmaBtn = Array.from(document.body.querySelectorAll("button")).find((btn) =>
+			btn.textContent?.includes("Gemma 4 12B Unified"),
+		);
+		act(() => {
+			gemmaBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		});
+		expect(onSelectProvider).toHaveBeenCalledWith(
+			"lmstudio",
+			"gemma-4-12b-it-qat",
+		);
+	});
 });

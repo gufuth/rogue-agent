@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, Cpu, Globe, RefreshCw, Trash2 } from "lucide-react";
+import { Check, Copy, Cpu, Globe, Info, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -11,6 +11,11 @@ import {
 	LOCAL_PROVIDER_DEFAULTS,
 	type LocalProviderId,
 } from "@/lib/local-providers";
+import {
+	lookupModelGuide,
+	MODEL_GUIDE,
+	matchLiveLocalModelId,
+} from "@/lib/model-advisor";
 import { getDefaultProfile, OPENROUTER_PROVIDER_ID } from "@/lib/model-profiles";
 import { cn } from "@/lib/utils";
 
@@ -62,9 +67,13 @@ export function ProviderStatusPill({
 	const [unloading, setUnloading] = useState(false);
 	const [unloadNotice, setUnloadNotice] = useState<string | null>(null);
 	const [copiedCmd, setCopiedCmd] = useState(false);
+	const [expandedInfoId, setExpandedInfoId] = useState<string | null>(null);
 	const [healthByProvider, setHealthByProvider] = useState<
 		Partial<Record<LocalProviderId, HealthState>>
 	>({});
+	const cloudModels = MODEL_GUIDE.filter(
+		(entry) => entry.providerId === OPENROUTER_PROVIDER_ID,
+	);
 
 	const activeLocal = isLocalProvider(providerId);
 	const normalizedProvider = providerId.trim().toLowerCase();
@@ -212,36 +221,111 @@ export function ProviderStatusPill({
 
 				<div className="mt-2 space-y-1.5">
 					{/* Provider 1: OpenRouter */}
-					<button
+					<div
 						className={cn(
-							"flex w-full items-center justify-between rounded-md border px-2.5 py-2 text-left text-xs transition-colors",
+							"rounded-md border p-2 text-xs transition-colors",
 							normalizedProvider === OPENROUTER_PROVIDER_ID
 								? "border-[var(--accent-7)] bg-[var(--accent-2)] text-foreground"
-								: "border-border bg-background/50 text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+								: "border-border bg-background/50 text-muted-foreground",
 						)}
-						onClick={() =>
-							void handleSwitch(
-								OPENROUTER_PROVIDER_ID,
-								getDefaultProfile().openRouterModelId,
-							)
-						}
-						type="button"
 					>
-						<div className="flex items-center gap-2">
-							<Globe className="size-3.5 text-[var(--accent-11)]" />
-							<div>
-								<div className="font-medium text-foreground">
-									Cloud · OpenRouter
-								</div>
-								<div className="text-[11px] text-muted-foreground">
-									Online · Best quality, uses your API balance
+						<button
+							className="flex w-full items-center justify-between text-left hover:text-foreground"
+							onClick={() =>
+								void handleSwitch(
+									OPENROUTER_PROVIDER_ID,
+									getDefaultProfile().openRouterModelId,
+								)
+							}
+							type="button"
+						>
+							<div className="flex items-center gap-2">
+								<Globe className="size-3.5 text-[var(--accent-11)]" />
+								<div>
+									<div className="font-medium text-foreground">
+										Cloud · OpenRouter
+									</div>
+									<div className="text-[11px] text-muted-foreground">
+										Online · Best quality, uses your API balance
+									</div>
 								</div>
 							</div>
+							{normalizedProvider === OPENROUTER_PROVIDER_ID ? (
+								<Check className="size-3.5 text-[var(--accent-11)]" />
+							) : null}
+						</button>
+
+						<div className="mt-1.5 space-y-1">
+							{cloudModels.map((entry) => {
+								const infoOpen = expandedInfoId === entry.id;
+								const isSelected =
+									normalizedProvider === OPENROUTER_PROVIDER_ID &&
+									modelId === entry.modelId;
+								return (
+									<div key={entry.id}>
+										<div className="flex items-center gap-1">
+											<button
+												className={cn(
+													"flex min-w-0 flex-1 items-center justify-between gap-2 rounded px-1.5 py-1 text-left transition-colors hover:bg-surface-hover",
+													isSelected && "bg-surface",
+												)}
+												onClick={() =>
+													void handleSwitch(
+														OPENROUTER_PROVIDER_ID,
+														entry.modelId,
+													)
+												}
+												title={`${entry.bestFor} Skip: ${entry.avoidFor}`}
+												type="button"
+											>
+												<span className="truncate font-medium text-foreground">
+													{entry.displayName}
+												</span>
+												<span className="shrink-0 text-[10px] text-muted-foreground">
+													{entry.costLabel}
+												</span>
+											</button>
+											<button
+												aria-expanded={infoOpen}
+												aria-label={`About ${entry.displayName}`}
+												className={cn(
+													"shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground",
+													infoOpen && "bg-surface text-foreground",
+												)}
+												data-testid={`model-info-toggle-${entry.id}`}
+												onClick={() =>
+													setExpandedInfoId(infoOpen ? null : entry.id)
+												}
+												title="What this model is good for"
+												type="button"
+											>
+												<Info className="size-3" />
+											</button>
+										</div>
+										{infoOpen ? (
+											<div
+												className="mt-1 rounded border border-border bg-background/80 px-2 py-1.5 text-[11px] leading-snug text-muted-foreground"
+												data-testid={`model-info-card-${entry.id}`}
+											>
+												<p>
+													<span className="font-medium text-foreground">
+														Good for:{" "}
+													</span>
+													{entry.bestFor}
+												</p>
+												<p className="mt-0.5">
+													<span className="font-medium text-foreground">
+														Skip for:{" "}
+													</span>
+													{entry.avoidFor}
+												</p>
+											</div>
+										) : null}
+									</div>
+								);
+							})}
 						</div>
-						{normalizedProvider === OPENROUTER_PROVIDER_ID ? (
-							<Check className="size-3.5 text-[var(--accent-11)]" />
-						) : null}
-					</button>
+					</div>
 
 					{/* Provider 2 & 3: LM Studio and Strata */}
 					{(["lmstudio", "strata"] as const).map((localId) => {
@@ -327,36 +411,93 @@ export function ProviderStatusPill({
 
 								<div className="mt-1.5 space-y-1">
 									{curated.map((preset) => {
-										const liveMatch = discovered.find((d) => d.id === preset.modelId);
+										const liveId = matchLiveLocalModelId(
+											preset.modelId,
+											discovered,
+										);
+										const liveMatch = liveId
+											? discovered.find((d) => d.id === liveId)
+											: undefined;
+										const targetModelId = liveMatch?.id ?? preset.modelId;
+										const guide = lookupModelGuide(localId, preset.modelId);
+										const infoKey = guide?.id ?? preset.modelId;
+										const infoOpen = expandedInfoId === infoKey;
+										const selectedGuide =
+											isActive &&
+											(modelId === targetModelId ||
+												modelId === preset.modelId ||
+												(guide?.matchPattern.test(modelId) ?? false));
 										return (
-											<button
-												className={cn(
-													"flex w-full flex-col rounded px-1.5 py-1 text-left transition-colors hover:bg-surface-hover",
-													isActive && modelId === preset.modelId && "bg-surface",
-												)}
-												key={preset.modelId}
-												onClick={() => void handleSwitch(localId, preset.modelId)}
-												title={preset.quantNote}
-												type="button"
-											>
-												<div className="flex items-center justify-between gap-2">
-													<span className="font-medium text-foreground">
-														{preset.displayName}
-													</span>
-													{liveMatch?.loaded === true ? (
-														<span className="text-[10px] text-calm-done">
-															Loaded
+											<div key={preset.modelId}>
+												<div className="flex items-center gap-1">
+													<button
+														className={cn(
+															"flex min-w-0 flex-1 flex-col rounded px-1.5 py-1 text-left transition-colors hover:bg-surface-hover",
+															selectedGuide && "bg-surface",
+														)}
+														onClick={() =>
+															void handleSwitch(localId, targetModelId)
+														}
+														title={preset.quantNote}
+														type="button"
+													>
+														<div className="flex items-center justify-between gap-2">
+															<span className="truncate font-medium text-foreground">
+																{preset.displayName}
+															</span>
+															{liveMatch?.loaded === true ? (
+																<span className="shrink-0 text-[10px] text-calm-done">
+																	Loaded
+																</span>
+															) : liveMatch?.loaded === false ? (
+																<span className="shrink-0 text-[10px] text-muted-foreground">
+																	Ready
+																</span>
+															) : null}
+														</div>
+														<span className="truncate text-[10px] text-muted-foreground">
+															{preset.badge}
 														</span>
-													) : liveMatch?.loaded === false ? (
-														<span className="text-[10px] text-muted-foreground">
-															Ready
-														</span>
+													</button>
+													{guide ? (
+														<button
+															aria-expanded={infoOpen}
+															aria-label={`About ${preset.displayName}`}
+															className={cn(
+																"shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground",
+																infoOpen && "bg-surface text-foreground",
+															)}
+															data-testid={`model-info-toggle-${infoKey}`}
+															onClick={() =>
+																setExpandedInfoId(infoOpen ? null : infoKey)
+															}
+															title="What this model is good for"
+															type="button"
+														>
+															<Info className="size-3" />
+														</button>
 													) : null}
 												</div>
-												<span className="text-[10px] text-muted-foreground">
-													{preset.badge}
-												</span>
-											</button>
+												{guide && infoOpen ? (
+													<div
+														className="mt-1 rounded border border-border bg-background/80 px-2 py-1.5 text-[11px] leading-snug text-muted-foreground"
+														data-testid={`model-info-card-${infoKey}`}
+													>
+														<p>
+															<span className="font-medium text-foreground">
+																Good for:{" "}
+															</span>
+															{guide.bestFor}
+														</p>
+														<p className="mt-0.5">
+															<span className="font-medium text-foreground">
+																Skip for:{" "}
+															</span>
+															{guide.avoidFor}
+														</p>
+													</div>
+												) : null}
+											</div>
 										);
 									})}
 								</div>

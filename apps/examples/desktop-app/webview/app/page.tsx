@@ -1395,6 +1395,9 @@ function ChatThreadPane({
 	} = useChatSession(environmentId);
 	// Counts the user's own Stop presses so a pending model takeover can be cancelled (wave 14, item 3).
 	const [userStopGeneration, setUserStopGeneration] = useState(0);
+	const [localModelContextWindow, setLocalModelContextWindow] = useState<
+		number | undefined
+	>(undefined);
 	const routing = useRoutingEngine({
 		sessionId,
 		status,
@@ -1403,6 +1406,10 @@ function ChatThreadPane({
 		providerSignals,
 		messages,
 		config,
+		contextUsed: summary.tokensIn + summary.tokensOut,
+		contextWindow:
+			localModelContextWindow ??
+			(isLocalProvider(config.provider) ? 32_768 : null),
 		totalCostUsd: summary.totalCostUsd,
 		estimatedCostUsd: summary.estimatedCostUsd,
 		hydrating: isHydratingSession,
@@ -1744,9 +1751,6 @@ function ChatThreadPane({
 		});
 	}, [loadProviderCredentials]);
 
-	const [localModelContextWindow, setLocalModelContextWindow] = useState<
-		number | undefined
-	>(undefined);
 	const modelContextWindow =
 		isLocalProvider(config.provider) && localModelContextWindow
 			? localModelContextWindow
@@ -3003,6 +3007,7 @@ function ChatThreadPane({
 				onDismiss={routing.dismissBanner}
 				onRetry={() => void routing.retryNow()}
 				onTakeOver={(profileId) => void routing.takeOver(profileId)}
+				onTakeOverOption={(option) => void routing.takeOverTarget(option)}
 			/>
 			<RoutingFooterRow
 				hasContent={!paneVisible && routing.events.length > 0}
