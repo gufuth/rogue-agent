@@ -886,7 +886,9 @@ class DesktopClient {
 		models: Array<{ id: string; contextLength?: number; loaded?: boolean; quantization?: string }>;
 		error?: string;
 	}> {
-		return await this.invoke("start_local_provider", { providerId });
+		const timeoutMs =
+			providerId.trim().toLowerCase() === "strata" ? 210_000 : 30_000;
+		return await this.invoke("start_local_provider", { providerId }, { timeoutMs });
 	}
 
 	async stopLocalProvider(providerId: string): Promise<{

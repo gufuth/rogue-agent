@@ -1,5 +1,11 @@
 # Cline Desktop Changelog
 
+## 1.5.4
+
+- Increased Strata cold-start timeout to 3 minutes (with a 210s RPC budget) so the 68 GB Qwen3.8-Flash-Next model finishes loading cleanly on 1-click Start
+- Added a live elapsed-seconds loading indicator (`Loading 68 GB model into RAM & GPU…`) and real launcher stderr capture
+- Extended LM Studio VRAM unload timeout to 15s for reliable GPU release before starting Strata
+
 ## 1.5.3
 
 - Added 1-click and automatic start/stop for LM Studio and Strata directly from the model switcher (removing manual command-copy boxes and keeping VRAM safe across switches)

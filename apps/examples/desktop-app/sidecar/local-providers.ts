@@ -238,7 +238,7 @@ export async function unloadLocalProvider(input: {
 			reason: "Only LM Studio supports CLI VRAM unloading.",
 		};
 	}
-	const result = await runExecFile(resolveLmsBinary(), ["unload", "--all"], 5_000);
+	const result = await runExecFile(resolveLmsBinary(), ["unload", "--all"], 15_000);
 	if (!result.ok) {
 		if (result.error?.code === "ENOENT") {
 			return {
@@ -297,20 +297,57 @@ export async function startLocalProvider(input: {
 			};
 		}
 		await unloadLocalProvider({ providerId: "lmstudio" }).catch(() => undefined);
+		await sleep(500);
+
+		const recentLines: string[] = [];
+		const pushOutput = (chunk: Buffer | string) => {
+			for (const raw of String(chunk).split(/\r?\n/)) {
+				const line = raw.trim();
+				if (line) {
+					recentLines.push(line);
+					if (recentLines.length > 10) recentLines.shift();
+				}
+			}
+		};
+
+		let exited = false;
+		let exitCode: number | null = null;
 		const child = spawn(
 			"powershell.exe",
 			["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", STRATA_START_SCRIPT],
-			{ detached: true, stdio: "ignore", windowsHide: true },
+			{ stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
 		);
-		child.unref();
+		child.stdout?.on("data", pushOutput);
+		child.stderr?.on("data", pushOutput);
+		child.once("exit", (code) => {
+			exited = true;
+			exitCode = code;
+		});
+		child.once("error", (err) => {
+			exited = true;
+			exitCode = 1;
+			pushOutput(err.message);
+		});
 
-		const deadline = Date.now() + 45_000;
+		const deadline = Date.now() + 180_000;
 		while (Date.now() < deadline) {
 			const health = await checkLocalProviderHealth({ providerId: "strata" });
 			if (health.online) {
 				return { ok: true, ...health };
 			}
-			await sleep(1_000);
+			if (exited && exitCode !== 0 && exitCode !== null) {
+				return {
+					ok: false,
+					online: false,
+					providerId: "strata",
+					baseUrl: DEFAULT_BASE_URLS.strata,
+					models: [],
+					error:
+						recentLines.at(-1) ||
+						`Strata launcher exited with code ${exitCode}.`,
+				};
+			}
+			await sleep(1_500);
 		}
 		const finalHealth = await checkLocalProviderHealth({ providerId: "strata" });
 		return {
@@ -318,7 +355,7 @@ export async function startLocalProvider(input: {
 			...finalHealth,
 			error: finalHealth.online
 				? undefined
-				: finalHealth.error || "Strata did not respond on 127.0.0.1:8080.",
+				: "Strata is still loading the 68 GB model — wait a moment and click Refresh.",
 		};
 	}
 

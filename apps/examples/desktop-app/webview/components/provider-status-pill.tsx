@@ -77,6 +77,7 @@ export function ProviderStatusPill({
 	const [checking, setChecking] = useState<Partial<Record<LocalProviderId, boolean>>>({});
 	const [unloading, setUnloading] = useState(false);
 	const [startingProvider, setStartingProvider] = useState<LocalProviderId | null>(null);
+	const [startingElapsedSec, setStartingElapsedSec] = useState(0);
 	const [stoppingProvider, setStoppingProvider] = useState<LocalProviderId | null>(null);
 	const [actionError, setActionError] = useState<Partial<Record<LocalProviderId, string>>>({});
 	const [unloadNotice, setUnloadNotice] = useState<string | null>(null);
@@ -142,6 +143,18 @@ export function ProviderStatusPill({
 		void checkHealth("lmstudio");
 		void checkHealth("strata");
 	}, [open, checkHealth]);
+
+	useEffect(() => {
+		if (!startingProvider) {
+			setStartingElapsedSec(0);
+			return;
+		}
+		setStartingElapsedSec(0);
+		const timer = window.setInterval(() => {
+			setStartingElapsedSec((prev) => prev + 1);
+		}, 1000);
+		return () => window.clearInterval(timer);
+	}, [startingProvider]);
 
 	const handleStartLocal = useCallback(
 		async (
@@ -306,7 +319,10 @@ export function ProviderStatusPill({
 						{providerShortLabel(providerId)}
 					</span>
 					<span className="hidden truncate opacity-80 sm:inline">
-						· {isStartingActive ? "Starting…" : activeModelDisplayName(providerId, modelId)}
+						·{" "}
+						{isStartingActive
+							? `Starting… ${startingElapsedSec}s`
+							: activeModelDisplayName(providerId, modelId)}
 					</span>
 					<ChevronDown className="size-3 shrink-0 opacity-65" />
 				</Button>
@@ -682,6 +698,11 @@ export function ProviderStatusPill({
 									</div>
 								) : null}
 
+								{startingProvider === "strata" && localId === "strata" ? (
+									<p className="mt-1.5 text-[11px] text-[var(--accent-11)]">
+										Loading 68 GB model into RAM & GPU (~1–2 min)… {startingElapsedSec}s
+									</p>
+								) : null}
 								{actionError[localId] ? (
 									<p className="mt-1.5 text-[11px] text-[var(--ra-risk)]">
 										{actionError[localId]}
