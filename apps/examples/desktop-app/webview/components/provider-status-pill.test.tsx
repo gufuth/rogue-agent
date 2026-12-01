@@ -246,6 +246,17 @@ describe("ProviderStatusPill", () => {
 		expect(desktopClient.startLocalProvider).toHaveBeenCalledWith("lmstudio");
 
 		vi.mocked(desktopClient.startLocalProvider).mockClear();
+		const onLocalContextWindow = vi.fn();
+		await act(async () => {
+			root.render(
+				<ProviderStatusPill
+					modelId="deepseek/deepseek-v4.1-flash"
+					onLocalContextWindow={onLocalContextWindow}
+					onSelectProvider={onSelectProvider}
+					providerId="openrouter"
+				/>,
+			);
+		});
 		const strataCardBtn = Array.from(document.body.querySelectorAll("button")).find((btn) =>
 			btn.textContent?.includes("Local Heavy · Strata"),
 		);
@@ -253,6 +264,7 @@ describe("ProviderStatusPill", () => {
 			strataCardBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 		});
 		expect(desktopClient.startLocalProvider).toHaveBeenCalledWith("strata");
+		expect(onLocalContextWindow).toHaveBeenCalledWith(32768);
 
 		await act(async () => {
 			root.render(

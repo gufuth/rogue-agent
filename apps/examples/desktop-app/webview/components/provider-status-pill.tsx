@@ -4,6 +4,7 @@ import { Check, ChevronDown, Cpu, Globe, Info, Loader2, Play, RefreshCw, Square,
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { toast } from "@/hooks/use-toast";
 import { desktopClient } from "@/lib/desktop-client";
 import {
 	CURATED_LOCAL_MODELS,
@@ -143,7 +144,10 @@ export function ProviderStatusPill({
 	}, [open, checkHealth]);
 
 	const handleStartLocal = useCallback(
-		async (target: LocalProviderId) => {
+		async (
+			target: LocalProviderId,
+			options?: { targetModelId?: string; isSwitchingToTarget?: boolean },
+		) => {
 			setStartingProvider(target);
 			setUnloadNotice(null);
 			setActionError((prev) => ({ ...prev, [target]: undefined }));
@@ -159,22 +163,40 @@ export function ProviderStatusPill({
 						checkedAt: Date.now(),
 					},
 				}));
-				if (res.online && target === normalizedProvider && onLocalContextWindow) {
+				if (
+					res.online &&
+					(options?.isSwitchingToTarget || target === normalizedProvider) &&
+					onLocalContextWindow
+				) {
+					const preferredId = options?.targetModelId ?? modelId;
 					const matched =
-						(res.models ?? []).find((m) => m.id === modelId) ?? res.models?.[0];
+						(res.models ?? []).find((m) => m.id === preferredId) ??
+						res.models?.[0];
 					onLocalContextWindow(matched?.contextLength);
 				}
 				if (!res.online) {
+					const msg =
+						res.error ||
+						`Could not start ${LOCAL_PROVIDER_DEFAULTS[target].shortLabel}.`;
 					setActionError((prev) => ({
 						...prev,
-						[target]: res.error || `Could not start ${LOCAL_PROVIDER_DEFAULTS[target].shortLabel}.`,
+						[target]: msg,
 					}));
+					toast({
+						title: `Could not start ${LOCAL_PROVIDER_DEFAULTS[target].shortLabel}`,
+						description: msg,
+					});
 				}
 			} catch (error) {
+				const msg = error instanceof Error ? error.message : String(error);
 				setActionError((prev) => ({
 					...prev,
-					[target]: error instanceof Error ? error.message : String(error),
+					[target]: msg,
 				}));
+				toast({
+					title: `Could not start ${LOCAL_PROVIDER_DEFAULTS[target].shortLabel}`,
+					description: msg,
+				});
 			} finally {
 				setStartingProvider((prev) => (prev === target ? null : prev));
 			}
@@ -220,7 +242,10 @@ export function ProviderStatusPill({
 			if (healthByProvider[nextProvider]?.online) {
 				void checkHealth(nextProvider);
 			} else {
-				void handleStartLocal(nextProvider);
+				void handleStartLocal(nextProvider, {
+					targetModelId: nextModel,
+					isSwitchingToTarget: true,
+				});
 			}
 		}
 		setOpen(false);

@@ -21,10 +21,7 @@ import {
 	ChatMessageImageSchema,
 } from "@/lib/chat-schema";
 import { appendCappedCommandOutput } from "@/lib/command-output";
-import {
-	commandHint,
-	describeCommandsPlain,
-} from "@/lib/command-plain";
+import { describeCommandsPlain } from "@/lib/command-plain";
 import { requestSendPrompt, TRY_TO_FIX_MESSAGE } from "@/lib/send-prompt-event";
 import { failedRowLabel } from "@/lib/failed-label";
 import { requestOpenChanges } from "@/lib/open-changes";
