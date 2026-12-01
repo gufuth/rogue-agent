@@ -58,10 +58,10 @@ export const MODEL_GUIDE: readonly ModelGuideEntry[] = [
 		costLabel: "Free",
 		supportsImages: false,
 		bestFor:
-			"Tough offline architecture, hard debugging, and deep reasoning without cloud.",
+			"Rare offline-only architecture or hard debugging when you have no internet.",
 		avoidFor:
-			"Quick one-liners (slower startup) or screenshots.",
-		notes: "Splits across RTX 4070 SUPER + 64 GB RAM (8 P-cores).",
+			"Everyday use or multitasking — uses ~68 GB across RAM & GPU, so you'll likely need to close every other program on your PC first (~1–2 min to load).",
+		notes: "Uses almost all of your 64 GB RAM + RTX 4070 SUPER. Close browsers, games, and heavy apps before starting.",
 		matchPattern: /qwen\s*3\.?8[-_ ]?flash[-_ ]?next|iq2_xs/i,
 	},
 	{
@@ -259,7 +259,7 @@ export function adviseModelForTask(input: {
 			headline:
 				"Big multi-file job — may crowd Local Fast's 32K window. Stronger fits:",
 			options: buildOptions([
-				["qwen3.8-strata", "Best offline 125B model for deep architecture."],
+				["qwen3.8-strata", "Rare offline 125B option — close other apps on your PC first (~68 GB)."],
 				["qwen-coder-next", "Built for multi-file refactors (cheap cloud)."],
 				["deepseek-flash", "Fast everyday cloud fallback with long context."],
 			]),
@@ -342,7 +342,7 @@ export function adviseModelForTask(input: {
 			kind: "explicit",
 			headline: "Recommended for multi-file or architecture work:",
 			options: buildOptions([
-				["qwen3.8-strata", "Best local: 125B deep reasoning offline."],
+				["qwen3.8-strata", "Rare offline 125B option — close other apps on your PC first (~68 GB)."],
 				["qwen-coder-next", "Best cloud coder for large refactors."],
 				["kimi-k3.1-pro", "Best cloud if coordinating lots of tools."],
 			]),
@@ -356,7 +356,7 @@ export function adviseModelForTask(input: {
 			options: buildOptions([
 				["kimi-k3.1-pro", "Best cloud: steadiest across many tools."],
 				["deepseek-flash", "Cheaper cloud option for moderate tool use."],
-				["qwen3.8-strata", "Best offline option (Local Heavy)."],
+				["qwen3.8-strata", "Rare offline option (close other apps first, ~68 GB)."],
 			]),
 		};
 	}
@@ -367,7 +367,7 @@ export function adviseModelForTask(input: {
 		options: buildOptions([
 			["bonsai-2.5", "Best local: fast everyday coding & chat (free on GPU)."],
 			["deepseek-flash", "Best cloud: cheap all-rounder with long context."],
-			["qwen3.8-strata", "Heavy local: 125B offline power when Bonsai isn't enough."],
+			["qwen3.8-strata", "Rare offline 125B backup — close other apps on your PC first (~68 GB)."],
 		]),
 	};
 }
@@ -385,11 +385,11 @@ export function getEscalationOptions(
 			return buildOptions([
 				["deepseek-flash", "Cloud long context + fast continuation."],
 				["qwen-coder-next", "Cloud coding specialist with large context."],
-				["qwen3.8-strata", "Local Heavy 125B (still 32K context, stronger reasoning)."],
+				["qwen3.8-strata", "Rare offline 125B backup (32K context — close other apps first)."],
 			]);
 		}
 		return buildOptions([
-			["qwen3.8-strata", "Step up to Local Heavy (125B) while staying offline."],
+			["qwen3.8-strata", "Rare offline 125B step-up — close other apps on your PC first (~68 GB)."],
 			["deepseek-flash", "Fast cloud fallback to finish the job."],
 			["qwen-coder-next", "Cloud coding specialist for stubborn edits."],
 		]);

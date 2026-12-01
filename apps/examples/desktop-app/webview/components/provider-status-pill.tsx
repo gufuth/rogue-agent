@@ -477,7 +477,7 @@ export function ProviderStatusPill({
 						const subtitle =
 							localId === "lmstudio"
 								? "Your graphics card · Free & private"
-								: "Graphics card + 64 GB RAM · Giant 125B";
+								: "Rare offline use · Close other apps first";
 						return (
 							<div
 								className={cn(
@@ -534,6 +534,11 @@ export function ProviderStatusPill({
 												disabled={startingProvider === localId}
 												onClick={() => void handleStartLocal(localId)}
 												size="sm"
+												title={
+													localId === "strata"
+														? "Close other programs on your PC first — loads a 68 GB model (~1–2 min)"
+														: "Start LM Studio local server"
+												}
 												type="button"
 												variant="secondary"
 											>
@@ -698,6 +703,11 @@ export function ProviderStatusPill({
 									</div>
 								) : null}
 
+								{localId === "strata" && startingProvider !== "strata" ? (
+									<p className="mt-1.5 text-[10px] leading-snug text-muted-foreground">
+										Rare offline use (~68 GB). Close browsers, games, and other apps before starting (~1–2 min to load).
+									</p>
+								) : null}
 								{startingProvider === "strata" && localId === "strata" ? (
 									<p className="mt-1.5 text-[11px] text-[var(--accent-11)]">
 										Loading 68 GB model into RAM & GPU (~1–2 min)… {startingElapsedSec}s

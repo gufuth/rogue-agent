@@ -5,6 +5,7 @@
 - Increased Strata cold-start timeout to 3 minutes (with a 210s RPC budget) so the 68 GB Qwen3.8-Flash-Next model finishes loading cleanly on 1-click Start
 - Added a live elapsed-seconds loading indicator (`Loading 68 GB model into RAM & GPU…`) and real launcher stderr capture
 - Extended LM Studio VRAM unload timeout to 15s for reliable GPU release before starting Strata
+- Added a clear "rare offline use — close other apps first" warning for Local Heavy · Strata in the model switcher and Model Guide
 
 ## 1.5.3
 
