@@ -630,12 +630,10 @@ describe("ChatMessages tool disclosures", () => {
 			},
 		]);
 
-		// One plain sentence, with the raw command only as a small muted hint.
+		// One plain sentence without inline raw command clutter; exact command stays in Technical details.
 		const row = container.querySelector('[data-testid="command-row"]');
 		expect(row?.textContent).toContain("Ran the tests");
-		expect(
-			container.querySelector('[data-testid="command-hint"]')?.textContent,
-		).toBe("bun run test");
+		expect(container.querySelector('[data-testid="command-hint"]')).toBeNull();
 		// The command and its output live in a CLOSED "Technical details" toggle
 		// inside the row, which is itself closed until asked for.
 		await act(async () =>
@@ -646,6 +644,7 @@ describe("ChatMessages tool disclosures", () => {
 		);
 		expect(tech?.open).toBe(false);
 		expect(tech?.textContent).toContain("Technical details");
+		expect(tech?.textContent).toContain("bun run test");
 		expect(tech?.textContent).toContain("45 tests passed");
 	});
 

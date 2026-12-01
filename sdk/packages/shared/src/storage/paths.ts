@@ -509,11 +509,6 @@ export function resolveSkillsConfigSearchPaths(
 	return dedupePaths([
 		...getWorkspaceSkillDirectories(workspacePath),
 		join(resolveClineDir(), SKILLS_CONFIG_DIRECTORY_NAME),
-		join(
-			HOME_DIR,
-			LEGACY_AGENT_SKILLS_CONFIG_DIR,
-			SKILLS_CONFIG_DIRECTORY_NAME,
-		),
 	]);
 }
 

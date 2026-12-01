@@ -10,7 +10,12 @@ import {
 	statSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { checkLocalProviderHealth, unloadLocalProvider } from "./local-providers";
+import {
+	checkLocalProviderHealth,
+	startLocalProvider,
+	stopLocalProvider,
+	unloadLocalProvider,
+} from "./local-providers";
 import { checkProviderKey } from "./provider-key-check";
 import {
 	basename,
@@ -4093,6 +4098,20 @@ export async function handleCommand(
 	if (command === "unload_local_provider") {
 		const providerId = String(args?.providerId ?? "lmstudio").trim();
 		return await unloadLocalProvider({ providerId });
+	}
+	if (command === "start_local_provider") {
+		const providerId = String(args?.providerId ?? "").trim();
+		if (!providerId) {
+			throw new Error("providerId is required");
+		}
+		return await startLocalProvider({ providerId });
+	}
+	if (command === "stop_local_provider") {
+		const providerId = String(args?.providerId ?? "").trim();
+		if (!providerId) {
+			throw new Error("providerId is required");
+		}
+		return await stopLocalProvider({ providerId });
 	}
 	if (command === "restart_mcp_server") {
 		const name = String(args?.name ?? "").trim();

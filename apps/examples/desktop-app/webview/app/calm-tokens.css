@@ -186,11 +186,19 @@
 }
 .cline-message-scroller-button.cline-message-scroller-button {
 	inset-inline-start: auto;
-	inset-inline-end: 0.75rem;
-	bottom: 0.75rem;
+	inset-inline-end: 1rem;
+	bottom: 1rem;
 	transform: none;
-	width: 2rem;
 	height: 2rem;
+}
+.cline-message-scroller-button.cline-message-scroller-button[data-active="true"] {
+	opacity: 1;
+	visibility: visible;
+}
+.cline-message-scroller-button.cline-message-scroller-button[data-active="false"] {
+	opacity: 0;
+	visibility: hidden;
+	pointer-events: none;
 }
 .cline-chat-tool-diff.cline-chat-tool-diff [data-diff="additions"] {
 	color: var(--calm-done);

@@ -1,5 +1,12 @@
 # Cline Desktop Changelog
 
+## 1.5.3
+
+- Added 1-click and automatic start/stop for LM Studio and Strata directly from the model switcher (removing manual command-copy boxes and keeping VRAM safe across switches)
+- Isolated Rogue Agent's global skills folder (`%LOCALAPPDATA%\RogueAgent\cline\skills`) so Rogue Agent no longer reads or installs into `~/.agents/skills`
+- Removed inline raw shell command snippets (`$l=...`) from main chat tool rows while keeping full commands inside `Technical details`
+- Fixed `Jump to latest` pill visibility/stacking above the composer and prevented `Which model?` from colliding with the Git branch selector on narrow panes
+
 ## 1.5.2
 
 - Added a whisper-subtle Rogue Blue radial spotlight behind the Welcome screen hero and composer (clears automatically once a chat starts)

@@ -876,6 +876,26 @@ class DesktopClient {
 	}> {
 		return await this.invoke("unload_local_provider", { providerId });
 	}
+
+	async startLocalProvider(providerId: string): Promise<{
+		ok: boolean;
+		online: boolean;
+		providerId: string;
+		baseUrl: string;
+		latencyMs?: number;
+		models: Array<{ id: string; contextLength?: number; loaded?: boolean; quantization?: string }>;
+		error?: string;
+	}> {
+		return await this.invoke("start_local_provider", { providerId });
+	}
+
+	async stopLocalProvider(providerId: string): Promise<{
+		ok: boolean;
+		skipped?: boolean;
+		reason?: string;
+	}> {
+		return await this.invoke("stop_local_provider", { providerId });
+	}
 }
 
 export const desktopClient = new DesktopClient();

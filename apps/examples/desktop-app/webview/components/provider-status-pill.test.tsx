@@ -9,6 +9,8 @@ vi.mock("@/lib/desktop-client", () => ({
 	desktopClient: {
 		checkLocalProviderHealth: vi.fn(),
 		unloadLocalProvider: vi.fn(),
+		startLocalProvider: vi.fn(),
+		stopLocalProvider: vi.fn(),
 	},
 }));
 
@@ -36,6 +38,15 @@ beforeEach(() => {
 		],
 	});
 	vi.mocked(desktopClient.unloadLocalProvider).mockResolvedValue({ ok: true });
+	vi.mocked(desktopClient.startLocalProvider).mockResolvedValue({
+		ok: true,
+		online: true,
+		providerId: "lmstudio",
+		baseUrl: "http://localhost:1234/v1",
+		latencyMs: 15,
+		models: [{ id: "ternary-bonsai-2.5-27b", contextLength: 32768, loaded: true }],
+	});
+	vi.mocked(desktopClient.stopLocalProvider).mockResolvedValue({ ok: true });
 });
 
 afterEach(() => {
@@ -200,5 +211,68 @@ describe("ProviderStatusPill", () => {
 		expect(pill?.textContent).toContain("Cloud");
 		expect(pill?.textContent).toContain("DeepSeek V4.1 Flash");
 		expect(pill?.textContent).not.toContain("deepseek-v4.1-flash");
+	});
+
+	it("starts offline local servers with 1 click, auto-starts on model pick, and stops Strata when switching away", async () => {
+		vi.mocked(desktopClient.checkLocalProviderHealth).mockResolvedValue({
+			providerId: "lmstudio",
+			baseUrl: "http://localhost:1234/v1",
+			online: false,
+			models: [],
+		});
+		const onSelectProvider = vi.fn();
+		await act(async () => {
+			root.render(
+				<ProviderStatusPill
+					modelId="deepseek/deepseek-v4.1-flash"
+					onSelectProvider={onSelectProvider}
+					providerId="openrouter"
+				/>,
+			);
+		});
+
+		const pill = container.querySelector('[data-testid="provider-status-pill"]');
+		await act(async () => {
+			pill?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		});
+
+		const startLmBtn = document.body.querySelector(
+			'[data-testid="start-lmstudio-button"]',
+		);
+		expect(startLmBtn).toBeTruthy();
+		await act(async () => {
+			startLmBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		});
+		expect(desktopClient.startLocalProvider).toHaveBeenCalledWith("lmstudio");
+
+		vi.mocked(desktopClient.startLocalProvider).mockClear();
+		const strataCardBtn = Array.from(document.body.querySelectorAll("button")).find((btn) =>
+			btn.textContent?.includes("Local Heavy · Strata"),
+		);
+		await act(async () => {
+			strataCardBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		});
+		expect(desktopClient.startLocalProvider).toHaveBeenCalledWith("strata");
+
+		await act(async () => {
+			root.render(
+				<ProviderStatusPill
+					modelId="qwen3.8-flash-next-iq2_xs"
+					onSelectProvider={onSelectProvider}
+					providerId="strata"
+				/>,
+			);
+		});
+		const pill2 = container.querySelector('[data-testid="provider-status-pill"]');
+		await act(async () => {
+			pill2?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		});
+		const cloudBtn = Array.from(document.body.querySelectorAll("button")).find((btn) =>
+			btn.textContent?.includes("Cloud · OpenRouter"),
+		);
+		await act(async () => {
+			cloudBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		});
+		expect(desktopClient.stopLocalProvider).toHaveBeenCalledWith("strata");
 	});
 });

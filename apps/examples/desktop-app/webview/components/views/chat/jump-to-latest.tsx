@@ -35,7 +35,6 @@ export function JumpToLatest({ messageCount }: { messageCount: number }) {
 				paddingInline: "0.9rem",
 				gap: "0.4rem",
 				fontSize: "13px",
-				opacity: 1,
 				background: "var(--calm-s2)",
 				color: "var(--calm-t1)",
 				borderColor: "var(--calm-line)",

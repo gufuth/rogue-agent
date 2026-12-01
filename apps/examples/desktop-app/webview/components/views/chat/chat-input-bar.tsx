@@ -1808,7 +1808,7 @@ function ChatInputBarImpl({
 						</button>
 					</div>
 					{providerSwitcher ? (
-						<div className="min-w-0 shrink-0">{providerSwitcher}</div>
+						<div className="min-w-0 shrink">{providerSwitcher}</div>
 					) : null}
 					<div className={providerSwitcher ? "hidden" : "min-w-0"}>
 						<ModelSelector
@@ -1882,7 +1882,7 @@ function ChatInputBarImpl({
 								type="button"
 							>
 								<Compass className="size-3" />
-								<span className="hidden sm:inline">Which model?</span>
+								<span className="hidden @min-[680px]:inline">Which model?</span>
 							</button>
 						</div>
 					) : null}

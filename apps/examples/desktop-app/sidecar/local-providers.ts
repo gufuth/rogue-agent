@@ -1,4 +1,7 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
 export interface LocalProviderModelInfo {
 	id: string;
@@ -20,6 +23,49 @@ export interface UnloadLocalProviderResult {
 	ok: boolean;
 	skipped?: boolean;
 	reason?: string;
+}
+
+export interface StartLocalProviderResult {
+	ok: boolean;
+	online: boolean;
+	providerId: string;
+	baseUrl: string;
+	latencyMs?: number;
+	models: LocalProviderModelInfo[];
+	error?: string;
+}
+
+const STRATA_START_SCRIPT = "G:\\AI\\Scripts\\start_strata.ps1";
+const STRATA_STOP_SCRIPT = "G:\\AI\\Scripts\\stop_strata.ps1";
+
+function resolveLmsBinary(): string {
+	const candidate = join(
+		homedir(),
+		".lmstudio",
+		"bin",
+		process.platform === "win32" ? "lms.exe" : "lms",
+	);
+	return existsSync(candidate) ? candidate : "lms";
+}
+
+function sleep(ms: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function runExecFile(
+	command: string,
+	args: string[],
+	timeoutMs: number,
+): Promise<{ ok: boolean; error?: Error & { code?: string } }> {
+	return new Promise((resolve) => {
+		execFile(command, args, { timeout: timeoutMs, windowsHide: true }, (error) => {
+			if (error) {
+				resolve({ ok: false, error: error as Error & { code?: string } });
+				return;
+			}
+			resolve({ ok: true });
+		});
+	});
 }
 
 const DEFAULT_BASE_URLS: Record<string, string> = {
@@ -192,31 +238,124 @@ export async function unloadLocalProvider(input: {
 			reason: "Only LM Studio supports CLI VRAM unloading.",
 		};
 	}
-	return await new Promise<UnloadLocalProviderResult>((resolve) => {
-		execFile(
-			"lms",
-			["unload", "--all"],
-			{ timeout: 5_000, windowsHide: true },
-			(error) => {
-				if (error) {
-					const code = (error as NodeJS.ErrnoException).code;
-					if (code === "ENOENT") {
-						resolve({
-							ok: false,
-							skipped: true,
-							reason:
-								"lms CLI not found on PATH; LM Studio idle TTL (600s) will unload automatically.",
-						});
-						return;
-					}
-					resolve({
-						ok: false,
-						reason: error.message,
-					});
-					return;
-				}
-				resolve({ ok: true });
-			},
+	const result = await runExecFile(resolveLmsBinary(), ["unload", "--all"], 5_000);
+	if (!result.ok) {
+		if (result.error?.code === "ENOENT") {
+			return {
+				ok: false,
+				skipped: true,
+				reason:
+					"lms CLI not found on PATH; LM Studio idle TTL (600s) will unload automatically.",
+			};
+		}
+		return {
+			ok: false,
+			reason: result.error?.message ?? "Failed to unload LM Studio.",
+		};
+	}
+	return { ok: true };
+}
+
+export async function startLocalProvider(input: {
+	providerId: string;
+}): Promise<StartLocalProviderResult> {
+	const providerId = input.providerId.trim().toLowerCase();
+	const current = await checkLocalProviderHealth({ providerId });
+	if (current.online) {
+		return { ok: true, ...current };
+	}
+
+	if (providerId === "lmstudio") {
+		await runExecFile(resolveLmsBinary(), ["server", "start", "--port", "1234"], 15_000);
+		const deadline = Date.now() + 12_000;
+		while (Date.now() < deadline) {
+			const health = await checkLocalProviderHealth({ providerId: "lmstudio" });
+			if (health.online) {
+				return { ok: true, ...health };
+			}
+			await sleep(600);
+		}
+		const finalHealth = await checkLocalProviderHealth({ providerId: "lmstudio" });
+		return {
+			ok: finalHealth.online,
+			...finalHealth,
+			error: finalHealth.online
+				? undefined
+				: finalHealth.error || "LM Studio did not respond on localhost:1234.",
+		};
+	}
+
+	if (providerId === "strata") {
+		if (!existsSync(STRATA_START_SCRIPT)) {
+			return {
+				ok: false,
+				online: false,
+				providerId: "strata",
+				baseUrl: DEFAULT_BASE_URLS.strata,
+				models: [],
+				error: `Strata launcher script not found at ${STRATA_START_SCRIPT}.`,
+			};
+		}
+		await unloadLocalProvider({ providerId: "lmstudio" }).catch(() => undefined);
+		const child = spawn(
+			"powershell.exe",
+			["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", STRATA_START_SCRIPT],
+			{ detached: true, stdio: "ignore", windowsHide: true },
 		);
-	});
+		child.unref();
+
+		const deadline = Date.now() + 45_000;
+		while (Date.now() < deadline) {
+			const health = await checkLocalProviderHealth({ providerId: "strata" });
+			if (health.online) {
+				return { ok: true, ...health };
+			}
+			await sleep(1_000);
+		}
+		const finalHealth = await checkLocalProviderHealth({ providerId: "strata" });
+		return {
+			ok: finalHealth.online,
+			...finalHealth,
+			error: finalHealth.online
+				? undefined
+				: finalHealth.error || "Strata did not respond on 127.0.0.1:8080.",
+		};
+	}
+
+	return {
+		ok: false,
+		online: false,
+		providerId,
+		baseUrl: "",
+		models: [],
+		error: "Unsupported local provider.",
+	};
+}
+
+export async function stopLocalProvider(input: {
+	providerId: string;
+}): Promise<UnloadLocalProviderResult> {
+	const providerId = input.providerId.trim().toLowerCase();
+	if (providerId === "lmstudio") {
+		await unloadLocalProvider({ providerId: "lmstudio" }).catch(() => undefined);
+		await runExecFile(resolveLmsBinary(), ["server", "stop"], 8_000);
+		return { ok: true };
+	}
+	if (providerId === "strata") {
+		if (!existsSync(STRATA_STOP_SCRIPT)) {
+			return {
+				ok: false,
+				reason: `Strata stop script not found at ${STRATA_STOP_SCRIPT}.`,
+			};
+		}
+		const result = await runExecFile(
+			"powershell.exe",
+			["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", STRATA_STOP_SCRIPT],
+			15_000,
+		);
+		return result.ok
+			? { ok: true }
+			: { ok: false, reason: result.error?.message ?? "Failed to stop Strata." };
+	}
+	return { ok: true, skipped: true };
 }

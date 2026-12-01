@@ -160,7 +160,6 @@ const ToolCallRow = memo(function ToolCallRow({
 	const plainCommand = isCommand
 		? describeCommandsPlain(commandSources, inProgress && !isInterrupted ? "doing" : "done")
 		: "";
-	const commandHintText = isCommand ? commandHint(commandSources[0] ?? "") : "";
 	// "Read: budget.xlsx", never "Read 3 files".
 	const readLabel = !isCommand && !inProgress ? readNamesLabel(summary) : null;
 	const commandOutputSource = isCommand
@@ -316,15 +315,6 @@ const ToolCallRow = memo(function ToolCallRow({
 								{plainCommand}
 								{hasError ? (repeatCount > 1 ? " (did not work, retried)" : " (did not work)") : ""}
 							</span>
-							{commandHintText ? (
-								<span
-									className="ml-auto min-w-0 truncate font-mono text-[calc(11rem/15)] text-muted-foreground/70"
-									data-testid="command-hint"
-									title="The exact command (also under Technical details)."
-								>
-									{commandHintText}
-								</span>
-							) : null}
 						</span>
 					) : readLabel ? (
 						<span title={details.map((d) => d.detail).join("\n")}>{readLabel}</span>

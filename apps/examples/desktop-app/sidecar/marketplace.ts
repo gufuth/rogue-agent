@@ -688,14 +688,11 @@ function getSkillInstallCandidates(entry: MarketplaceInstallInput): string[] {
 }
 
 function getGlobalSkillPaths(skillName: string): string[] {
-	return [
-		join(resolveClineDir(), "skills", skillName, "SKILL.md"),
-		join(resolveHomeDir(), ".agents", "skills", skillName, "SKILL.md"),
-	].filter((path, index, paths) => paths.indexOf(path) === index);
+	return [join(resolveClineDir(), "skills", skillName, "SKILL.md")];
 }
 
 function ensureGlobalSkillsDirWritable(): void {
-	const skillsDir = join(resolveHomeDir(), ".agents", "skills");
+	const skillsDir = join(resolveClineDir(), "skills");
 	try {
 		mkdirSync(skillsDir, { recursive: true });
 		const probePath = join(
@@ -707,7 +704,7 @@ function ensureGlobalSkillsDirWritable(): void {
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
 		throw new Error(
-			`Cannot install skill globally because ~/.agents/skills is not writable: ${message}`,
+			`Cannot install skill globally because ${skillsDir} is not writable: ${message}`,
 		);
 	}
 }

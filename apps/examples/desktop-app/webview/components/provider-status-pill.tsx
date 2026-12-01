@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, Copy, Cpu, Globe, Info, RefreshCw, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Cpu, Globe, Info, Loader2, Play, RefreshCw, Square, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -75,8 +75,10 @@ export function ProviderStatusPill({
 	const [open, setOpen] = useState(false);
 	const [checking, setChecking] = useState<Partial<Record<LocalProviderId, boolean>>>({});
 	const [unloading, setUnloading] = useState(false);
+	const [startingProvider, setStartingProvider] = useState<LocalProviderId | null>(null);
+	const [stoppingProvider, setStoppingProvider] = useState<LocalProviderId | null>(null);
+	const [actionError, setActionError] = useState<Partial<Record<LocalProviderId, string>>>({});
 	const [unloadNotice, setUnloadNotice] = useState<string | null>(null);
-	const [copiedCmd, setCopiedCmd] = useState(false);
 	const [expandedInfoId, setExpandedInfoId] = useState<string | null>(null);
 	const [healthByProvider, setHealthByProvider] = useState<
 		Partial<Record<LocalProviderId, HealthState>>
@@ -140,17 +142,86 @@ export function ProviderStatusPill({
 		void checkHealth("strata");
 	}, [open, checkHealth]);
 
+	const handleStartLocal = useCallback(
+		async (target: LocalProviderId) => {
+			setStartingProvider(target);
+			setUnloadNotice(null);
+			setActionError((prev) => ({ ...prev, [target]: undefined }));
+			try {
+				const res = await desktopClient.startLocalProvider(target);
+				setHealthByProvider((prev) => ({
+					...prev,
+					[target]: {
+						online: res.online,
+						latencyMs: res.latencyMs,
+						models: res.models ?? [],
+						error: res.error,
+						checkedAt: Date.now(),
+					},
+				}));
+				if (res.online && target === normalizedProvider && onLocalContextWindow) {
+					const matched =
+						(res.models ?? []).find((m) => m.id === modelId) ?? res.models?.[0];
+					onLocalContextWindow(matched?.contextLength);
+				}
+				if (!res.online) {
+					setActionError((prev) => ({
+						...prev,
+						[target]: res.error || `Could not start ${LOCAL_PROVIDER_DEFAULTS[target].shortLabel}.`,
+					}));
+				}
+			} catch (error) {
+				setActionError((prev) => ({
+					...prev,
+					[target]: error instanceof Error ? error.message : String(error),
+				}));
+			} finally {
+				setStartingProvider((prev) => (prev === target ? null : prev));
+			}
+		},
+		[modelId, normalizedProvider, onLocalContextWindow],
+	);
+
+	const handleStopLocal = useCallback(
+		async (target: LocalProviderId) => {
+			setStoppingProvider(target);
+			setUnloadNotice(null);
+			setActionError((prev) => ({ ...prev, [target]: undefined }));
+			try {
+				const res = await desktopClient.stopLocalProvider(target);
+				setUnloadNotice(
+					res.ok ? "Stopped and memory freed." : res.reason || "Could not stop local server.",
+				);
+				await checkHealth(target);
+			} catch (error) {
+				setActionError((prev) => ({
+					...prev,
+					[target]: error instanceof Error ? error.message : String(error),
+				}));
+			} finally {
+				setStoppingProvider((prev) => (prev === target ? null : prev));
+			}
+		},
+		[checkHealth],
+	);
+
 	const handleSwitch = async (nextProvider: string, nextModel?: string) => {
 		const prevLocal = normalizedProvider;
 		if (prevLocal === "lmstudio" && nextProvider !== "lmstudio") {
 			void desktopClient.unloadLocalProvider("lmstudio").catch(() => undefined);
+		} else if (prevLocal === "strata" && nextProvider !== "strata") {
+			void desktopClient.stopLocalProvider("strata").catch(() => undefined);
 		}
 		if (nextProvider === OPENROUTER_PROVIDER_ID) {
 			onLocalContextWindow?.(undefined);
 		}
 		onSelectProvider(nextProvider, nextModel);
 		if (nextProvider === "lmstudio" || nextProvider === "strata") {
-			void checkHealth(nextProvider);
+			if (healthByProvider[nextProvider]?.online) {
+				void checkHealth(nextProvider);
+			} else {
+				void handleStartLocal(nextProvider);
+			}
 		}
 		setOpen(false);
 	};
@@ -173,21 +244,12 @@ export function ProviderStatusPill({
 		}
 	};
 
-	const handleCopyStrataCommand = async () => {
-		const strataModel = CURATED_LOCAL_MODELS.find((m) => m.providerId === "strata");
-		if (!strataModel?.launchCommand) return;
-		try {
-			await navigator.clipboard.writeText(strataModel.launchCommand);
-			setCopiedCmd(true);
-			window.setTimeout(() => setCopiedCmd(false), 1600);
-		} catch {
-			// Ignore clipboard failures.
-		}
-	};
+	const isStartingActive =
+		startingProvider !== null && startingProvider === normalizedProvider;
 
 	const dotClass = !activeLocal
 		? "bg-calm-done"
-		: activeHealth === undefined
+		: activeHealth === undefined || isStartingActive
 			? "bg-calm-live"
 			: activeHealth.online
 				? "bg-calm-done"
@@ -200,7 +262,7 @@ export function ProviderStatusPill({
 					aria-label={`Model provider: ${providerShortLabel(providerId)}, ${modelId}`}
 					className={cn(
 						variant === "composer"
-							? "flex h-7 max-w-[260px] items-center gap-1.5 rounded-lg border border-transparent px-2 text-xs text-muted-foreground transition-colors hover:border-border/70 hover:bg-surface-hover hover:text-foreground data-[state=open]:border-border/80 data-[state=open]:bg-surface"
+							? "flex h-7 min-w-0 max-w-full sm:max-w-[230px] items-center gap-1.5 rounded-lg border border-transparent px-2 text-xs text-muted-foreground transition-colors hover:border-border/70 hover:bg-surface-hover hover:text-foreground data-[state=open]:border-border/80 data-[state=open]:bg-surface"
 							: "flex h-7 max-w-[230px] items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground",
 					)}
 					data-testid="provider-status-pill"
@@ -210,12 +272,16 @@ export function ProviderStatusPill({
 					type="button"
 					variant="ghost"
 				>
-					<span className={cn("size-2 shrink-0 rounded-full", dotClass)} />
+					{isStartingActive ? (
+						<Loader2 className="size-3 shrink-0 animate-spin text-[var(--accent-11)]" />
+					) : (
+						<span className={cn("size-2 shrink-0 rounded-full", dotClass)} />
+					)}
 					<span className="truncate font-medium text-foreground">
 						{providerShortLabel(providerId)}
 					</span>
 					<span className="hidden truncate opacity-80 sm:inline">
-						· {activeModelDisplayName(providerId, modelId)}
+						· {isStartingActive ? "Starting…" : activeModelDisplayName(providerId, modelId)}
 					</span>
 					<ChevronDown className="size-3 shrink-0 opacity-65" />
 				</Button>
@@ -419,20 +485,57 @@ export function ProviderStatusPill({
 											</div>
 										</div>
 									</button>
-									<Button
-										aria-label={`Check ${info.shortLabel} status`}
-										className="size-6 p-0"
-										disabled={isChecking}
-										onClick={() => void checkHealth(localId)}
-										size="sm"
-										title="Check local server status"
-										type="button"
-										variant="ghost"
-									>
-										<RefreshCw
-											className={cn("size-3", isChecking && "animate-spin")}
-										/>
-									</Button>
+									<div className="flex shrink-0 items-center gap-1">
+										{health && !health.online ? (
+											<Button
+												className="h-6 gap-1 px-2 text-[11px]"
+												data-testid={`start-${localId}-button`}
+												disabled={startingProvider === localId}
+												onClick={() => void handleStartLocal(localId)}
+												size="sm"
+												type="button"
+												variant="secondary"
+											>
+												{startingProvider === localId ? (
+													<Loader2 className="size-3 animate-spin" />
+												) : (
+													<Play className="size-3" />
+												)}
+												{startingProvider === localId ? "Starting…" : "Start"}
+											</Button>
+										) : health?.online ? (
+											<Button
+												className="h-6 gap-1 px-2 text-[11px]"
+												data-testid={`stop-${localId}-button`}
+												disabled={stoppingProvider === localId}
+												onClick={() => void handleStopLocal(localId)}
+												size="sm"
+												type="button"
+												variant="ghost"
+											>
+												{stoppingProvider === localId ? (
+													<Loader2 className="size-3 animate-spin" />
+												) : (
+													<Square className="size-2.5" />
+												)}
+												Stop
+											</Button>
+										) : null}
+										<Button
+											aria-label={`Check ${info.shortLabel} status`}
+											className="size-6 p-0"
+											disabled={isChecking}
+											onClick={() => void checkHealth(localId)}
+											size="sm"
+											title="Check local server status"
+											type="button"
+											variant="ghost"
+										>
+											<RefreshCw
+												className={cn("size-3", isChecking && "animate-spin")}
+											/>
+										</Button>
+									</div>
 								</div>
 
 								<div className="mt-1.5 space-y-1">
@@ -554,58 +657,10 @@ export function ProviderStatusPill({
 									</div>
 								) : null}
 
-								{localId === "lmstudio" && health && !health.online ? (
-									<div className="mt-2 border-t border-border/60 pt-1.5">
-										<p className="text-[11px] text-[var(--ra-risk)]">
-											LM Studio server is offline on localhost:1234. Open LM Studio or run:
-										</p>
-										<div className="mt-1 flex items-center gap-1">
-											<code className="flex-1 truncate rounded bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-												lms server start --port 1234
-											</code>
-											<Button
-												className="h-6 px-2 text-[10px]"
-												onClick={() => {
-													void navigator.clipboard
-														.writeText("lms server start --port 1234")
-														.then(() => {
-															setCopiedCmd(true);
-															window.setTimeout(() => setCopiedCmd(false), 1600);
-														})
-														.catch(() => undefined);
-												}}
-												size="sm"
-												type="button"
-												variant="secondary"
-											>
-												<Copy className="mr-1 size-3" />
-												{copiedCmd ? "Copied" : "Copy"}
-											</Button>
-										</div>
-									</div>
-								) : null}
-
-								{localId === "strata" && health && !health.online ? (
-									<div className="mt-2 border-t border-border/60 pt-1.5">
-										<p className="text-[11px] text-[var(--ra-risk)]">
-											Strata is offline on 127.0.0.1:8080. Start it with:
-										</p>
-										<div className="mt-1 flex items-center gap-1">
-											<code className="flex-1 truncate rounded bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-												-t 8 -ctk q8_0 -ctv q8_0 -fa on
-											</code>
-											<Button
-												className="h-6 px-2 text-[10px]"
-												onClick={() => void handleCopyStrataCommand()}
-												size="sm"
-												type="button"
-												variant="secondary"
-											>
-												<Copy className="mr-1 size-3" />
-												{copiedCmd ? "Copied" : "Copy"}
-											</Button>
-										</div>
-									</div>
+								{actionError[localId] ? (
+									<p className="mt-1.5 text-[11px] text-[var(--ra-risk)]">
+										{actionError[localId]}
+									</p>
 								) : null}
 							</div>
 						);
