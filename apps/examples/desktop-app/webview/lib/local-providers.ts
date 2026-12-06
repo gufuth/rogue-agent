@@ -63,13 +63,13 @@ export const CURATED_LOCAL_MODELS: readonly LocalProviderProfile[] = [
 	},
 	{
 		providerId: "strata",
-		modelId: "qwen4-35b-a3b-balanced",
-		displayName: "Qwen4-35B-A3B Balanced",
-		badge: "Balanced + PLE-Q8_0 + MTP + Vision · 32K",
+		modelId: "qwen4-35b-a3b-compact",
+		displayName: "Qwen4-35B-A3B Compact",
+		badge: "Compact + PLE-Q4 + MTP + Vision · 32K",
 		contextWindow: 32_768,
 		supportsImages: true,
 		quantNote:
-			"Balanced (22.64 GB) + PLE-Q8_0 (21.76 GB host RAM) + MTP + Vision on 127.0.0.1:8080. Always use -t 8 (P-cores), never 28.",
+			"Compact (11.49 GB) + PLE-Q4 (11.52 GB host RAM) + MTP + Vision on 127.0.0.1:8080 via G:\\AI\\Scripts\\start_strata.ps1.",
 		launchCommand:
 			"powershell -ExecutionPolicy Bypass -File G:\\AI\\Scripts\\start_strata.ps1",
 	},

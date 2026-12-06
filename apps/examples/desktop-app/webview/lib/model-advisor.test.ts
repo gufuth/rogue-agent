@@ -24,7 +24,7 @@ describe("model-advisor", () => {
 			lookupModelGuide("lmstudio", "gemma-4-12b-it-qat")?.id,
 		).toBe("gemma-4-12b");
 		expect(
-			lookupModelGuide("strata", "qwen4-35b-a3b-balanced")?.id,
+			lookupModelGuide("strata", "qwen4-35b-a3b-compact")?.id,
 		).toBe("qwen4-strata");
 
 		const discovered = [
@@ -116,7 +116,7 @@ describe("model-advisor", () => {
 		const localEsc = getEscalationOptions("lmstudio", "ternary-bonsai-2.5-27b", "stall");
 		expect(localEsc.map((o) => o.providerId)).toEqual(["strata", "openrouter", "openrouter"]);
 
-		const strataEsc = getEscalationOptions("strata", "qwen4-35b-a3b-balanced", "failure");
+		const strataEsc = getEscalationOptions("strata", "qwen4-35b-a3b-compact", "failure");
 		expect(strataEsc.every((o) => o.providerId === "openrouter")).toBe(true);
 	});
 });

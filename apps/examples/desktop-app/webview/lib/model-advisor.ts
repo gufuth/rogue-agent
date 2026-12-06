@@ -51,9 +51,9 @@ export const MODEL_GUIDE: readonly ModelGuideEntry[] = [
 	{
 		id: "qwen4-strata",
 		providerId: "strata",
-		modelId: "qwen4-35b-a3b-balanced",
-		displayName: "Qwen4-35B-A3B Balanced",
-		shortName: "Qwen4 Balanced",
+		modelId: "qwen4-35b-a3b-compact",
+		displayName: "Qwen4-35B-A3B Compact",
+		shortName: "Qwen4 Compact",
 		tierLabel: "Local Heavy · Free",
 		costLabel: "Free",
 		supportsImages: true,
@@ -61,8 +61,8 @@ export const MODEL_GUIDE: readonly ModelGuideEntry[] = [
 			"Offline architecture, multimodal UI/vision review, and hard debugging with MTP drafting.",
 		avoidFor:
 			"Light quick edits when LM Studio fast local models are already warm.",
-		notes: "Balanced (22.64 GB) + PLE-Q8_0 (21.76 GB in host RAM) + MTP + Vision on :8080.",
-		matchPattern: /qwen\s*4[-_ ]?35b|qwen4-35b-a3b-balanced/i,
+		notes: "Compact (11.49 GB) + PLE-Q4 (11.52 GB in host RAM) + MTP + Vision on :8080.",
+		matchPattern: /qwen\s*4[-_ ]?35b|qwen4-35b-a3b-(compact|balanced)/i,
 	},
 	{
 		id: "deepseek-flash",
@@ -259,7 +259,7 @@ export function adviseModelForTask(input: {
 			headline:
 				"Big multi-file job — may crowd Local Fast's 32K window. Stronger fits:",
 			options: buildOptions([
-				["qwen4-strata", "Local Qwen4-35B-A3B Balanced + PLE-Q8_0 + MTP + Vision on :8080."],
+				["qwen4-strata", "Local Qwen4-35B-A3B Compact + PLE-Q4 + MTP + Vision on :8080."],
 				["gpt-6-luna", "Built for multi-file refactors (open-weight parity: qwen/qwen4-35b-a3b)."],
 				["deepseek-flash", "Fast everyday cloud fallback with long context."],
 			]),
@@ -342,7 +342,7 @@ export function adviseModelForTask(input: {
 			kind: "explicit",
 			headline: "Recommended for multi-file or architecture work:",
 			options: buildOptions([
-				["qwen4-strata", "Local Qwen4-35B-A3B Balanced + PLE-Q8_0 + MTP + Vision on :8080."],
+				["qwen4-strata", "Local Qwen4-35B-A3B Compact + PLE-Q4 + MTP + Vision on :8080."],
 				["gpt-6-luna", "Best cloud coder for large refactors."],
 				["claude-sonnet-5.5", "Best cloud if coordinating lots of tools."],
 			]),
@@ -356,7 +356,7 @@ export function adviseModelForTask(input: {
 			options: buildOptions([
 				["claude-sonnet-5.5", "Best cloud: steadiest across many tools."],
 				["deepseek-flash", "Cheaper cloud option for moderate tool use."],
-				["qwen4-strata", "Local Qwen4-35B-A3B Balanced on :8080."],
+				["qwen4-strata", "Local Qwen4-35B-A3B Compact on :8080."],
 			]),
 		};
 	}
@@ -367,7 +367,7 @@ export function adviseModelForTask(input: {
 		options: buildOptions([
 			["bonsai-2.5", "Best local: fast everyday coding & chat (free on GPU)."],
 			["deepseek-flash", "Best cloud: cheap all-rounder with long context."],
-			["qwen4-strata", "Local Qwen4-35B-A3B Balanced on :8080."],
+			["qwen4-strata", "Local Qwen4-35B-A3B Compact on :8080."],
 		]),
 	};
 }
@@ -385,11 +385,11 @@ export function getEscalationOptions(
 			return buildOptions([
 				["deepseek-flash", "Cloud long context + fast continuation."],
 				["gpt-6-luna", "Cloud coding specialist with large context."],
-				["qwen4-strata", "Local Qwen4-35B-A3B Balanced on :8080."],
+				["qwen4-strata", "Local Qwen4-35B-A3B Compact on :8080."],
 			]);
 		}
 		return buildOptions([
-			["qwen4-strata", "Local Qwen4-35B-A3B Balanced step-up on :8080."],
+			["qwen4-strata", "Local Qwen4-35B-A3B Compact step-up on :8080."],
 			["deepseek-flash", "Fast cloud fallback to finish the job."],
 			["gpt-6-luna", "Cloud coding specialist for stubborn edits."],
 		]);
