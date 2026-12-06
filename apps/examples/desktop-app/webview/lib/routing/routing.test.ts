@@ -34,12 +34,12 @@ import {
 
 const KIMI: ModelRef = {
 	providerId: "openrouter",
-	modelId: "deepseek/deepseek-v4.1-flash",
+	modelId: "anthropic/claude-sonnet-5.5",
 	profileId: "kimi-main",
 };
 const QWEN: ModelRef = {
 	providerId: "openrouter",
-	modelId: "qwen/qwen3-coder-next",
+	modelId: "openai/gpt-6-luna",
 	profileId: "qwen-coder",
 };
 const FAKE_KEY = ["sk-or-v1", "0123456789abcdef0123456789abcdef"].join("-");
@@ -309,7 +309,7 @@ describe("takeover decisions (case B and C)", () => {
 	it("offers, and does not switch, when auto takeover is off (the default)", () => {
 		const d = decideTakeover(ctx);
 		expect(d.mode).toBe("offer");
-		expect(d.candidates[0]?.openRouterModelId).toBe("qwen/qwen3-coder-next");
+		expect(d.candidates[0]?.openRouterModelId).toBe("openai/gpt-6-luna");
 		expect(d.candidates).toHaveLength(1);
 	});
 
@@ -343,18 +343,18 @@ describe("takeover decisions (case B and C)", () => {
 	it("skips a model already tried for the same request and one marked unavailable", () => {
 		const names = candidatesFor({
 			currentModelId: KIMI.modelId,
-			triedModelIds: ["qwen/qwen3-coder-next"],
+			triedModelIds: ["openai/gpt-6-luna"],
 		}).map((p) => p.openRouterModelId);
 		expect(names).toEqual([]);
-		// From the coder, the manual takeover target is DeepSeek Flash.
+		// From the coder, the manual takeover target is Main Agent.
 		expect(
-			candidatesFor({ currentModelId: "qwen/qwen3-coder-next" }).map(
+			candidatesFor({ currentModelId: "openai/gpt-6-luna" }).map(
 				(p) => p.openRouterModelId,
 			),
-		).toEqual(["deepseek/deepseek-v4.1-flash"]);
+		).toEqual(["anthropic/claude-sonnet-5.5"]);
 		const none = decideTakeover({
 			...ctx,
-			triedModelIds: ["qwen/qwen3-coder-next"],
+			triedModelIds: ["openai/gpt-6-luna"],
 		});
 		expect(none.mode).toBe("none");
 		expect(none.notice).toMatch(/No other model is left/);
@@ -406,7 +406,7 @@ describe("takeover is visible, recorded, and survives a restart", () => {
 			usage: { costUsd: 0.42, costKind: "estimated" },
 		});
 		expect(Date.parse(event?.at ?? "")).not.toBeNaN();
-		expect(event?.notice).toMatch(/Continuing with qwen\/qwen3-coder/);
+		expect(event?.notice).toMatch(/Continuing with openai\/gpt-6-luna/);
 	});
 
 	it("reloads the same events from the store after a restart", async () => {
@@ -748,8 +748,9 @@ describe("no unapproved substitution", () => {
 
 	it("only ever offers the three registered OpenRouter model ids", () => {
 		const ids = new Set([
+			"anthropic/claude-sonnet-5.5",
+			"openai/gpt-6-luna",
 			"deepseek/deepseek-v4.1-flash",
-			"qwen/qwen3-coder-next",
 		]);
 		for (const current of ids) {
 			for (const c of candidatesFor({ currentModelId: current })) {

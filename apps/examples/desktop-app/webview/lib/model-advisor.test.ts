@@ -24,8 +24,8 @@ describe("model-advisor", () => {
 			lookupModelGuide("lmstudio", "gemma-4-12b-it-qat")?.id,
 		).toBe("gemma-4-12b");
 		expect(
-			lookupModelGuide("strata", "Qwen3.8-Flash-Next-IQ2_XS")?.id,
-		).toBe("qwen3.8-strata");
+			lookupModelGuide("strata", "qwen4-35b-a3b-balanced")?.id,
+		).toBe("qwen4-strata");
 
 		const discovered = [
 			{ id: "gemma-4-12b-it-qat" },
@@ -80,7 +80,7 @@ describe("model-advisor", () => {
 			currentModelId: "ternary-bonsai-2.5-27b",
 		});
 		expect(tools?.kind).toBe("tool-heavy");
-		expect(tools?.options[0]?.modelId).toBe("moonshotai/kimi-k3.1-pro");
+		expect(tools?.options[0]?.modelId).toBe("anthropic/claude-sonnet-5.5");
 
 		const gemmaCoding = adviseModelForTask({
 			prompt: "Can you debug why my TypeScript function throws a compile error on this API endpoint?",
@@ -96,7 +96,7 @@ describe("model-advisor", () => {
 			imageCount: 0,
 			fileCount: 0,
 			currentProviderId: "openrouter",
-			currentModelId: "moonshotai/kimi-k3.1-pro",
+			currentModelId: "anthropic/claude-sonnet-5.5",
 		});
 		expect(overkill?.kind).toBe("overkill-cost");
 	});
@@ -116,7 +116,7 @@ describe("model-advisor", () => {
 		const localEsc = getEscalationOptions("lmstudio", "ternary-bonsai-2.5-27b", "stall");
 		expect(localEsc.map((o) => o.providerId)).toEqual(["strata", "openrouter", "openrouter"]);
 
-		const strataEsc = getEscalationOptions("strata", "Qwen3.8-Flash-Next", "failure");
+		const strataEsc = getEscalationOptions("strata", "qwen4-35b-a3b-balanced", "failure");
 		expect(strataEsc.every((o) => o.providerId === "openrouter")).toBe(true);
 	});
 });

@@ -16,7 +16,7 @@ describe("quality presets", () => {
 			"budget",
 		]);
 		expect(QUALITY_PRESET_PROFILES.map((p) => p.openRouterModelId)).toEqual([
-			"moonshotai/kimi-k3.1-pro",
+			"anthropic/claude-sonnet-5.5",
 			"deepseek/deepseek-v4.1-flash",
 			"xiaomi/mimo-v2.6-flash",
 		]);

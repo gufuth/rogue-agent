@@ -49,7 +49,7 @@ export const CURATED_LOCAL_MODELS: readonly LocalProviderProfile[] = [
 		supportsImages: false,
 		lockedReasoningEffort: "medium",
 		quantNote:
-			"Stock LM Studio: Q2_0 or PQ2_0 (PTQ1_0 only on Prism fork). Set -ctk q8_0 -ctv q8_0 -fa on for 32K context. Idle TTL: 600s.",
+			"Stock LM Studio: Q2_0 or PQ2_0 (PTQ1_0 only on Prism fork). Set -np 1 --min-p 0 -ctk q8_0 -ctv q8_0 -fa on for 32K context (medium effort). Optional mmproj-Q8_0 adds 0.47B vision. Idle TTL: 600s.",
 	},
 	{
 		providerId: "lmstudio",
@@ -63,13 +63,13 @@ export const CURATED_LOCAL_MODELS: readonly LocalProviderProfile[] = [
 	},
 	{
 		providerId: "strata",
-		modelId: "qwen3.8-flash-next-iq2_xs",
-		displayName: "Qwen3.8-Flash-Next (125B MoE)",
-		badge: "IQ2_XS · -t 8 · 32K",
+		modelId: "qwen4-35b-a3b-balanced",
+		displayName: "Qwen4-35B-A3B Balanced",
+		badge: "Balanced + PLE-Q8_0 + MTP + Vision · 32K",
 		contextWindow: 32_768,
-		supportsImages: false,
+		supportsImages: true,
 		quantNote:
-			"125B MoE IQ2_XS: hot layers in <=10 GB VRAM, cold experts in 64 GB DDR5-5200. Always use -t 8 (P-cores), never 28.",
+			"Balanced (22.64 GB) + PLE-Q8_0 (21.76 GB host RAM) + MTP + Vision on 127.0.0.1:8080. Always use -t 8 (P-cores), never 28.",
 		launchCommand:
 			"powershell -ExecutionPolicy Bypass -File G:\\AI\\Scripts\\start_strata.ps1",
 	},
