@@ -56,12 +56,12 @@ export const MODEL_GUIDE: readonly ModelGuideEntry[] = [
 		shortName: "Qwen4 Compact",
 		tierLabel: "Local Heavy · Free",
 		costLabel: "Free",
-		supportsImages: true,
+		supportsImages: false,
 		bestFor:
-			"Offline architecture, multimodal UI/vision review, and hard debugging with MTP drafting.",
+			"Offline architecture, multi-file reasoning, and hard debugging with MTP drafting.",
 		avoidFor:
-			"Light quick edits when LM Studio fast local models are already warm.",
-		notes: "Compact (11.49 GB) + PLE-Q4 (11.52 GB in host RAM) + MTP + Vision on :8080.",
+			"Screenshots/images until Strata enables image_url input, or light quick edits when LM Studio fast local models are warm.",
+		notes: "Compact (11.49 GB) + PLE-Q4 (11.52 GB in host RAM) + MTP on :8080. Vision weights staged; Strata 0.2.28 /v1/models serves text-only.",
 		matchPattern: /qwen\s*4[-_ ]?35b|qwen4-35b-a3b-(compact|balanced)/i,
 	},
 	{

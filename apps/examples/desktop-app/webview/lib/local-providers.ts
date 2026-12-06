@@ -65,11 +65,11 @@ export const CURATED_LOCAL_MODELS: readonly LocalProviderProfile[] = [
 		providerId: "strata",
 		modelId: "qwen4-35b-a3b-compact",
 		displayName: "Qwen4-35B-A3B Compact",
-		badge: "Compact + PLE-Q4 + MTP + Vision · 32K",
+		badge: "Compact + PLE-Q4 + MTP · 32K",
 		contextWindow: 32_768,
-		supportsImages: true,
+		supportsImages: false,
 		quantNote:
-			"Compact (11.49 GB) + PLE-Q4 (11.52 GB host RAM) + MTP + Vision on 127.0.0.1:8080 via G:\\AI\\Scripts\\start_strata.ps1.",
+			"Compact (11.49 GB) + PLE-Q4 (11.52 GB host RAM) + MTP on 127.0.0.1:8080 via G:\\AI\\Scripts\\start_strata.ps1. Vision weights staged; Strata 0.2.28 /v1/models currently serves text-only (flip supportsImages to true when Strata enables image input).",
 		launchCommand:
 			"powershell -ExecutionPolicy Bypass -File G:\\AI\\Scripts\\start_strata.ps1",
 	},
