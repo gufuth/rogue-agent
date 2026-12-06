@@ -106,19 +106,19 @@ function withLive(
 /** Hover text for the model list, plain words. Kept here so it follows the profiles. */
 const TOOLTIPS = {
 	deepseek:
-		"Your everyday worker. Fast, cheap, good at code and fixing bugs. Use it for most jobs.",
-	kimi: "The main agent (Claude Sonnet 5.5). Steady on big jobs with lots of tools; escalate to openai/gpt-6.1-sol or moonshotai/kimi-k3 if needed.",
-	qwen: "The coding specialist (GPT-6 Luna; open-weight parity: qwen/qwen4-35b-a3b). Hand it focused multi-file coding work.",
+		"Your everyday worker. Fast, cheap, good at code and fixing bugs. Use it for most jobs. It gets muddled when it has a long list of tools to pick from.",
+	kimi: "The heavy lifter. Slower and about 15 times the price, but steady on big jobs that use lots of tools. Pick it when a task is tool-heavy.",
+	qwen: "The coding specialist. Very cheap and writes code as well as the best. Hand it a coding job, not a long tool list.",
 	mimo: "The cheap backup. Quick for simple jobs, and covers you if another model is down.",
 } as const;
 
 export const MODEL_PROFILES: readonly ModelProfile[] = [
 	{
 		profileId: "kimi-main",
-		openRouterModelId: "anthropic/claude-sonnet-5.5",
-		displayName: "Claude Sonnet 5.5 - Main Agent",
-		role: "Main agent for planning, tool orchestration, and complex edits. Escalation options: openai/gpt-6.1-sol or moonshotai/kimi-k3.",
-		tooltip: TOOLTIPS.kimi,
+		openRouterModelId: "deepseek/deepseek-v4.1-flash",
+		displayName: "DeepSeek Flash - Main Agent",
+		role: "Everyday agent. Fast and cheap; plans the work, edits files and runs tools. Default for new sessions.",
+		tooltip: TOOLTIPS.deepseek,
 		verifiedCapabilities: withLive({
 				toolCalling: live("verified"),
 				longContext: live("verified"),
@@ -134,15 +134,15 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
 	},
 	{
 		profileId: "qwen-coder",
-		openRouterModelId: "openai/gpt-6-luna",
-		displayName: "GPT-6 Luna - Coding Executor",
-		role: "Focused code writer (open-weight parity: qwen/qwen4-35b-a3b). Good for large edits and well-specified implementation work.",
+		openRouterModelId: "qwen/qwen3-coder-next",
+		displayName: "Qwen Coder Next - Coding Executor",
+		role: "Focused code writer. Good for large edits and well-specified implementation work.",
 		tooltip: TOOLTIPS.qwen,
 		verifiedCapabilities: withLive({
 				toolCalling: live("verified"),
 				longContext: live("verified"),
-				imageInput: live("verified"),
-				reasoning: live("verified"),
+				imageInput: live("unsupported"),
+				reasoning: live("unsupported"),
 			}),
 		supportedSettings: {
 			reasoningControl: false,
@@ -172,9 +172,9 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
 	},
 	{
 		profileId: "preset-best",
-		openRouterModelId: "anthropic/claude-sonnet-5.5",
-		displayName: "Claude Sonnet 5.5",
-		role: "Best quality, on demand. Escalation options: openai/gpt-6.1-sol or moonshotai/kimi-k3.",
+		openRouterModelId: "moonshotai/kimi-k3.1-pro",
+		displayName: "Kimi K3.1 Pro",
+		role: "Best quality, on demand. About 15 times the cost of the everyday model.",
 		tooltip: TOOLTIPS.kimi,
 		verifiedCapabilities: unverifiedCapabilities(),
 		supportedSettings: { reasoningControl: false, temperature: true, topP: true },

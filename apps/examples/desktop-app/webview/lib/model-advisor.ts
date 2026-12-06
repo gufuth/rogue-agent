@@ -80,34 +80,34 @@ export const MODEL_GUIDE: readonly ModelGuideEntry[] = [
 		matchPattern: /deepseek[-_/ ]v4\.1[-_ ]?flash/i,
 	},
 	{
-		id: "gpt-6-luna",
+		id: "qwen-coder-next",
 		providerId: "openrouter",
-		modelId: "openai/gpt-6-luna",
-		displayName: "GPT-6 Luna",
-		shortName: "GPT-6 Luna",
-		tierLabel: "Cloud · Coding",
+		modelId: "qwen/qwen3-coder-next",
+		displayName: "Qwen Coder Next",
+		shortName: "Qwen Coder",
+		tierLabel: "Cloud · Cheap",
 		costLabel: "Cheap",
-		supportsImages: true,
+		supportsImages: false,
 		bestFor:
-			"Focused multi-file coding and well-specified refactors (open-weight parity: qwen/qwen4-35b-a3b).",
+			"Focused multi-file coding and large well-specified refactors.",
 		avoidFor:
-			"Trivial single-line edits where DeepSeek Flash is cheaper.",
-		matchPattern: /gpt[-_ ]?6[-_ ]?luna|qwen4[-_ ]?35b/i,
+			"Screenshots or images (text-only), and long MCP tool chains.",
+		matchPattern: /qwen3[-_ ]coder[-_ ]next/i,
 	},
 	{
-		id: "claude-sonnet-5.5",
+		id: "kimi-k3.1-pro",
 		providerId: "openrouter",
-		modelId: "anthropic/claude-sonnet-5.5",
-		displayName: "Claude Sonnet 5.5",
-		shortName: "Sonnet 5.5",
+		modelId: "moonshotai/kimi-k3.1-pro",
+		displayName: "Kimi K3.1 Pro",
+		shortName: "Kimi K3.1 Pro",
 		tierLabel: "Cloud · Heavy",
 		costLabel: "Heavy",
-		supportsImages: true,
+		supportsImages: false,
 		bestFor:
-			"Main agent orchestration, complex tool chains, and architectural specs (escalation: openai/gpt-6.1-sol or moonshotai/kimi-k3).",
+			"Big, complex jobs coordinating many tools or MCP servers together.",
 		avoidFor:
-			"Simple questions where DeepSeek Flash is sufficient.",
-		matchPattern: /claude[-_ ]?sonnet[-_ ]?5\.5|gpt[-_ ]?6\.1[-_ ]?sol|kimi[-_ ]?k3/i,
+			"Simple questions (~15x the price of DeepSeek Flash).",
+		matchPattern: /kimi[-_ ]k3\.1[-_ ]pro/i,
 	},
 	{
 		id: "mimo-flash",
@@ -260,7 +260,7 @@ export function adviseModelForTask(input: {
 				"Big multi-file job — may crowd Local Fast's 32K window. Stronger fits:",
 			options: buildOptions([
 				["qwen4-strata", "Local Qwen4-35B-A3B Compact + PLE-Q4 + MTP + Vision on :8080."],
-				["gpt-6-luna", "Built for multi-file refactors (open-weight parity: qwen/qwen4-35b-a3b)."],
+				["qwen-coder-next", "Built for multi-file refactors (cheap cloud)."],
 				["deepseek-flash", "Fast everyday cloud fallback with long context."],
 			]),
 		};
@@ -269,14 +269,14 @@ export function adviseModelForTask(input: {
 	// 3. Heavy multi-tool / MCP orchestration on Local Fast or Qwen Coder
 	if (
 		isToolHeavy &&
-		(isLocalFast || currentGuide?.id === "gpt-6-luna")
+		(isLocalFast || currentGuide?.id === "qwen-coder-next")
 	) {
 		return {
 			kind: "tool-heavy",
 			headline:
 				"Tool-heavy job — these stay steadier across long tool chains:",
 			options: buildOptions([
-				["claude-sonnet-5.5", "Steadiest on complex multi-tool & MCP jobs."],
+				["kimi-k3.1-pro", "Steadiest on complex multi-tool & MCP jobs."],
 				["deepseek-flash", "Cheap cloud all-rounder when tool count is moderate."],
 			]),
 		};
@@ -292,17 +292,17 @@ export function adviseModelForTask(input: {
 		return {
 			kind: "coding-on-gemma",
 			headline:
-				"For text-only coding, Bonsai 2.5 or GPT-6 Luna is sharper than Gemma 4:",
+				"For text-only coding, Bonsai 2.5 or Qwen Coder is sharper than Gemma 4:",
 			options: buildOptions([
 				["bonsai-2.5", "Your primary local coding brain (free on GPU)."],
-				["gpt-6-luna", "Stronger for multi-file code edits (open-weight parity: qwen/qwen4-35b-a3b)."],
+				["qwen-coder-next", "Stronger for multi-file code edits (cheap cloud)."],
 			]),
 		};
 	}
 
-	// 5. Simple short question on expensive Claude Sonnet 5.5
+	// 5. Simple short question on expensive Kimi K3.1 Pro
 	if (
-		currentGuide?.id === "claude-sonnet-5.5" &&
+		currentGuide?.id === "kimi-k3.1-pro" &&
 		input.imageCount === 0 &&
 		input.fileCount === 0 &&
 		prompt.length >= 12 &&
@@ -343,8 +343,8 @@ export function adviseModelForTask(input: {
 			headline: "Recommended for multi-file or architecture work:",
 			options: buildOptions([
 				["qwen4-strata", "Local Qwen4-35B-A3B Compact + PLE-Q4 + MTP + Vision on :8080."],
-				["gpt-6-luna", "Best cloud coder for large refactors."],
-				["claude-sonnet-5.5", "Best cloud if coordinating lots of tools."],
+				["qwen-coder-next", "Best cloud coder for large refactors."],
+				["kimi-k3.1-pro", "Best cloud if coordinating lots of tools."],
 			]),
 		};
 	}
@@ -354,7 +354,7 @@ export function adviseModelForTask(input: {
 			kind: "explicit",
 			headline: "Recommended for tool-heavy or MCP workflows:",
 			options: buildOptions([
-				["claude-sonnet-5.5", "Best cloud: steadiest across many tools."],
+				["kimi-k3.1-pro", "Best cloud: steadiest across many tools."],
 				["deepseek-flash", "Cheaper cloud option for moderate tool use."],
 				["qwen4-strata", "Local Qwen4-35B-A3B Compact on :8080."],
 			]),
@@ -384,40 +384,40 @@ export function getEscalationOptions(
 		if (reason === "context") {
 			return buildOptions([
 				["deepseek-flash", "Cloud long context + fast continuation."],
-				["gpt-6-luna", "Cloud coding specialist with large context."],
+				["qwen-coder-next", "Cloud coding specialist with large context."],
 				["qwen4-strata", "Local Qwen4-35B-A3B Compact on :8080."],
 			]);
 		}
 		return buildOptions([
 			["qwen4-strata", "Local Qwen4-35B-A3B Compact step-up on :8080."],
 			["deepseek-flash", "Fast cloud fallback to finish the job."],
-			["gpt-6-luna", "Cloud coding specialist for stubborn edits."],
+			["qwen-coder-next", "Cloud coding specialist for stubborn edits."],
 		]);
 	}
 
 	if (provider === "strata") {
 		return buildOptions([
 			["deepseek-flash", "Fast cloud all-rounder to pick up from here."],
-			["gpt-6-luna", "Cloud coding specialist for multi-file fixes."],
-			["claude-sonnet-5.5", "Heaviest cloud model for complex tool chains."],
+			["qwen-coder-next", "Cloud coding specialist for multi-file fixes."],
+			["kimi-k3.1-pro", "Heaviest cloud model for complex tool chains."],
 		]);
 	}
 
 	// OpenRouter cloud escalation
-	if (currentGuide?.id === "gpt-6-luna") {
+	if (currentGuide?.id === "qwen-coder-next") {
 		return buildOptions([
-			["claude-sonnet-5.5", "Steadier on complex multi-tool steps."],
+			["kimi-k3.1-pro", "Steadier on complex multi-tool steps."],
 			["deepseek-flash", "Strong all-round debugger and fallback."],
 		]);
 	}
-	if (currentGuide?.id === "claude-sonnet-5.5") {
+	if (currentGuide?.id === "kimi-k3.1-pro") {
 		return buildOptions([
 			["deepseek-flash", "Fast everyday cloud fallback."],
-			["gpt-6-luna", "Focused coding specialist."],
+			["qwen-coder-next", "Focused coding specialist."],
 		]);
 	}
 	return buildOptions([
-		["gpt-6-luna", "Focused coding specialist."],
-		["claude-sonnet-5.5", "Heaviest cloud model for tool-heavy tasks."],
+		["qwen-coder-next", "Focused coding specialist."],
+		["kimi-k3.1-pro", "Heaviest cloud model for tool-heavy tasks."],
 	]);
 }

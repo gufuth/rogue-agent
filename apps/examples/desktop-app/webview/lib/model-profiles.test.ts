@@ -36,8 +36,8 @@ describe("profile registry", () => {
 		expect(
 			CORE_PROFILES.map((p) => [p.profileId, p.openRouterModelId]),
 		).toEqual([
-			["kimi-main", "anthropic/claude-sonnet-5.5"],
-			["qwen-coder", "openai/gpt-6-luna"],
+			["kimi-main", "deepseek/deepseek-v4.1-flash"],
+			["qwen-coder", "qwen/qwen3-coder-next"],
 			["deepseek-reasoning", "deepseek/deepseek-v4.1-flash"],
 		]);
 	});
@@ -60,8 +60,8 @@ describe("profile registry", () => {
 			expect(profile.verifiedCapabilities.longContext.status).toBe("verified");
 		}
 		expect(status("kimi-main", "imageInput")?.status).toBe("verified");
-		expect(status("qwen-coder", "imageInput")?.status).toBe("verified");
-		expect(status("qwen-coder", "reasoning")?.status).toBe("verified");
+		expect(status("qwen-coder", "imageInput")?.status).toBe("unsupported");
+		expect(status("qwen-coder", "reasoning")?.status).toBe("unsupported");
 		expect(status("deepseek-reasoning", "reasoning")?.status).toBe("verified");
 		expect(status("deepseek-reasoning", "imageInput")?.status).toBe(
 			"unsupported",
@@ -69,7 +69,7 @@ describe("profile registry", () => {
 	});
 
 	it("matches model ids exactly: variants are not profiles", () => {
-		expect(profileForOpenRouterModelId("openai/gpt-6-luna")?.profileId).toBe(
+		expect(profileForOpenRouterModelId("qwen/qwen3-coder-next")?.profileId).toBe(
 			"qwen-coder",
 		);
 		expect(
@@ -83,10 +83,10 @@ describe("profile registry", () => {
 });
 
 describe("new-session default (application default) and explicit selection", () => {
-	it("defaults to OpenRouter + Main Agent when nothing is configured", () => {
+	it("defaults to OpenRouter + Kimi when nothing is configured", () => {
 		expect(resolveNewSessionModel()).toMatchObject({
 			provider: "openrouter",
-			model: "anthropic/claude-sonnet-5.5",
+			model: "deepseek/deepseek-v4.1-flash",
 			profileId: "kimi-main",
 			source: "app-default",
 		});
@@ -96,25 +96,25 @@ describe("new-session default (application default) and explicit selection", () 
 		expect(
 			resolveNewSessionModel({ appDefaultProfileId: "qwen-coder" }),
 		).toMatchObject({
-			model: "openai/gpt-6-luna",
+			model: "qwen/qwen3-coder-next",
 			profileId: "qwen-coder",
 			source: "app-default",
 		});
 	});
 
-	it("falls back to Main Agent for an unknown application default id", () => {
+	it("falls back to Kimi for an unknown application default id", () => {
 		expect(
 			resolveNewSessionModel({ appDefaultProfileId: "not-a-profile" }).model,
-		).toBe("anthropic/claude-sonnet-5.5");
+		).toBe("deepseek/deepseek-v4.1-flash");
 	});
 
 	it("never starts a new session on the last picked model", () => {
 		const storage = fakeStorage();
-		recordUserSelection("openrouter", "openai/gpt-6-luna", storage);
-		expect(resolveNewSessionModel().model).toBe("anthropic/claude-sonnet-5.5");
+		recordUserSelection("openrouter", "qwen/qwen3-coder-next", storage);
+		expect(resolveNewSessionModel().model).toBe("deepseek/deepseek-v4.1-flash");
 		// The pick is still recorded for its own session.
 		expect(readSessionRouting(storage)?.openRouterModelId).toBe(
-			"openai/gpt-6-luna",
+			"qwen/qwen3-coder-next",
 		);
 	});
 
@@ -137,7 +137,7 @@ describe("new-session default (application default) and explicit selection", () 
 
 	it("persists the profile id, not the label", () => {
 		const storage = fakeStorage();
-		recordUserSelection("openrouter", "anthropic/claude-sonnet-5.5", storage);
+		recordUserSelection("openrouter", "deepseek/deepseek-v4.1-flash", storage);
 		const raw = storage.getItem(SESSION_ROUTING_STORAGE_KEY) ?? "";
 		expect(raw).toContain("kimi-main");
 		expect(raw).not.toContain(getDefaultProfile().displayName);
@@ -158,7 +158,7 @@ describe("new-session default (application default) and explicit selection", () 
 	it("auto takeover is off by default and in every recorded selection", () => {
 		expect(defaultSessionRouting().autoTakeover).toBe(false);
 		expect(
-			recordUserSelection("openrouter", "openai/gpt-6-luna", fakeStorage())
+			recordUserSelection("openrouter", "qwen/qwen3-coder-next", fakeStorage())
 				?.autoTakeover,
 		).toBe(false);
 	});
@@ -171,24 +171,24 @@ describe("getInitialChatConfig (window stubbed with in-memory storage)", () => {
 		return localStorage;
 	}
 
-	it("opens new sessions on OpenRouter + Main Agent when nothing is saved", () => {
+	it("opens new sessions on OpenRouter + Kimi when nothing is saved", () => {
 		stubWindow();
 		const config = getInitialChatConfig("local");
 		expect(config.provider).toBe("openrouter");
-		expect(config.model).toBe("anthropic/claude-sonnet-5.5");
+		expect(config.model).toBe("deepseek/deepseek-v4.1-flash");
 	});
 
 	it("ignores the last picked model: a new session starts on the application default", () => {
 		const storage = stubWindow();
-		recordUserSelection("openrouter", "openai/gpt-6-luna", storage);
+		recordUserSelection("openrouter", "qwen/qwen3-coder-next", storage);
 		storage.setItem(
 			MODEL_SELECTION_STORAGE_KEY,
 			JSON.stringify({
 				lastProvider: "openrouter",
-				lastModelByProvider: { openrouter: "openai/gpt-6-luna" },
+				lastModelByProvider: { openrouter: "qwen/qwen3-coder-next" },
 			}),
 		);
-		expect(getInitialChatConfig("local").model).toBe("anthropic/claude-sonnet-5.5");
+		expect(getInitialChatConfig("local").model).toBe("deepseek/deepseek-v4.1-flash");
 	});
 
 	it("does not carry another provider's last pick into a new session", () => {
@@ -200,24 +200,24 @@ describe("getInitialChatConfig (window stubbed with in-memory storage)", () => {
 		});
 		const config = getInitialChatConfig("local");
 		expect(config.provider).toBe("openrouter");
-		expect(config.model).toBe("anthropic/claude-sonnet-5.5");
+		expect(config.model).toBe("deepseek/deepseek-v4.1-flash");
 	});
 });
 
 describe("picker data", () => {
 	it("puts the three labeled profiles first with role text; others stay reachable", () => {
 		const { options, sections } = buildModelPickerData("openrouter", [
-			{ id: "openai/gpt-6-luna", name: "GPT-6 Luna" },
+			{ id: "qwen/qwen3-coder-next", name: "Qwen3 Coder" },
 			{ id: "mistralai/devstral-2", name: "Devstral 2" },
 		]);
 		expect(options.slice(0, 3).map((o) => o.value)).toEqual([
-			"anthropic/claude-sonnet-5.5",
-			"openai/gpt-6-luna",
 			"deepseek/deepseek-v4.1-flash",
+			"qwen/qwen3-coder-next",
+			"moonshotai/kimi-k3.1-pro",
 		]);
-		expect(options[0]?.label).toBe("Claude Sonnet 5.5 - Main Agent");
+		expect(options[0]?.label).toBe("DeepSeek Flash - Main Agent");
 		expect(options.slice(0, 3).every((o) => !!o.description)).toBe(true);
-		expect(options.filter((o) => o.value === "openai/gpt-6-luna")).toHaveLength(
+		expect(options.filter((o) => o.value === "qwen/qwen3-coder-next")).toHaveLength(
 			1,
 		);
 		expect(options.some((o) => o.value === "mistralai/devstral-2")).toBe(true);

@@ -80,7 +80,7 @@ describe("model-advisor", () => {
 			currentModelId: "ternary-bonsai-2.5-27b",
 		});
 		expect(tools?.kind).toBe("tool-heavy");
-		expect(tools?.options[0]?.modelId).toBe("anthropic/claude-sonnet-5.5");
+		expect(tools?.options[0]?.modelId).toBe("moonshotai/kimi-k3.1-pro");
 
 		const gemmaCoding = adviseModelForTask({
 			prompt: "Can you debug why my TypeScript function throws a compile error on this API endpoint?",
@@ -96,7 +96,7 @@ describe("model-advisor", () => {
 			imageCount: 0,
 			fileCount: 0,
 			currentProviderId: "openrouter",
-			currentModelId: "anthropic/claude-sonnet-5.5",
+			currentModelId: "moonshotai/kimi-k3.1-pro",
 		});
 		expect(overkill?.kind).toBe("overkill-cost");
 	});

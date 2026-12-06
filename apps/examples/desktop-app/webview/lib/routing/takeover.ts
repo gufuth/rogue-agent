@@ -17,7 +17,7 @@ import {
 } from "../model-profiles";
 import type { RoutingReason } from "./types";
 
-/** Order tried from each profile. From the main agent (anthropic/claude-sonnet-5.5): GPT-6 Luna (openai/gpt-6-luna; open-weight parity qwen/qwen4-35b-a3b). Escalation options: openai/gpt-6.1-sol, moonshotai/kimi-k3. */
+/** Order tried from each profile. From the main agent: Qwen Coder Next. From the coder: DeepSeek Flash. */
 const PREFERENCE: Record<ModelProfileId, ModelProfileId[]> = {
 	"kimi-main": ["qwen-coder"],
 	"qwen-coder": ["kimi-main"],
