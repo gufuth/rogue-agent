@@ -7,10 +7,14 @@
 				"title": "Rogue Agent",
 				"width": 1500,
 				"height": 980,
+				"minWidth": 720,
+				"minHeight": 560,
 				"resizable": true,
 				"decorations": false,
 				"shadow": true,
-				"dragDropEnabled": false
+				"dragDropEnabled": false,
+				"visible": false,
+				"backgroundColor": "#0f1115"
 			}
 		]
 	},

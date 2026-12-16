@@ -11,7 +11,11 @@ import { $ } from "bun";
 
 type DesktopPlatform = "mac" | "windows" | "linux";
 
-const BOOLEAN_FLAGS = new Set(["--allow-unsigned-mac", "--skip-build"]);
+const BOOLEAN_FLAGS = new Set([
+	"--allow-unsigned-mac",
+	"--skip-build",
+	"--skip-remote-clis",
+]);
 const VALUE_FLAGS = new Set(["--platform", "--target"]);
 const VALID_FLAGS = [...BOOLEAN_FLAGS, ...VALUE_FLAGS];
 
@@ -275,6 +279,9 @@ const main = async () => {
 	const allowUnsignedMac =
 		hasArg("--allow-unsigned-mac") || process.env.ALLOW_UNSIGNED_MAC === "1";
 	const skipBuild = hasArg("--skip-build");
+	if (hasArg("--skip-remote-clis")) {
+		process.env.ROGUE_SKIP_REMOTE_CLIS = "1";
+	}
 
 	assertCanBuildPlatform(platform);
 	if (platform === "mac") {
@@ -282,6 +289,31 @@ const main = async () => {
 	}
 
 	if (!skipBuild) {
+		rmSync(BUNDLE_ROOT, { force: true, recursive: true });
+		if (platform === "windows") {
+			// Ensure legal/ and rogue-killtree.exe are fresh even when running
+			// `bun run package:desktop:windows` directly outside build_windows.ps1.
+			if (!existsSync(path.join(APP_ROOT, "src-tauri", "legal", "NOTICE.txt"))) {
+				await $`node scripts/rogue-license-report.mjs`;
+			}
+			const killtreeOut = path.join(
+				APP_ROOT,
+				"src-tauri",
+				"bin",
+				"killtree",
+				"rogue-killtree.exe",
+			);
+			if (!existsSync(killtreeOut)) {
+				const killtreeRoot = path.resolve(APP_ROOT, "../../../tools/rogue-killtree");
+				await $`cargo build --release --offline --manifest-path ${path.join(killtreeRoot, "Cargo.toml")}`;
+				mkdirSync(path.dirname(killtreeOut), { recursive: true });
+				cpSync(
+					path.join(killtreeRoot, "target", "release", "rogue-killtree.exe"),
+					killtreeOut,
+					{ force: true },
+				);
+			}
+		}
 		// Linux ships deb and rpm only. The AppImage target is skipped because
 		// linuxdeploy cannot process the Bun-compiled Cline CLI (ldd fails on it
 		// and patchelf corrupts it), which aborts the whole bundle step.

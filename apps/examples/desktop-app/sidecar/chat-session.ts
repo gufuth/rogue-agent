@@ -7,6 +7,7 @@ import {
 import { basename, dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { getAccessSettingsView } from "./access-settings";
+import { touchOwnedLocalProviderActivity } from "./local-providers";
 import {
 	buildConnectionUpdate,
 	buildWorkspaceMetadata,
@@ -3023,6 +3024,13 @@ export async function handleChatSessionCommand(
 	}
 	const handler = ACTION_HANDLERS[request.action];
 	if (!handler) throw new Error("unsupported action");
+	if (
+		(request.action === "start" || request.action === "send") &&
+		typeof request.config?.provider === "string" &&
+		request.config.provider.trim().toLowerCase() === "strata"
+	) {
+		touchOwnedLocalProviderActivity("strata");
+	}
 	const explicitEnvironment = readEnvironmentId(request.config);
 	const binding =
 		!explicitEnvironment && request.sessionId

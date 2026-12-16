@@ -748,6 +748,7 @@ function spawnAndCollect(
 			// commands the agent runs (KNOWN_ISSUES 3).
 			env: withWindowsSystemPath({
 				...withoutProviderKeys(process.env),
+				...(isWindows ? { NoDefaultCurrentDirectoryInExePath: "1" } : {}),
 				...config.env,
 			}),
 			stdio: ["pipe", "pipe", "pipe"],

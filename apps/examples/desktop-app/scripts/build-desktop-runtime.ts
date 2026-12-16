@@ -225,9 +225,16 @@ const main = async () => {
 	// Every build cross-compiles the Linux SSH copies (and macOS builds both
 	// architectures), which needs the target platforms' OpenTUI native
 	// packages in addition to the host's.
+	const skipRemoteClis =
+		process.argv.includes("--skip-remote-clis") ||
+		process.env.ROGUE_SKIP_REMOTE_CLIS === "1";
 	const needed: Array<[string, string]> = [
-		["linux", "x64"],
-		["linux", "arm64"],
+		...(skipRemoteClis
+			? []
+			: ([
+					["linux", "x64"],
+					["linux", "arm64"],
+				] as Array<[string, string]>)),
 		...(targetTriple === "universal-apple-darwin"
 			? ([
 					["darwin", "x64"],
@@ -244,7 +251,11 @@ const main = async () => {
 	} else {
 		await compileDesktopCli(targetTriple);
 	}
-	await buildRemoteClis();
+	if (!skipRemoteClis) {
+		await buildRemoteClis();
+	} else {
+		await $`rm -rf ${REMOTE_CLI_DIR}/*`;
+	}
 };
 
 if (import.meta.main) {

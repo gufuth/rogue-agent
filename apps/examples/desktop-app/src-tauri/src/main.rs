@@ -85,13 +85,13 @@ fn tray_icon_px(app: &tauri::AppHandle) -> u32 {
 }
 const CHECK_FOR_UPDATES_MENU_ID: &str = "check-for-updates";
 const DESKTOP_ACTION_PENDING_EVENT: &str = "desktop-action-pending";
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 const EXPORT_DIAGNOSTICS_MENU_ID: &str = "export-diagnostics";
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 const VIEW_ZOOM_IN_MENU_ID: &str = "view-zoom-in";
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 const VIEW_ZOOM_OUT_MENU_ID: &str = "view-zoom-out";
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 const VIEW_ZOOM_RESET_MENU_ID: &str = "view-zoom-reset";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -100,9 +100,13 @@ enum DesktopAction {
     NewSession,
     OpenSettings,
     CheckForUpdates,
+    #[cfg(target_os = "macos")]
     ExportDiagnostics,
+    #[cfg(target_os = "macos")]
     ZoomIn,
+    #[cfg(target_os = "macos")]
     ZoomOut,
+    #[cfg(target_os = "macos")]
     ZoomReset,
     OpenSession {
         #[serde(rename = "sessionId")]
@@ -450,7 +454,7 @@ impl DesktopBackendState {
                         app_log!("[desktop-backend] process table snapshot empty; killing sidecar tree via taskkill fallback");
                         #[cfg(windows)]
                         {
-                            let mut cmd = Command::new("taskkill");
+                            let mut cmd = Command::new(taskkill_exe());
                             cmd.args(["/PID", &sidecar_pid.to_string(), "/T", "/F"]);
                             hide_console_window(&mut cmd);
                             let _ = cmd.output();
@@ -655,6 +659,7 @@ fn snapshot_process_table_with_times() -> (Vec<(u32, u32)>, close_guard::Process
     (Vec::new(), close_guard::ProcessBorn::new())
 }
 
+#[cfg(all(test, windows))]
 fn snapshot_process_table() -> Vec<(u32, u32)> {
     snapshot_process_table_with_times().0
 }
@@ -2071,7 +2076,7 @@ fn show_session_notification(
     Ok(())
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 fn application_menu_action(menu_id: &str) -> Option<DesktopAction> {
     match menu_id {
         EXPORT_DIAGNOSTICS_MENU_ID => Some(DesktopAction::ExportDiagnostics),
@@ -2379,6 +2384,8 @@ fn main() {
     linux_webview::configure_environment();
 
     // Before any child process (hub, backend) is spawned, so they inherit it.
+    #[cfg(windows)]
+    std::env::set_var("NoDefaultCurrentDirectoryInExePath", "1");
     isolate_app_data();
 
     let desktop_backend = Arc::new(DesktopBackendState::default());
@@ -2668,6 +2675,7 @@ mod tests {
         ));
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn application_menu_ids_map_to_desktop_actions() {
         assert_eq!(

@@ -17,6 +17,7 @@ import {
 } from "@cline/shared";
 import { prewarmWorkspaceMetadata } from "./chat-session";
 import { cancelAllCompactions } from "./compaction-ops";
+import { shutdownOwnedLocalProviders } from "./local-providers";
 import { adoptDesktopCliRuntime, ensureHubWithDesktopCli } from "./cli-runtime";
 import { DESKTOP_CLIENT_CONTEXT } from "./client-context";
 import { configureConnectorCliLaunch } from "./connectors";
@@ -164,6 +165,7 @@ async function main(desktopCliPath?: string) {
 			(async () => {
 				try {
 					await disposeSidecarContext(ctx, reason);
+					await shutdownOwnedLocalProviders().catch(() => undefined);
 					// Stop the Hub daemon this app started so it cannot outlive
 					// the app holding a stale environment.
 					await releaseDesktopHub(desktopCliPath, (message, details) =>

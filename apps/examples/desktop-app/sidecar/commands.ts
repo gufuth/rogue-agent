@@ -1867,13 +1867,25 @@ async function listUserInstructionConfigs(
 // Native OS commands
 // ---------------------------------------------------------------------------
 
-function openFileInEditor(filePath: string): void {
+export function openFileInEditor(filePath: string): void {
 	const platform = process.platform;
-	const cmd =
-		platform === "darwin" ? "open" : platform === "win32" ? "cmd" : "xdg-open";
-	const cmdArgs =
-		platform === "win32" ? ["/c", "start", "", filePath] : [filePath];
-	const child = spawn(cmd, cmdArgs, { stdio: "ignore", detached: true });
+	if (platform === "win32") {
+		const systemRoot = process.env.SystemRoot || process.env.WINDIR;
+		const explorerExe = systemRoot
+			? join(systemRoot, "explorer.exe")
+			: "explorer.exe";
+		const child = spawn(explorerExe, [filePath], {
+			stdio: "ignore",
+			detached: true,
+			windowsHide: true,
+		});
+		// explorer.exe often exits with code 1 even when it opens cleanly.
+		child.once("error", () => {});
+		child.unref();
+		return;
+	}
+	const cmd = platform === "darwin" ? "open" : "xdg-open";
+	const child = spawn(cmd, [filePath], { stdio: "ignore", detached: true });
 	// An unhandled child error event would crash the sidecar process.
 	child.once("error", () => {});
 	child.unref();
@@ -2734,47 +2746,6 @@ export async function handleCommand(
 	}
 	if (command === "import_sessions") {
 		throw new Error("Importing sessions from other tools is disabled");
-	}
-	if (command === "import_sessions__upstream_disabled") {
-		const rawSelections = Array.isArray(args?.selections)
-			? args.selections
-			: [];
-		const requests: SessionImportRequest[] = [];
-		for (const selection of rawSelections) {
-			if (!selection || typeof selection !== "object") continue;
-			const tool = String((selection as JsonRecord).tool ?? "").trim();
-			const sourceId = String((selection as JsonRecord).sourceId ?? "").trim();
-			if (!sourceId) continue;
-			if (!(SESSION_IMPORT_TOOLS as readonly string[]).includes(tool)) {
-				continue;
-			}
-			requests.push({ tool: tool as SessionImportTool, sourceId });
-		}
-		if (requests.length === 0) {
-			throw new Error("at least one { tool, sourceId } selection is required");
-		}
-		const backend = await resolveSessionBackend({ backendMode: "local" });
-		const importer = new SessionImportService(backend);
-		// Opening a history session resumes on the row's provider/model, so the
-		// UI passes what a new chat would run on; the source tool's own
-		// provider/model stay in metadata.importedFrom.
-		// Never let the source tool's provider become the resume target: when
-		// the caller sends no selection, use the app default like other
-		// server-started sessions do.
-		const provider = asTrimmedString(args?.provider) ?? "cline";
-		const model = asTrimmedString(args?.model) ?? CLINE_DEFAULT_MODEL_ID;
-		const results = await importer.importMany(
-			requests,
-			(result, index) => {
-				broadcastEvent(ctx, "session_import_progress", {
-					index,
-					total: requests.length,
-					result,
-				});
-			},
-			{ provider, model },
-		);
-		return { results };
 	}
 	if (command === "update_chat_session_title") {
 		const sessionId = String(args?.sessionId ?? "").trim();
@@ -4096,10 +4067,16 @@ export async function handleCommand(
 		return await checkLocalProviderHealth({ providerId, baseUrl });
 	}
 	if (command === "unload_local_provider") {
+		if (!options?.connection?.data?.canApproveTools) {
+			throw new Error("Local provider control requires an interactive desktop window.");
+		}
 		const providerId = String(args?.providerId ?? "lmstudio").trim();
 		return await unloadLocalProvider({ providerId });
 	}
 	if (command === "start_local_provider") {
+		if (!options?.connection?.data?.canApproveTools) {
+			throw new Error("Local provider control requires an interactive desktop window.");
+		}
 		const providerId = String(args?.providerId ?? "").trim();
 		if (!providerId) {
 			throw new Error("providerId is required");
@@ -4107,6 +4084,9 @@ export async function handleCommand(
 		return await startLocalProvider({ providerId });
 	}
 	if (command === "stop_local_provider") {
+		if (!options?.connection?.data?.canApproveTools) {
+			throw new Error("Local provider control requires an interactive desktop window.");
+		}
 		const providerId = String(args?.providerId ?? "").trim();
 		if (!providerId) {
 			throw new Error("providerId is required");

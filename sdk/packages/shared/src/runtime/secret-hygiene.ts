@@ -39,6 +39,7 @@ export const PROVIDER_KEY_ENV_NAMES: readonly string[] = [
 	"DASHSCOPE_API_KEY",
 	"AZURE_OPENAI_API_KEY",
 	"CLINE_API_KEY",
+	"ROGUE_OPENROUTER_API_KEY",
 ];
 
 const PROVIDER_KEY_SET = new Set(
