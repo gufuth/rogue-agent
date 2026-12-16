@@ -335,13 +335,6 @@ const ToolCallRow = memo(function ToolCallRow({
 				}
 			/>
 			<ToolActivityContent presentation="rail">
-				{!isCommand && details.length > 0 ? (
-					<ToolActivityDetails className="whitespace-pre-wrap">
-						{details.map(({ detail, key }) => (
-							<div key={key}>{detail}</div>
-						))}
-					</ToolActivityDetails>
-				) : null}
 				{submitText ? (
 					// The summary is the run's final answer: full foreground color,
 					// not the panel's muted tool-detail gray.
@@ -382,10 +375,10 @@ const ToolCallRow = memo(function ToolCallRow({
 				) : null}
 				{hasTechnicalDetails ? (
 					<TechnicalDetails>
-						{isCommand && details.length > 0 ? (
+						{details.length > 0 ? (
 							<ToolActivityDetails className="whitespace-pre-wrap font-mono text-xs">
 								{details.map(({ detail, key }) => (
-									<div key={key}>{`$ ${detail}`}</div>
+									<div key={key}>{isCommand ? `$ ${detail}` : detail}</div>
 								))}
 							</ToolActivityDetails>
 						) : null}
@@ -560,7 +553,7 @@ export const ToolMessageBlock = memo(
 				))}
 				{collapsed.hidden > 0 ? (
 					<p className="px-2 text-[calc(12rem/15)] text-calm-t3" data-testid="hidden-steps">
-						{collapsed.hidden} other {collapsed.hidden === 1 ? "step" : "steps"}, shown at Everything
+						{collapsed.hidden} routine {collapsed.hidden === 1 ? "step" : "steps"} hidden (switch view to Everything to show)
 					</p>
 				) : null}
 			</div>

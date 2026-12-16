@@ -11,12 +11,27 @@ import {
 import {
 	Check,
 	Copy,
+	FileText,
 	Loader2,
 	PencilIcon,
 	SplitIcon,
 	UndoIcon,
 } from "lucide-react";
 import { memo, useState } from "react";
+
+function stripMarkdownToPlainText(markdown: string): string {
+	return markdown
+		.replace(/```[\w-]*\n([\s\S]*?)```/g, "$1")
+		.replace(/`([^`]+)`/g, "$1")
+		.replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
+		.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+		.replace(/^#{1,6}\s+/gm, "")
+		.replace(/(\*\*|__)(.*?)\1/g, "$2")
+		.replace(/(\*|_)(.*?)\1/g, "$2")
+		.replace(/^>\s?/gm, "")
+		.replace(/\n{3,}/g, "\n\n")
+		.trim();
+}
 import { Button } from "@/components/ui/button";
 import { resolveCredentialFailureAction } from "@/hooks/chat-session/helpers";
 import type {
@@ -489,21 +504,35 @@ export const MessageBubble = memo(function MessageBubble({
 			{shouldRenderAssistantActions ? (
 				<MessageActions side="start" visible={keepAssistantActionsVisible}>
 					{onCopyMessage ? (
-						<MessageAction
-							label={
-								wasCopied
-									? "Copied assistant message"
-									: "Copy assistant message"
-							}
-							onClick={() => void onCopyMessage(message.id, message.content)}
-							title={wasCopied ? "Copied" : "Copy raw assistant output"}
-						>
-							{wasCopied ? (
-								<Check className="h-3 w-3" />
-							) : (
-								<Copy className="h-3 w-3" />
-							)}
-						</MessageAction>
+						<>
+							<MessageAction
+								label={
+									wasCopied
+										? "Copied assistant message"
+										: "Copy assistant message"
+								}
+								onClick={() => void onCopyMessage(message.id, message.content)}
+								title={wasCopied ? "Copied" : "Copy raw assistant output"}
+							>
+								{wasCopied ? (
+									<Check className="h-3 w-3" />
+								) : (
+									<Copy className="h-3 w-3" />
+								)}
+							</MessageAction>
+							<MessageAction
+								label="Copy plain text"
+								onClick={() =>
+									void onCopyMessage(
+										`${message.id}:plain`,
+										stripMarkdownToPlainText(message.content),
+									)
+								}
+								title="Copy plain text without formatting"
+							>
+								<FileText className="h-3 w-3" />
+							</MessageAction>
+						</>
 					) : null}
 					{onForkSession ? (
 						<MessageAction

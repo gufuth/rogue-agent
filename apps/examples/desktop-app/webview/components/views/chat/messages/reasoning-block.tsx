@@ -15,7 +15,7 @@ export function ReasoningBlock({
 	redacted: boolean;
 	streaming?: boolean;
 }) {
-	const displayContent = content || (redacted ? "[redacted]" : "");
+	const displayContent = content || (redacted ? "Thinking summary hidden by provider" : "");
 	if (!displayContent) {
 		return null;
 	}

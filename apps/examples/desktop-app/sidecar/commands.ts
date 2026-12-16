@@ -161,7 +161,7 @@ import {
 } from "./tool-output-settings";
 import { spendBreakdown } from "./spend-breakdown";
 import { readProjectNotes, writeProjectNotes } from "./project-notes";
-import { clearBrowserData, getBrowserSettingsView } from "./browser-settings";
+import { clearBrowserCache, clearBrowserData, getBrowserSettingsView } from "./browser-settings";
 import { memoryCommands } from "./memory-service";
 import { getWebSearchSettingsView, setWebSearchSettings } from "./web-search-settings";
 import {
@@ -3489,6 +3489,9 @@ export async function handleCommand(
 	}
 	if (command === "clear_browser_data") {
 		return clearBrowserData();
+	}
+	if (command === "clear_browser_cache") {
+		return clearBrowserCache();
 	}
 	if (command === "get_global_settings") {
 		return telemetryView(readGlobalSettings());

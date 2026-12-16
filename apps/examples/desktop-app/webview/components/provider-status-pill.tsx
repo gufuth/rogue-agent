@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, ChevronDown, Cpu, Globe, Info, Loader2, Play, RefreshCw, Square, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { toast } from "@/hooks/use-toast";
@@ -82,6 +82,15 @@ export function ProviderStatusPill({
 	const [actionError, setActionError] = useState<Partial<Record<LocalProviderId, string>>>({});
 	const [unloadNotice, setUnloadNotice] = useState<string | null>(null);
 	const [expandedInfoId, setExpandedInfoId] = useState<string | null>(null);
+	const mountedRef = useRef(true);
+	const healthSeqRef = useRef<Record<string, number>>({});
+
+	useEffect(() => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
+	}, []);
 	const [healthByProvider, setHealthByProvider] = useState<
 		Partial<Record<LocalProviderId, HealthState>>
 	>({});
@@ -97,13 +106,18 @@ export function ProviderStatusPill({
 			: undefined;
 
 	const checkHealth = useCallback(
-		async (target: LocalProviderId) => {
+		async (target: LocalProviderId, overrideModelId?: string) => {
+			const seq = (healthSeqRef.current[target] ?? 0) + 1;
+			healthSeqRef.current[target] = seq;
 			setChecking((prev) => ({ ...prev, [target]: true }));
 			try {
 				const res = await desktopClient.checkLocalProviderHealth({
 					providerId: target,
 					baseUrl: LOCAL_PROVIDER_DEFAULTS[target].baseUrl,
 				});
+				if (!mountedRef.current || healthSeqRef.current[target] !== seq) {
+					return;
+				}
 				const nextModels = res.models ?? [];
 				setHealthByProvider((prev) => ({
 					...prev,
@@ -115,12 +129,16 @@ export function ProviderStatusPill({
 						checkedAt: Date.now(),
 					},
 				}));
-				if (target === normalizedProvider && onLocalContextWindow) {
+				const activeModel = overrideModelId ?? modelId;
+				if ((overrideModelId !== undefined || target === normalizedProvider) && onLocalContextWindow) {
 					const matched =
-						nextModels.find((m) => m.id === modelId) ?? nextModels[0];
+						nextModels.find((m) => m.id === activeModel) ?? nextModels[0];
 					onLocalContextWindow(matched?.contextLength);
 				}
 			} catch (error) {
+				if (!mountedRef.current || healthSeqRef.current[target] !== seq) {
+					return;
+				}
 				setHealthByProvider((prev) => ({
 					...prev,
 					[target]: {
@@ -131,7 +149,9 @@ export function ProviderStatusPill({
 					},
 				}));
 			} finally {
-				setChecking((prev) => ({ ...prev, [target]: false }));
+				if (mountedRef.current && healthSeqRef.current[target] === seq) {
+					setChecking((prev) => ({ ...prev, [target]: false }));
+				}
 			}
 		},
 		[modelId, normalizedProvider, onLocalContextWindow],
@@ -166,6 +186,7 @@ export function ProviderStatusPill({
 			setActionError((prev) => ({ ...prev, [target]: undefined }));
 			try {
 				const res = await desktopClient.startLocalProvider(target);
+				if (!mountedRef.current) return;
 				setHealthByProvider((prev) => ({
 					...prev,
 					[target]: {
@@ -201,6 +222,7 @@ export function ProviderStatusPill({
 					});
 				}
 			} catch (error) {
+				if (!mountedRef.current) return;
 				const msg = error instanceof Error ? error.message : String(error);
 				setActionError((prev) => ({
 					...prev,
@@ -211,7 +233,9 @@ export function ProviderStatusPill({
 					description: msg,
 				});
 			} finally {
-				setStartingProvider((prev) => (prev === target ? null : prev));
+				if (mountedRef.current) {
+					setStartingProvider((prev) => (prev === target ? null : prev));
+				}
 			}
 		},
 		[modelId, normalizedProvider, onLocalContextWindow],
@@ -224,36 +248,42 @@ export function ProviderStatusPill({
 			setActionError((prev) => ({ ...prev, [target]: undefined }));
 			try {
 				const res = await desktopClient.stopLocalProvider(target);
+				if (!mountedRef.current) return;
 				setUnloadNotice(
 					res.ok ? "Stopped and memory freed." : res.reason || "Could not stop local server.",
 				);
 				await checkHealth(target);
 			} catch (error) {
+				if (!mountedRef.current) return;
 				setActionError((prev) => ({
 					...prev,
 					[target]: error instanceof Error ? error.message : String(error),
 				}));
 			} finally {
-				setStoppingProvider((prev) => (prev === target ? null : prev));
+				if (mountedRef.current) {
+					setStoppingProvider((prev) => (prev === target ? null : prev));
+				}
 			}
 		},
 		[checkHealth],
 	);
 
 	const handleSwitch = async (nextProvider: string, nextModel?: string) => {
+		if (disabled) return;
 		const prevLocal = normalizedProvider;
 		if (prevLocal === "lmstudio" && nextProvider !== "lmstudio") {
-			void desktopClient.unloadLocalProvider("lmstudio").catch(() => undefined);
+			await desktopClient.unloadLocalProvider("lmstudio").catch(() => undefined);
 		} else if (prevLocal === "strata" && nextProvider !== "strata") {
-			void desktopClient.stopLocalProvider("strata").catch(() => undefined);
+			await desktopClient.stopLocalProvider("strata").catch(() => undefined);
 		}
+		if (!mountedRef.current) return;
 		if (nextProvider === OPENROUTER_PROVIDER_ID) {
 			onLocalContextWindow?.(undefined);
 		}
 		onSelectProvider(nextProvider, nextModel);
 		if (nextProvider === "lmstudio" || nextProvider === "strata") {
 			if (healthByProvider[nextProvider]?.online) {
-				void checkHealth(nextProvider);
+				void checkHealth(nextProvider, nextModel);
 			} else {
 				void handleStartLocal(nextProvider, {
 					targetModelId: nextModel,
@@ -269,6 +299,7 @@ export function ProviderStatusPill({
 		setUnloadNotice(null);
 		try {
 			const res = await desktopClient.unloadLocalProvider("lmstudio");
+			if (!mountedRef.current) return;
 			setUnloadNotice(
 				res.ok
 					? "Graphics memory cleared."
@@ -276,9 +307,12 @@ export function ProviderStatusPill({
 			);
 			await checkHealth("lmstudio");
 		} catch (error) {
+			if (!mountedRef.current) return;
 			setUnloadNotice(error instanceof Error ? error.message : String(error));
 		} finally {
-			setUnloading(false);
+			if (mountedRef.current) {
+				setUnloading(false);
+			}
 		}
 	};
 
@@ -304,9 +338,12 @@ export function ProviderStatusPill({
 							: "flex h-7 max-w-[230px] items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground",
 					)}
 					data-testid="provider-status-pill"
-					disabled={disabled}
 					size="sm"
-					title="Switch between Cloud (OpenRouter), Local Fast (LM Studio), and Local Heavy (Strata)"
+					title={
+						disabled
+							? "Running now — you can inspect local server status, or wait until this turn finishes to switch models"
+							: "Switch between Cloud (OpenRouter), Local Fast (LM Studio), and Local Heavy (Strata)"
+					}
 					type="button"
 					variant="ghost"
 				>
@@ -329,7 +366,7 @@ export function ProviderStatusPill({
 			</PopoverTrigger>
 			<PopoverContent
 				align={variant === "composer" ? "start" : "end"}
-				className="w-[22rem] max-w-[calc(100vw-2rem)] rounded-xl border border-border/85 bg-popover/95 p-3 shadow-2xl backdrop-blur-md"
+				className="w-[22rem] max-h-[75vh] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-border/85 bg-popover/95 p-3 shadow-2xl backdrop-blur-md"
 				data-testid="provider-switcher-popover"
 				side={variant === "composer" ? "top" : undefined}
 				sideOffset={variant === "composer" ? 8 : undefined}
@@ -348,6 +385,13 @@ export function ProviderStatusPill({
 				</div>
 
 				<div className="mt-2 space-y-1.5">
+					{/* Busy notice */}
+					{disabled ? (
+						<div className="rounded-md border border-calm-ask/35 bg-calm-ask/10 px-2.5 py-1.5 text-[11px] text-foreground">
+							Wait for this reply to finish before switching models or changing a local server.
+						</div>
+					) : null}
+
 					{/* Provider 1: OpenRouter */}
 					<div
 						className={cn(
@@ -358,7 +402,8 @@ export function ProviderStatusPill({
 						)}
 					>
 						<button
-							className="flex w-full items-center justify-between text-left hover:text-foreground"
+							className="flex w-full items-center justify-between text-left hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+							disabled={disabled}
 							onClick={() =>
 								void handleSwitch(
 									OPENROUTER_PROVIDER_ID,
@@ -394,9 +439,10 @@ export function ProviderStatusPill({
 										<div className="flex items-center gap-1">
 											<button
 												className={cn(
-													"flex min-w-0 flex-1 items-center justify-between gap-2 rounded px-1.5 py-1 text-left transition-colors hover:bg-surface-hover",
+													"flex min-w-0 flex-1 items-center justify-between gap-2 rounded px-1.5 py-1 text-left transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50",
 													isSelected && "bg-surface",
 												)}
+												disabled={disabled}
 												onClick={() =>
 													void handleSwitch(
 														OPENROUTER_PROVIDER_ID,
@@ -490,7 +536,8 @@ export function ProviderStatusPill({
 							>
 								<div className="flex items-center justify-between gap-2">
 									<button
-										className="flex min-w-0 flex-1 items-center gap-2 text-left"
+										className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-not-allowed disabled:opacity-50"
+										disabled={disabled}
 										onClick={() =>
 											void handleSwitch(
 												localId,
@@ -531,7 +578,7 @@ export function ProviderStatusPill({
 											<Button
 												className="h-6 gap-1 px-2 text-[11px]"
 												data-testid={`start-${localId}-button`}
-												disabled={startingProvider === localId}
+												disabled={disabled || startingProvider === localId}
 												onClick={() => void handleStartLocal(localId)}
 												size="sm"
 												title={
@@ -553,7 +600,7 @@ export function ProviderStatusPill({
 											<Button
 												className="h-6 gap-1 px-2 text-[11px]"
 												data-testid={`stop-${localId}-button`}
-												disabled={stoppingProvider === localId}
+												disabled={disabled || stoppingProvider === localId}
 												onClick={() => void handleStopLocal(localId)}
 												size="sm"
 												type="button"
@@ -607,9 +654,10 @@ export function ProviderStatusPill({
 												<div className="flex items-center gap-1">
 													<button
 														className={cn(
-															"flex min-w-0 flex-1 flex-col rounded px-1.5 py-1 text-left transition-colors hover:bg-surface-hover",
+															"flex min-w-0 flex-1 flex-col rounded px-1.5 py-1 text-left transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50",
 															selectedGuide && "bg-surface",
 														)}
+														disabled={disabled}
 														onClick={() =>
 															void handleSwitch(localId, targetModelId)
 														}
@@ -690,7 +738,7 @@ export function ProviderStatusPill({
 										{localId === "lmstudio" ? (
 											<Button
 												className="h-6 gap-1 px-2 text-[11px]"
-												disabled={unloading}
+												disabled={disabled || unloading}
 												onClick={() => void handleUnloadVram()}
 												size="sm"
 												type="button"
@@ -705,12 +753,12 @@ export function ProviderStatusPill({
 
 								{localId === "strata" && startingProvider !== "strata" ? (
 									<p className="mt-1.5 text-[10px] leading-snug text-muted-foreground">
-										Rare offline use (~68 GB). Close browsers, games, and other apps before starting (~1–2 min to load).
+										Qwen4-35B-A3B Compact (~22.6 GB across GPU + 64 GB RAM).
 									</p>
 								) : null}
 								{startingProvider === "strata" && localId === "strata" ? (
 									<p className="mt-1.5 text-[11px] text-[var(--accent-11)]">
-										Loading 68 GB model into RAM & GPU (~1–2 min)… {startingElapsedSec}s
+										Loading Strata local model into RAM & GPU… {startingElapsedSec}s
 									</p>
 								) : null}
 								{actionError[localId] ? (

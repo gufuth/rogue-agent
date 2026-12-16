@@ -34,7 +34,7 @@ describe("wave 10, item 10: deletion-only diffs keep their header button", () =>
 				/>,
 			);
 		});
-		const button = container.querySelector<HTMLButtonElement>("#diff-stats");
+		const button = container.querySelector<HTMLButtonElement>("#changes-toggle");
 		expect(button).not.toBeNull();
 		expect(button?.disabled).toBe(false);
 		await act(async () => button?.click());

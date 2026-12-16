@@ -37,11 +37,16 @@ export function formatUsageChip(usage: {
 /** Native popover, trigger styling, and cost formatting remain desktop-owned. */
 export function TokenUsageRing({
 	usage,
+	kvCacheHitPct,
 }: {
 	usage: AgentContextUsageData & { totalCost?: number };
+	kvCacheHitPct?: number;
 }) {
-	// The "92% left" text moved to the Progress pane as a plain word; only the ring stays here.
-	const chip: string | null = null;
+	const baseChip = formatUsageChip(usage);
+	const chip =
+		typeof kvCacheHitPct === "number" && kvCacheHitPct >= 0
+			? [baseChip, `KV ${Math.round(kvCacheHitPct)}%`].filter(Boolean).join(" · ") || null
+			: baseChip;
 	return (
 		<AgentContextUsage usage={usage} costLabel={formatCostUsd(usage.totalCost)}>
 			{({ triggerLabel, ring, details }) => (

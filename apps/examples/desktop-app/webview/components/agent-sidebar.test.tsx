@@ -1244,7 +1244,7 @@ describe("AgentSidebar session organization", () => {
 			...(actionsNav?.querySelectorAll<HTMLButtonElement>("button") ?? []),
 		];
 		expect(rows.map((row) => row.textContent)).toEqual([
-			"Session",
+			"New chat",
 			"Schedule",
 			"Customize",
 		]);
@@ -1253,7 +1253,7 @@ describe("AgentSidebar session organization", () => {
 		}
 		expect(actionsNav?.contains(logo as Element)).toBe(false);
 
-		await click(buttonWithText("Session", actionsNav as ParentNode));
+		await click(buttonWithText("New chat", actionsNav as ParentNode));
 		expect(onHome).toHaveBeenCalledOnce();
 		await click(buttonWithText("Schedule", actionsNav as ParentNode));
 		expect(onSettingsSectionChange).toHaveBeenCalledWith("Schedules");
@@ -1312,7 +1312,7 @@ describe("AgentSidebar session organization", () => {
 				);
 			});
 			return buttonWithText(
-				"Session",
+				"New chat",
 				container.querySelector('[aria-label="Sidebar actions"]') as ParentNode,
 			);
 		};

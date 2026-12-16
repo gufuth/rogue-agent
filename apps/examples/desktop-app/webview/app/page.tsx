@@ -2262,7 +2262,7 @@ function ChatThreadPane({
 	const handleApproveToolApproval = useCallback(
 		(requestId: string) => {
 			refusalStreak.current = stepRefusals(refusalStreak.current, { kind: "approve" }).streak;
-			void approveToolApproval(requestId);
+			return approveToolApproval(requestId);
 		},
 		[approveToolApproval],
 	);
@@ -2275,11 +2275,12 @@ function ChatThreadPane({
 				input: item?.input,
 			});
 			refusalStreak.current = step.streak;
-			void rejectToolApproval(requestId);
+			const result = rejectToolApproval(requestId);
 			if (step.stop) {
 				stopRunRef.current();
 				toast({ title: "Stopped: you said no 3 times", description: step.message ?? "" });
 			}
+			return result;
 		},
 		[rejectToolApproval, pendingToolApprovals],
 	);
@@ -2632,6 +2633,52 @@ function ChatThreadPane({
 		},
 		[config.model, providerCredentials, routing, setConfig],
 	);
+	const handleProviderModelChange = useCallback(
+		(nextProvider: string, nextModel?: string) => {
+			const resolvedModel = nextModel ?? config.model;
+			if (config.executionTarget === "cloud" && nextModel) {
+				try {
+					writeModelSelectionStorageToWindow(
+						{
+							lastProvider: "cline",
+							lastModelByProvider: { cline: nextModel },
+						},
+						"cloud",
+					);
+				} catch {
+					// Ignore localStorage persistence failures.
+				}
+			}
+			routing.noteUserModelSelection(nextProvider, resolvedModel);
+			setConfig((prev) => {
+				const selected = providerCredentials[nextProvider];
+				const nextApiKey = selected?.apiKey ?? "";
+				const nextBaseUrl =
+					nextProvider === "lmstudio" || nextProvider === "strata"
+						? LOCAL_PROVIDER_DEFAULTS[nextProvider].baseUrl
+						: undefined;
+				const updatedModel = nextModel ?? prev.model;
+				if (
+					prev.provider === nextProvider &&
+					prev.model === updatedModel &&
+					prev.apiKey === nextApiKey &&
+					prev.baseUrl === nextBaseUrl &&
+					prev.providerAuth === selected?.auth
+				) {
+					return prev;
+				}
+				return {
+					...prev,
+					provider: nextProvider,
+					model: updatedModel,
+					apiKey: nextApiKey,
+					baseUrl: nextBaseUrl,
+					providerAuth: selected?.auth,
+				};
+			});
+		},
+		[config.executionTarget, config.model, providerCredentials, routing, setConfig],
+	);
 	// Wave 21: return handleSend's answer. wrapping it in `void` threw it away,
 	// so the composer saw `undefined` and emptied the box even on a refusal.
 	const handleSendPrompt = useCallback(
@@ -2647,34 +2694,49 @@ function ChatThreadPane({
 		window.addEventListener(SEND_PROMPT_EVENT, onSend);
 		return () => window.removeEventListener(SEND_PROMPT_EVENT, onSend);
 	}, [handleSendPrompt]);
+	const isComposerBusyRef = useRef(false);
 	useEffect(() => {
 		const onPaletteProvider = (event: Event) => {
 			const id = (event as CustomEvent<{ id?: string }>).detail?.id;
+			if (id === "local:unload-vram") {
+				void desktopClient.unloadLocalProvider("lmstudio").catch(() => undefined);
+				return;
+			}
+			if (isComposerBusyRef.current || isCloudSession) {
+				toast({
+					title: "Finish this turn first",
+					description: "Wait until Rogue Agent finishes before switching models.",
+				});
+				return;
+			}
 			if (id === "provider:openrouter") {
 				if (config.provider === "lmstudio") {
 					void desktopClient.unloadLocalProvider("lmstudio").catch(() => undefined);
+				} else if (config.provider === "strata") {
+					void desktopClient.stopLocalProvider("strata").catch(() => undefined);
 				}
 				setLocalModelContextWindow(undefined);
-				handleProviderChange(OPENROUTER_PROVIDER_ID);
-				handleModelChange(getDefaultProfile().openRouterModelId);
+				handleProviderModelChange(
+					OPENROUTER_PROVIDER_ID,
+					getDefaultProfile().openRouterModelId,
+				);
 			} else if (id === "provider:lmstudio") {
+				if (config.provider === "strata") {
+					void desktopClient.stopLocalProvider("strata").catch(() => undefined);
+				}
 				const lmDefault = CURATED_LOCAL_MODELS.find((m) => m.providerId === "lmstudio");
-				handleProviderChange("lmstudio");
-				if (lmDefault) handleModelChange(lmDefault.modelId);
+				handleProviderModelChange("lmstudio", lmDefault?.modelId);
 			} else if (id === "provider:strata") {
 				if (config.provider === "lmstudio") {
 					void desktopClient.unloadLocalProvider("lmstudio").catch(() => undefined);
 				}
 				const strataDefault = CURATED_LOCAL_MODELS.find((m) => m.providerId === "strata");
-				handleProviderChange("strata");
-				if (strataDefault) handleModelChange(strataDefault.modelId);
-			} else if (id === "local:unload-vram") {
-				void desktopClient.unloadLocalProvider("lmstudio").catch(() => undefined);
+				handleProviderModelChange("strata", strataDefault?.modelId);
 			}
 		};
 		window.addEventListener("rogue:palette-provider", onPaletteProvider);
 		return () => window.removeEventListener("rogue:palette-provider", onPaletteProvider);
-	}, [config.provider, handleModelChange, handleProviderChange]);
+	}, [config.provider, handleProviderModelChange, isCloudSession]);
 	// "Summarize from here" cuts the chat back in place (the session id stays
 	// the same), then the digest goes out as the next message once the restore
 	// has settled.
@@ -2936,41 +2998,96 @@ function ChatThreadPane({
 	);
 	// The Progress pane shows on a real conversation, never on the welcome
 	// screen or a cloud session, and only while it is open.
-	const paneVisible = !isWelcomeState && !isCloudSession && progressPaneOpen;
+	const showingChangesDrawer = Boolean(
+		showChangesView && !isCloudSession && displayedSessionId,
+	);
+	const paneVisible =
+		!isWelcomeState && !isCloudSession && (progressPaneOpen || showingChangesDrawer);
 	// What the finished run made, for the pane's card (or the thin line when it is closed).
 	const paneRunEnd = summarizeRunEnd(displayedMessages, displayedStatus);
 	const paneContextUsed = summary.tokensIn + summary.tokensOut;
 	const progressPane = paneVisible ? (
-		<RunProgressBar
-			extras={
-				<>
-					<BackgroundServersBar />
-					<RoutingDiagnostics
-						currentModel={config.model}
-						currentProvider={config.provider}
-						events={routing.events}
+		showingChangesDrawer && displayedSessionId ? (
+			<aside
+				aria-label="Run progress and changes"
+				className="flex h-full min-h-0 w-[340px] shrink-0 flex-col border-l border-border/60 bg-background"
+			>
+				<div className="flex items-center gap-1 border-b border-border/60 px-2 py-1.5">
+					<button
+						className="rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+						onClick={() => {
+							setShowChangesView(false);
+							setProgressPaneOpen(true);
+						}}
+						type="button"
+					>
+						Progress
+					</button>
+					<button
+						className="rounded-md bg-muted px-2.5 py-1 text-xs font-medium text-foreground"
+						type="button"
+					>
+						Changes
+					</button>
+				</div>
+				<div className="min-h-0 flex-1 overflow-y-auto">
+					<ChangesPanel
+						cwd={config.cwd || config.workspaceRoot}
+						key={displayedSessionId}
+						onSendComments={handleSendPrompt}
+						onChanged={() => {
+							void journalDiff.refresh();
+							refreshDiffs();
+						}}
+						onClose={() => setShowChangesView(false)}
+						sessionId={displayedSessionId}
 					/>
-				</>
-			}
-			agentsRunning={agentActivity.running}
-			contextUsed={paneContextUsed}
-			contextWindow={modelContextWindow}
-			costUsd={summary.totalCostUsd}
-			messages={displayedMessages}
-			onStop={handleAbort}
-			providerId={config.provider}
-			runEnd={paneRunEnd}
-			pendingApprovals={pendingToolApprovals.length}
-			pendingQuestions={pendingAskQuestions.length}
-			status={displayedStatus}
-			streaming={Boolean(activeAssistantMessageId)}
-			variant="pane"
-		/>
+				</div>
+			</aside>
+		) : (
+			<RunProgressBar
+				extras={
+					<>
+						<BackgroundServersBar />
+						<RoutingDiagnostics
+							currentModel={config.model}
+							currentProvider={config.provider}
+							events={routing.events}
+						/>
+					</>
+				}
+				agentsRunning={agentActivity.running}
+				contextUsed={paneContextUsed}
+				contextWindow={modelContextWindow}
+				costUsd={summary.totalCostUsd}
+				messages={displayedMessages}
+				onStop={handleAbort}
+				providerId={config.provider}
+				runEnd={paneRunEnd}
+				pendingApprovals={pendingToolApprovals.length}
+				pendingQuestions={pendingAskQuestions.length}
+				status={displayedStatus}
+				streaming={Boolean(activeAssistantMessageId)}
+				variant="pane"
+			/>
+		)
 	) : null;
 	const isComposerBusy =
 		displayedStatus === "starting" ||
 		displayedStatus === "running" ||
 		displayedStatus === "stopping";
+	isComposerBusyRef.current = isComposerBusy;
+	const memoizedProviderSwitcher = isCloudSession ? undefined : (
+		<ProviderStatusPill
+			disabled={isComposerBusy}
+			modelId={config.model}
+			onLocalContextWindow={setLocalModelContextWindow}
+			onOpenProviderSettings={onOpenModelSettings}
+			onSelectProvider={handleProviderModelChange}
+			providerId={config.provider}
+			variant="composer"
+		/>
+	);
 	const composer = (
 		<div className="@container flex min-h-0 flex-col">
 			{paneVisible ? null : <BackgroundServersBar />}
@@ -3038,24 +3155,7 @@ function ChatThreadPane({
 				promptsInQueue={promptsInQueue}
 				promptDraft={promptDraft}
 				provider={config.provider}
-				providerSwitcher={
-					isCloudSession ? undefined : (
-						<ProviderStatusPill
-							disabled={isComposerBusy}
-							modelId={config.model}
-							onLocalContextWindow={setLocalModelContextWindow}
-							onOpenProviderSettings={onOpenModelSettings}
-							onSelectProvider={(nextProvider, nextModel) => {
-								handleProviderChange(nextProvider);
-								if (nextModel) {
-									handleModelChange(nextModel);
-								}
-							}}
-							providerId={config.provider}
-							variant="composer"
-						/>
-					)
-				}
+				providerSwitcher={memoizedProviderSwitcher}
 				reasoningEffort={config.reasoningEffort}
 				status={status}
 				summary={summary}
@@ -3138,8 +3238,15 @@ function ChatThreadPane({
 								progressToggle={
 									isCloudSession ? undefined : (
 										<ProgressPaneToggle
-											open={progressPaneOpen}
-											onToggle={() => setProgressPaneOpen(!progressPaneOpen)}
+											open={progressPaneOpen && !showingChangesDrawer}
+											onToggle={() => {
+												if (showingChangesDrawer) {
+													setShowChangesView(false);
+													setProgressPaneOpen(true);
+													return;
+												}
+												setProgressPaneOpen(!progressPaneOpen);
+											}}
 										/>
 									)
 								}
@@ -3167,18 +3274,6 @@ function ChatThreadPane({
 						displayedMessages.length === 0 ? (
 							// Keep opening an existing cloud session visually continuous.
 							<CloudProvisioningPane phase="Opening session..." />
-						) : showChangesView && !isCloudSession && displayedSessionId ? (
-							<ChangesPanel
-								cwd={config.cwd || config.workspaceRoot}
-								key={displayedSessionId}
-								onSendComments={handleSendPrompt}
-								onChanged={() => {
-									void journalDiff.refresh();
-									refreshDiffs();
-								}}
-								onClose={() => setShowChangesView(false)}
-								sessionId={displayedSessionId}
-							/>
 						) : showDiffView && !isCloudSession ? (
 							<DiffView
 								cwd={config.cwd || config.workspaceRoot}

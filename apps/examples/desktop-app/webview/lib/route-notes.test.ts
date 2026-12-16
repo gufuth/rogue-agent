@@ -19,7 +19,7 @@ describe("routeChangeNotes", () => {
 		expect(notes).toHaveLength(1);
 		expect(notes[0]?.messageId).toBe("b");
 		expect(notes[0]?.text).toBe(
-			"The route changed: this reply came from m2 (earlier replies came from m1).",
+			"Switched to m2 for this reply (earlier: m1).",
 		);
 	});
 
@@ -29,7 +29,7 @@ describe("routeChangeNotes", () => {
 			reply("b", "m1", "Fireworks"),
 		]);
 		expect(notes[0]?.text).toBe(
-			"The route changed: Fireworks served this reply, not DeepInfra. Same model.",
+			"Handled by Fireworks instead of DeepInfra (same model).",
 		);
 	});
 

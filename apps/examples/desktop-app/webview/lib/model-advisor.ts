@@ -259,7 +259,7 @@ export function adviseModelForTask(input: {
 			headline:
 				"Big multi-file job — may crowd Local Fast's 32K window. Stronger fits:",
 			options: buildOptions([
-				["qwen4-strata", "Local Qwen4-35B-A3B Compact + PLE-Q4 + MTP + Vision on :8080."],
+				["qwen4-strata", "Local Qwen4-35B-A3B Compact + PLE-Q4 + MTP (text-only on :8080)."],
 				["qwen-coder-next", "Built for multi-file refactors (cheap cloud)."],
 				["deepseek-flash", "Fast everyday cloud fallback with long context."],
 			]),
@@ -342,7 +342,7 @@ export function adviseModelForTask(input: {
 			kind: "explicit",
 			headline: "Recommended for multi-file or architecture work:",
 			options: buildOptions([
-				["qwen4-strata", "Local Qwen4-35B-A3B Compact + PLE-Q4 + MTP + Vision on :8080."],
+				["qwen4-strata", "Local Qwen4-35B-A3B Compact + PLE-Q4 + MTP (text-only on :8080)."],
 				["qwen-coder-next", "Best cloud coder for large refactors."],
 				["kimi-k3.1-pro", "Best cloud if coordinating lots of tools."],
 			]),

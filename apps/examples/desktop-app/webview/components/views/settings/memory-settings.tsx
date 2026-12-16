@@ -1,4 +1,5 @@
 import { Switch } from "@cline/ui";
+import { Pin } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { desktopClient } from "@/lib/desktop-client";
@@ -127,7 +128,12 @@ export function MemorySettings() {
 			) : (
 				<>
 					<p className="text-sm text-foreground">
-						{n.pinned ? "📌 " : ""}
+						{n.pinned ? (
+							<Pin
+								aria-hidden="true"
+								className="mr-1 inline size-3.5 align-text-bottom text-muted-foreground"
+							/>
+						) : null}
 						{n.text}
 					</p>
 					<p className="text-xs text-muted-foreground">

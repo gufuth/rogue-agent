@@ -1464,7 +1464,7 @@ function ChatMessagesImpl({
 										{chatTransportState === "reconnecting"
 											? "Reconnecting chat..."
 											: chatTransportState === "unavailable"
-												? "Chat backend unavailable"
+												? "Background service unavailable"
 												: "Connecting chat..."}
 									</div>
 								) : null}

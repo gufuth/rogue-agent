@@ -109,6 +109,7 @@ export function agentStatusCopy(
 const MATRIX_STATES: ReadonlySet<string> = new Set<string>([
 	"listening",
 	"working",
+	"approval",
 	"done",
 ]);
 

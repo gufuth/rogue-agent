@@ -5,6 +5,13 @@ import { SpendBreakdown } from "./spend-breakdown";
 import { Switch } from "@cline/ui";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Input } from "@/components/ui/input";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/ui/select";
 import { CORE_PROFILES, QUALITY_PRESET_PROFILES } from "@/lib/model-profiles";
 import { routingSettingsStore } from "@/lib/routing/settings-store";
 import type { RoutingSettings } from "@/lib/routing/types";
@@ -138,26 +145,31 @@ export function RoutingSettingsContent() {
 					description="New chats start with this AI model. If you pick a different one inside a chat, only that chat changes. The app never swaps models by itself unless you turn on Switch models if one fails below."
 					title="Default model"
 				>
-					<select
-						aria-label="Application default model"
-						className="h-8 rounded-md border border-border bg-background px-2 text-sm"
-						onChange={(event) =>
+					<Select
+						onValueChange={(value) =>
 							patch({
-								appDefaultProfileId: event.target
-									.value as RoutingSettings["appDefaultProfileId"],
+								appDefaultProfileId: value as RoutingSettings["appDefaultProfileId"],
 							})
 						}
 						value={settings.appDefaultProfileId}
 					>
-						{[...CORE_PROFILES, ...QUALITY_PRESET_PROFILES].map((profile) => (
-							<option key={profile.profileId} value={profile.profileId}>
-								{profile.displayName}
-							</option>
-						))}
-					</select>
+						<SelectTrigger
+							aria-label="Application default model"
+							className="h-8 w-72 text-sm"
+						>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{[...CORE_PROFILES, ...QUALITY_PRESET_PROFILES].map((profile) => (
+								<SelectItem key={profile.profileId} value={profile.profileId}>
+									{profile.displayName}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
 				</Row>
 				<p className="mt-2 text-xs text-muted-foreground">
-					Picked on 2026-11-04 after a test where each model did the same coding jobs three times through OpenRouter. An earlier check on 2026-10-25 used older versions of these models; the Stop button works and the spending counter updates.
+					New chats use the model above unless you switch models inside a chat.
 				</p>
 			</section>
 

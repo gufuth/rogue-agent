@@ -115,7 +115,7 @@ describe("ChatMessages route note", () => {
 		]);
 		const notes = container.querySelectorAll("[data-ra-route-note]");
 		expect(notes).toHaveLength(1);
-		expect(notes[0]?.textContent).toContain("The route changed");
+		expect(notes[0]?.textContent).toContain("Switched to");
 	});
 
 	it("shows nothing when every reply used the same route", async () => {
@@ -1095,7 +1095,7 @@ describe("ChatMessages tool disclosures", () => {
 			...(assistantActions?.querySelectorAll(".cline-chat-message-action") ??
 				[]),
 		];
-		expect(assistantActionButtons).toHaveLength(2);
+		expect(assistantActionButtons).toHaveLength(3);
 		expect(
 			assistantActionButtons.every(
 				(action) => action.getAttribute("data-slot") === "icon-button",

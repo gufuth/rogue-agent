@@ -4464,9 +4464,9 @@ export function useChatSession(environmentId: string) {
 	);
 
 	const respondToolApproval = useCallback(
-		async (requestId: string, approved: boolean) => {
+		async (requestId: string, approved: boolean): Promise<boolean> => {
 			const activeSessionId = activeSessionIdRef.current;
-			if (!activeSessionId) return;
+			if (!activeSessionId) return false;
 			try {
 				await desktopClient.invoke("respond_tool_approval", {
 					environmentId,
@@ -4480,10 +4480,12 @@ export function useChatSession(environmentId: string) {
 				setPendingToolApprovals((prev) =>
 					prev.filter((item) => item.requestId !== requestId),
 				);
+				return true;
 			} catch (error) {
 				// Keep the approval card actionable and surface the failed remote ack
 				// without marking the still-running agent session as failed.
 				setError(errorMessage(error));
+				return false;
 			}
 		},
 		[environmentId],

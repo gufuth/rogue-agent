@@ -502,6 +502,8 @@ export function useRoutingEngine(params: Params) {
 			}
 			if (from.providerId === "lmstudio" && option.providerId !== "lmstudio") {
 				void desktopClient.unloadLocalProvider("lmstudio").catch(() => undefined);
+			} else if (from.providerId === "strata" && option.providerId !== "strata") {
+				void desktopClient.stopLocalProvider("strata").catch(() => undefined);
 			}
 			const guide = lookupModelGuide(option.providerId, option.modelId);
 			const prompt = renderHandoffPrompt(

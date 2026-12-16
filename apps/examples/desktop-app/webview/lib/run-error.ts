@@ -96,6 +96,26 @@ const PLAIN_FAILURES: Array<{ test: RegExp; plain: string }> = [
 			"The model provider had a problem on its side. Try again in a moment, or pick another model.",
 	},
 	{
+		test: /context.{0,20}(length|window|limit)|maximum context|too many tokens|prompt is too long/i,
+		plain:
+			"This chat reached the model's context limit. Compact the chat or switch to a model with a larger window, then try again.",
+	},
+	{
+		test: /\b404\b|model.{0,20}not found|no such model/i,
+		plain:
+			"That model could not be found on the provider. Pick another model or refresh your local server.",
+	},
+	{
+		test: /\b403\b|forbidden|access denied|permission denied/i,
+		plain:
+			"The provider denied access for this request. Check your API key permissions or model settings.",
+	},
+	{
+		test: /\b400\b|bad request|invalid_request_error|invalid argument|schema/i,
+		plain:
+			"The provider rejected the request format (for example, an unsupported option or image). Check Details or try another model.",
+	},
+	{
 		test: /^\s*(Type|Reference|Syntax|Range|Eval|URI)?Error:|^\s*at \S+ \(/m,
 		plain:
 			"Something went wrong inside the app while running this task. Try again. If it keeps happening, open Details and share them.",
@@ -125,6 +145,13 @@ export function describeRunFailure(text: string): RunFailureText {
 		if (test.test(body)) {
 			return { message: `The run failed: ${plain}`, details: body };
 		}
+	}
+	if (body.includes("\n") || /^\s*[{[]/.test(body) || body.length > 220) {
+		return {
+			message:
+				"The run failed with a technical error from the provider. Open Details to inspect it, or try again.",
+			details: body,
+		};
 	}
 	return { message: text };
 }

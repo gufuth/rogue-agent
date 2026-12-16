@@ -1147,23 +1147,19 @@ export function CustomizationSectionView({
 							Catalog
 						</Badge>
 					) : null}
-					<Switch
-						checked={item.enabled !== false}
-						onCheckedChange={() => {
-							void setSkillEnabled(item);
-						}}
-						disabled={
-							item.type === "workflow" ||
-							item.agentPlugin === true ||
-							togglingSkillPaths.has(item.path)
-						}
-						title={
-							item.type === "workflow"
-								? "Toggling workflows isn't supported yet"
-								: undefined
-						}
-						aria-label={`Toggle ${item.name}`}
-					/>
+					{item.type !== "workflow" ? (
+						<Switch
+							checked={item.enabled !== false}
+							onCheckedChange={() => {
+								void setSkillEnabled(item);
+							}}
+							disabled={
+								item.agentPlugin === true ||
+								togglingSkillPaths.has(item.path)
+							}
+							aria-label={`Toggle ${item.name}`}
+						/>
+					) : null}
 					{item.agentPlugin !== true
 						? renderLocalItemMenu({
 								key,

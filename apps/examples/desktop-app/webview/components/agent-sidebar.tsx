@@ -477,7 +477,7 @@ export function AgentSidebar({
 			return filtered.filter((t) => t.status === "running");
 		}
 		if (filter === "Needs you") {
-			return filtered.filter((t) => needsYouReason(t) !== null);
+			return filtered.filter((t) => needsYouReason(t, unreadSessionIds) !== null);
 		}
 		if (filter === "Ready") {
 			return filtered.filter((t) => t.status === "completed");
@@ -1046,17 +1046,17 @@ export function AgentSidebar({
 					>
 						<Button
 							aria-current={newTaskActive ? "page" : undefined}
-							aria-label="New"
+							aria-label="New chat"
 							className={cn(
 								newTaskActive && "bg-surface-hover text-sidebar-foreground",
 							)}
 							onClick={openHome}
-							title="Start a new session"
+							title="Start a new chat"
 							type="button"
 							variant="sidebarItem"
 						>
 							<Plus className="size-4 shrink-0" />
-							<span className="truncate">Session</span>
+							<span className="truncate">New chat</span>
 						</Button>
 						<Button
 							aria-label="Schedule"
@@ -1122,7 +1122,52 @@ export function AgentSidebar({
 								collapsed
 								onSelect={openSettingsSection}
 							/>
-						) : null}
+						) : (
+							<>
+								<Button
+									aria-label="New chat"
+									className="size-9 justify-center px-0"
+									onClick={openHome}
+									title="New chat (Ctrl+N)"
+									type="button"
+									variant="sidebar"
+								>
+									<Plus className="size-4" />
+								</Button>
+								{onOpenSearch ? (
+									<Button
+										aria-label="Search chats"
+										className="size-9 justify-center px-0"
+										onClick={onOpenSearch}
+										title="Search chats (Ctrl+F)"
+										type="button"
+										variant="sidebar"
+									>
+										<Search className="size-4" />
+									</Button>
+								) : null}
+								<Button
+									aria-label="Schedules"
+									className="size-9 justify-center px-0"
+									onClick={() => openSettingsSection("Schedules")}
+									title="Schedules"
+									type="button"
+									variant="sidebar"
+								>
+									<Clock3 className="size-4" />
+								</Button>
+								<Button
+									aria-label="Settings"
+									className="size-9 justify-center px-0"
+									onClick={() => openSettingsSection("General")}
+									title="Settings"
+									type="button"
+									variant="sidebar"
+								>
+									<Settings className="size-4" />
+								</Button>
+							</>
+						)}
 						<Button
 							aria-label="Expand sidebar"
 							className="mt-auto size-9 justify-center px-0"

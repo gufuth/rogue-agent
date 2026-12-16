@@ -367,8 +367,8 @@ describe("pathless session starts", () => {
 					compaction: { enabled: true },
 				});
 				expect(input.localRuntime?.extensionContext?.client).toMatchObject({
-					name: "cline-desktop",
-					platform: "Cline Desktop",
+					name: "rogue-desktop",
+					platform: "Rogue Agent",
 				});
 				expect(input.localRuntime?.extensionContext?.user).toEqual({
 					distinctId: "account-1",

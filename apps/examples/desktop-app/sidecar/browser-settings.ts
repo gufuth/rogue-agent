@@ -57,3 +57,20 @@ export function clearBrowserData(
 	if (existsSync(profileDir)) rmSync(profileDir, { recursive: true, force: true });
 	return getBrowserSettingsView(env, profileDir);
 }
+
+/** Erases only cache folders inside Rogue Agent's browser profile, keeping cookies and logins intact. */
+export function clearBrowserCache(
+	env: Env = process.env,
+	profileDir: string = ownProfileDir(),
+): BrowserSettingsView {
+	const cacheDirs = [
+		join(profileDir, "Default", "Cache"),
+		join(profileDir, "Default", "Code Cache"),
+		join(profileDir, "component_crx_cache"),
+		join(profileDir, "ProvenanceData"),
+	];
+	for (const dir of cacheDirs) {
+		if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+	}
+	return getBrowserSettingsView(env, profileDir);
+}

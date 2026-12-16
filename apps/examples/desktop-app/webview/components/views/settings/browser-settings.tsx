@@ -45,6 +45,19 @@ export function BrowserSettings() {
 		}
 	};
 
+	const clearCacheOnly = async () => {
+		setBusy(true);
+		setNote(null);
+		try {
+			setView(await desktopClient.invoke<BrowserSettingsView>("clear_browser_cache"));
+			setNote("Browser cache cleared. Saved logins and cookies were kept.");
+		} catch (e) {
+			setError(errorText(e));
+		} finally {
+			setBusy(false);
+		}
+	};
+
 	return (
 		<div className="flex flex-col gap-3 border-b py-4" data-testid="browser-settings">
 			<div className="flex flex-col gap-1">
@@ -72,7 +85,7 @@ export function BrowserSettings() {
 						Ask the agent to "use my Chrome". It opens its own tab and closes it when done.
 					</p>
 				)}
-				<div>
+				<div className="flex flex-wrap items-center gap-2">
 					<Button
 						aria-label="Check Chrome again"
 						className="min-h-8"
@@ -83,6 +96,20 @@ export function BrowserSettings() {
 					>
 						Check again
 					</Button>
+					{view && !view.chromeReady ? (
+						<Button
+							className="min-h-8"
+							onClick={() => {
+								void navigator.clipboard?.writeText("chrome://inspect/#remote-debugging");
+								setNote("Copied chrome://inspect/#remote-debugging to clipboard.");
+							}}
+							size="sm"
+							type="button"
+							variant="outline"
+						>
+							Copy inspect URL
+						</Button>
+					) : null}
 				</div>
 			</div>
 
@@ -96,7 +123,18 @@ export function BrowserSettings() {
 						Folder: {view.ownProfilePath}
 					</p>
 				) : null}
-				<div className="flex items-center gap-3">
+				<div className="flex flex-wrap items-center gap-2">
+					<Button
+						aria-label="Clear browser cache (keeps logins)"
+						className="min-h-8 shrink-0"
+						disabled={busy || view === null || !view.ownProfileExists}
+						onClick={() => void clearCacheOnly()}
+						size="sm"
+						type="button"
+						variant="outline"
+					>
+						Clear cache (keeps logins)
+					</Button>
 					<Button
 						aria-label="Clear the agent's browser data"
 						className="min-h-8 shrink-0"
@@ -104,9 +142,9 @@ export function BrowserSettings() {
 						onClick={() => void clear()}
 						size="sm"
 						type="button"
-						variant="outline"
+						variant="ghost"
 					>
-						Clear browser data
+						Clear all data (signs out)
 					</Button>
 					<p className="text-xs text-muted-foreground" role="status">
 						{note ?? (view && !view.ownProfileExists ? "Nothing saved." : "")}

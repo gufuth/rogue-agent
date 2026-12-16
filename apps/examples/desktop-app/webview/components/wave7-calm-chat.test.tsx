@@ -111,7 +111,7 @@ describe("wave 7, item 3: no bare rows, same-name rows become one line", () => {
 	it("renders the count and the hidden-steps line", () => {
 		act(() => root.render(<ToolMessageBlock isRunActive={false} messages={msgs} />));
 		expect(container.querySelector('[data-testid="row-count"]')?.textContent).toBe("3 times");
-		expect(container.querySelector('[data-testid="hidden-steps"]')?.textContent).toContain("1 other step");
+		expect(container.querySelector('[data-testid="hidden-steps"]')?.textContent).toContain("1 routine step hidden");
 	});
 });
 
@@ -244,7 +244,7 @@ describe("wave 7, items 8 to 12: the pane", () => {
 			),
 		);
 		expect(container.querySelector('[data-testid="context-word"]')?.textContent).toBe("Start fresh");
-		expect(read("components/views/chat/token-usage-ring.tsx")).toContain("const chip: string | null = null");
+		expect(read("components/views/chat/token-usage-ring.tsx")).toContain("const baseChip = formatUsageChip(usage)");
 	});
 
 	it("item 12: no Finished line and no orphan step count", () => {

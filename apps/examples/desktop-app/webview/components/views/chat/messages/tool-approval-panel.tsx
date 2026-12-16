@@ -37,7 +37,7 @@ export function formatApprovalTimestamp(raw: string): string {
 	if (Number.isNaN(parsed.getTime())) {
 		return "Pending now";
 	}
-	return parsed.toLocaleString();
+	return parsed.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
 function formatApprovalInput(input: unknown): string {
@@ -120,12 +120,32 @@ export function ToolApprovalPanel({
 	const workspaceRoot = useOptionalWorkspaceRoot();
 	return (
 		<section
-			className="rounded-xl border border-[var(--accent-6)] bg-[var(--accent-2)] p-3"
+			className="rounded-xl border border-calm-ask/35 bg-calm-ask/12 p-3"
 			data-testid="approval-panel"
 		>
-			<div className="flex items-center gap-2 text-sm font-medium text-foreground">
-				<ShieldAlert className="h-4 w-4 text-[var(--accent-11)]" />
-				Okay to go ahead?
+			<div className="flex items-center justify-between gap-2">
+				<div className="flex items-center gap-2 text-sm font-medium text-foreground">
+					<ShieldAlert className="h-4 w-4 text-[var(--accent-11)]" />
+					Okay to go ahead?
+				</div>
+				{items.length > 1 ? (
+					<Button
+						className="h-7 px-2.5 text-xs"
+						disabled={items.some((i) => !armed.has(i.requestId) || pendingActions[i.requestId] !== undefined)}
+						onClick={() => {
+							for (const i of items) {
+								if (armed.has(i.requestId) && !pendingActions[i.requestId]) {
+									onApprove(i.requestId);
+								}
+							}
+						}}
+						size="sm"
+						type="button"
+						variant="secondary"
+					>
+						Approve all ({items.length})
+					</Button>
+				) : null}
 			</div>
 			<p className="mt-1 text-xs text-muted-foreground">
 				Rogue Agent is asking before it does this. Nothing happens until you choose.
@@ -165,9 +185,11 @@ export function ToolApprovalPanel({
 									<span data-testid="approval-touch-line">
 										{describeApprovalTouch(touch)}
 									</span>
-									<span className="mt-0.5 block" data-testid="approval-reason">
-										{reason ? `Why: ${reason}` : "Why: it did not say."}
-									</span>
+									{reason ? (
+										<span className="mt-0.5 block" data-testid="approval-reason">
+											Why: {reason}
+										</span>
+									) : null}
 									<ShowTheCommand input={item.input} />
 								</div>
 								{error ? (

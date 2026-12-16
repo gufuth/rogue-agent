@@ -32,7 +32,7 @@ export function routeChangeNotes(
 		if (model && previousModel && model !== previousModel) {
 			notes.push({
 				messageId: message.id,
-				text: `The route changed: this reply came from ${nameOf(model)} (earlier replies came from ${nameOf(previousModel)}).`,
+				text: `Switched to ${nameOf(model)} for this reply (earlier: ${nameOf(previousModel)}).`,
 			});
 		} else if (
 			servedBy &&
@@ -42,7 +42,7 @@ export function routeChangeNotes(
 		) {
 			notes.push({
 				messageId: message.id,
-				text: `The route changed: ${servedBy} served this reply, not ${previousServedBy}. Same model.`,
+				text: `Handled by ${servedBy} instead of ${previousServedBy} (same model).`,
 			});
 		}
 		if (model) previousModel = model;

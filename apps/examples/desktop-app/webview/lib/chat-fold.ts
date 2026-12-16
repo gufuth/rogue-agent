@@ -26,8 +26,8 @@ export function foldNarration(
 	return { short, rest: rest || trimmed };
 }
 
-/** Matches a line that opens a heading, table, fence or a long list: Details material. */
-const DETAIL_START = /^(#{1,6}\s|\|.*\||```|\s*[-*]\s.*(?:verif|port|test|check)|\s*\d+\.\s)/i;
+/** Matches a line that opens a heading or verification checklist: Details material. */
+const DETAIL_START = /^(#{1,6}\s|\s*\d+\.\s|\s*[-*]\s.*(?:verif|port|test|check))/i;
 
 /**
  * The final message is a card: line 1 says what happened, then at most three
@@ -46,7 +46,7 @@ export function splitFinalAnswer(text: string): { lead: string; details: string 
 			if (started) lead.push(line);
 			continue;
 		}
-		if (DETAIL_START.test(line) || shown >= 4) break;
+		if (DETAIL_START.test(line) || shown >= 10) break;
 		started = true;
 		lead.push(line);
 		shown += 1;

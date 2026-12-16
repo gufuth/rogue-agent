@@ -1027,10 +1027,10 @@ function withLocalDisciplineRule(
 	}
 	const lines = [
 		"# Local model discipline",
-		"- Keep the 32K context window clean: use targeted searches and bounded line ranges instead of reading whole folders or dumping long build logs.",
+		"- Keep the local context window clean: use targeted searches and bounded line ranges instead of reading whole folders or dumping long build logs.",
 		"- Run tool calls focused and serial; do not spawn `/team` subagent swarms on local single-GPU / single-slot servers.",
 	];
-	if (p === "strata" || /qwen\s*3\.?8[-_ ]?flash[-_ ]?next/i.test(modelId)) {
+	if (p === "strata" || /qwen\s*[34]/i.test(modelId)) {
 		lines.push(
 			"- When asked a question or investigation, analyze and share your findings before editing files; only mutate files when the user asks for changes.",
 		);
@@ -1625,7 +1625,7 @@ async function rebuildSessionForProviderChange(
 const HUB_RECONNECT_WINDOW_MS = 60_000;
 const HUB_RECONNECT_MAX_DELAY_MS = 5_000;
 const HUB_INTERRUPTED_TEXT =
-	"Interrupted: Cline Hub restarted. Send your message again to continue.";
+	"Interrupted: Rogue Agent's background service restarted. Send your message again to continue.";
 
 // Reconnect loops in flight, so stop/abort/reset can end them before they
 // rebuild a session the user has since walked away from.

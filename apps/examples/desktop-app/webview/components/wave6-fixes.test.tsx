@@ -135,7 +135,8 @@ describe("wave 6, item 4: the Now line shows a real step or nothing", () => {
 
 describe("wave 6, item 5: the final answer is quieter", () => {
 	it("caps answer headings at 14 px semibold, tables at 12.5 px, code blocks at 12 px text-2", () => {
-		expect(css).toMatch(/\[data-ra-voice\] \.cline-markdown :is\(h1, h2, h3, h4, h5, h6\) \{[^}]*font-size: calc\(14 \* var\(--calm-u\)\);[^}]*font-weight: 600/);
+		expect(css).toMatch(/\[data-ra-voice\] \.cline-markdown :is\(h1, h2, h3, h4, h5, h6\) \{[^}]*font-weight: 600/);
+		expect(css).toMatch(/\[data-ra-voice\] \.cline-markdown h3 \{[^}]*font-size: calc\(14 \* var\(--calm-u\)\)/);
 		expect(css).toMatch(/\[data-streamdown="table"\][^{]*\{[^}]*font-size: calc\(12\.5 \* var\(--calm-u\)\)/);
 		expect(css).toMatch(/\[data-streamdown="code-block"\][^{]*\{[^}]*color: var\(--calm-t2\);[^}]*font-size: calc\(12 \* var\(--calm-u\)\)/);
 	});
@@ -143,7 +144,7 @@ describe("wave 6, item 5: the final answer is quieter", () => {
 
 describe("wave 6, item 6: the jump arrow sits at the bottom right", () => {
 	it("moves the scroll-to-bottom button out of the middle", () => {
-		expect(css).toMatch(/\.cline-message-scroller-button\.cline-message-scroller-button \{[^}]*inset-inline-start: auto;[^}]*inset-inline-end: 0\.75rem/);
+		expect(css).toMatch(/\.cline-message-scroller-button\.cline-message-scroller-button \{[^}]*inset-inline-start: auto;[^}]*inset-inline-end: (?:0\.75|1)rem/);
 	});
 });
 

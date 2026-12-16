@@ -391,6 +391,11 @@ function verbPhrase(request: TouchInput): string {
 		const named = files.slice(0, 3).map((f) => `${verb(f.kind)} ${lastName(f.path)}`);
 		return `${named.join(", ")}${files.length > 3 ? ` and ${files.length - 3} more` : ""}`;
 	}
+	if (toolName.startsWith("mcp__") || toolName.includes("__")) {
+		const parts = toolName.replace(/^mcp__/, "").split("__").filter(Boolean);
+		const human = parts.map((p) => p.replace(/[_-]+/g, " ")).join(": ");
+		return `use ${human || toolName}`;
+	}
 	return "use the tool \"" + toolName + "\"";
 }
 

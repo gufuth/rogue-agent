@@ -3071,8 +3071,8 @@ describe("ChatInputBar token ring", () => {
 		expect(trigger?.getAttribute("aria-label")).toBe(
 			"Context window: 1,500 of 2,000 tokens used (75%)",
 		);
-		// Wave 7: the "25% left" text moved to the pane as a plain word; only the ring stays.
-		expect(trigger?.textContent).toBe("");
+		// Token usage chip shows remaining context directly next to the ring.
+		expect(trigger?.textContent).toBe("25% left");
 		const ring = trigger?.querySelector("svg");
 		expect(ring?.classList.contains("size-3.5")).toBe(true);
 		expect(ring?.getAttribute("height")).toBe("22");

@@ -22,7 +22,7 @@ describe("ensureHubWithDesktopCli", () => {
 				env: {
 					PATH: "/usr/bin",
 					CLINE_NO_AUTO_UPDATE: "1",
-					CLINE_HUB_LAUNCHER_CLIENT: "cline-desktop",
+					CLINE_HUB_LAUNCHER_CLIENT: "rogue-desktop",
 					CLINE_HUB_LAUNCHER_VERSION: expect.stringMatching(/^\d+\.\d+\.\d+/),
 					CLINE_HUB_LAUNCHER_TRANSPORT: "local",
 				},

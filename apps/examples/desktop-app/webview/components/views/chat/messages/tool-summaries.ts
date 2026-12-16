@@ -154,9 +154,16 @@ export type ToolPresentation = {
 	summary: ToolSummary;
 };
 
+export function humanizeMcpToolName(toolName: string): string {
+	if (!toolName.startsWith("mcp__") && !toolName.includes("__")) return toolName;
+	const parts = toolName.replace(/^mcp__/, "").split("__").filter(Boolean);
+	return parts.map((p) => p.replace(/[_-]+/g, " ")).join(": ") || toolName;
+}
+
 export function buildToolPresentation(message: ChatMessage): ToolPresentation {
 	const payload = parseToolPayload(message.content);
-	const toolName = message.meta?.toolName || payload?.toolName || "tool";
+	const rawToolName = message.meta?.toolName || payload?.toolName || "tool";
+	const toolName = humanizeMcpToolName(rawToolName);
 	const hookEventName = message.meta?.hookEventName;
 	const inProgress =
 		hookEventName === "tool_call_start" ||
@@ -169,7 +176,7 @@ export function buildToolPresentation(message: ChatMessage): ToolPresentation {
 		isError: Boolean(payload?.isError),
 		inProgress,
 	});
-	return { message, payload, toolName, inProgress, summary };
+	return { message, payload, toolName: rawToolName, inProgress, summary };
 }
 
 const baseName = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path;

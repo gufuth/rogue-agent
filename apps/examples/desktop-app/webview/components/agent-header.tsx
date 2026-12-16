@@ -60,8 +60,6 @@ type AgentHeaderProps = {
 	changesOpen?: boolean;
 	showSessionActions?: boolean;
 	status?: ChatSessionStatus;
-	/** Rogue Agent: compact Provider & Health Switcher pill. */
-	providerStatusPill?: ReactNode;
 	/** Rogue Agent: live spend vs daily cap, shown in the header. */
 	spendMeter?: ReactNode;
 	/** Rogue Agent: the button that opens and closes the right-hand Progress pane. */
@@ -98,7 +96,6 @@ function AgentHeaderImpl({
 	changesOpen = false,
 	showSessionActions = true,
 	status,
-	providerStatusPill,
 	spendMeter,
 	progressToggle,
 	temporaryToggle,
@@ -160,7 +157,6 @@ function AgentHeaderImpl({
 			actions={
 				showSessionActions ? (
 					<>
-						{providerStatusPill}
 						{spendMeter}
 						{temporaryToggle}
 						{progressToggle}

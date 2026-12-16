@@ -23,7 +23,7 @@ export function ServedBy({ provider }: { provider: string }) {
 	return (
 		<span className="inline-flex shrink-0 items-center gap-1 text-xs leading-none text-muted-foreground/70">
 			<span title="The provider OpenRouter used for this reply">
-				Served by {provider}
+				Handled by {provider}
 			</span>
 			<button
 				aria-pressed={pinned}

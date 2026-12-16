@@ -156,7 +156,7 @@ describe("AgentHeader agent activity", () => {
 		// total, running, completed, failed, stalled
 		expect(activity?.textContent).toBe("51211");
 
-		const diffStats = container.querySelector("#diff-stats");
+		const diffStats = container.querySelector("#changes-toggle");
 		expect(diffStats).not.toBeNull();
 		// The pill sits immediately before the diff button in the actions row.
 		expect(activity?.nextElementSibling).toBe(diffStats);
@@ -510,6 +510,6 @@ describe("AgentHeader subagent session badge", () => {
 		});
 		expect(badge).not.toBeNull();
 		expect(container.querySelector("#agent-activity")).not.toBeNull();
-		expect(container.querySelector("#diff-stats")).not.toBeNull();
+		expect(container.querySelector("#changes-toggle")).not.toBeNull();
 	});
 });

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import {
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	realpathSync,
 	rmSync,
 	writeFileSync,
@@ -761,10 +762,18 @@ describe("remote environment command routing", () => {
 			);
 			let transferredBytes = 0;
 			fake.run.mockImplementation(async (_id, input) => {
-				const stdout = execFileSync(input.command, input.args, {
-					cwd: input.cwd,
-					encoding: "utf8",
-				});
+				const stdout =
+					process.platform === "win32" && input.command === "sh"
+						? Buffer.from(
+								`${readdirSync(input.cwd || root).join("\n")}\n`,
+								"utf8",
+							)
+								.subarray(0, 262144)
+								.toString("utf8")
+						: execFileSync(input.command, input.args, {
+								cwd: input.cwd,
+								encoding: "utf8",
+							});
 				transferredBytes = Buffer.byteLength(stdout);
 				return { stdout, stderr: "", exitCode: 0 };
 			});
