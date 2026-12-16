@@ -21,7 +21,18 @@ const DEFAULT_EXCLUDE_DIRS = new Set([
 	".cache",
 	"target",
 	"out",
+	"__pycache__",
+	".venv",
+	"venv",
+	".pytest_cache",
+	".ruff_cache",
+	".mypy_cache",
+	".output",
 ]);
+
+const RG_EXCLUDE_GLOB_ARGS: string[] = [...DEFAULT_EXCLUDE_DIRS].flatMap(
+	(dir) => ["-g", `!${dir}/`],
+);
 
 function shouldSkipWalkError(error: unknown): boolean {
 	const code =
@@ -81,12 +92,16 @@ function pruneStaleCacheEntries(now: number): void {
 
 async function listFilesWithRg(cwd: string): Promise<Set<string>> {
 	const output = await new Promise<string>((resolve, reject) => {
-		const child = spawn("rg", ["--files", "--hidden", "-g", "!.git"], {
-			cwd,
-			stdio: ["ignore", "pipe", "pipe"],
-			// Prevent a console window from flashing on Windows.
-			windowsHide: true,
-		});
+		const child = spawn(
+			"rg",
+			["--files", "--hidden", ...RG_EXCLUDE_GLOB_ARGS],
+			{
+				cwd,
+				stdio: ["ignore", "pipe", "pipe"],
+				// Prevent a console window from flashing on Windows.
+				windowsHide: true,
+			},
+		);
 
 		let stdout = "";
 		let stderr = "";

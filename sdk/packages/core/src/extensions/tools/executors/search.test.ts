@@ -73,6 +73,58 @@ describe("createSearchExecutor", () => {
 		}
 	});
 
+	it("excludes Python venvs and caches even without .gitignore", async () => {
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "agents-search-"));
+		try {
+			await fs.writeFile(
+				path.join(dir, "main.py"),
+				"needle_symbol = 1\n",
+				"utf-8",
+			);
+			await fs.mkdir(path.join(dir, ".venv", "lib"), { recursive: true });
+			await fs.mkdir(path.join(dir, "__pycache__"), { recursive: true });
+			await fs.writeFile(
+				path.join(dir, ".venv", "lib", "pkg.py"),
+				"needle_symbol = 2\n",
+				"utf-8",
+			);
+			await fs.writeFile(
+				path.join(dir, "__pycache__", "cached.py"),
+				"needle_symbol = 3\n",
+				"utf-8",
+			);
+
+			const search = createSearchExecutor();
+			const rgResult = await search("needle_symbol", dir, ctx);
+			expect(rgResult).toContain("Found 1 result for pattern");
+			expect(rgResult).toContain("main.py:1:1");
+			expect(rgResult).not.toContain("pkg.py");
+			expect(rgResult).not.toContain("cached.py");
+
+			const fallbackResult = await search(
+				"(?=needle_symbol)needle_symbol",
+				dir,
+				ctx,
+			);
+			expect(fallbackResult).toContain("Found 1 result for pattern");
+			expect(fallbackResult).toContain("main.py:1:1");
+			expect(fallbackResult).not.toContain("pkg.py");
+			expect(fallbackResult).not.toContain("cached.py");
+
+			// Leading-dash query must not be parsed as a ripgrep flag (e.g. -e rror).
+			await fs.writeFile(
+				path.join(dir, "flags.ts"),
+				'const flag = "-error";\n',
+				"utf-8",
+			);
+			const dashResult = await search("-error", dir, ctx);
+			expect(dashResult).toContain("Found 1 result for pattern");
+			expect(dashResult).toContain("flags.ts:1:15");
+		} finally {
+			await fs.rm(dir, { recursive: true, force: true });
+		}
+	});
+
 	it("middle-truncates oversized search output with recovery guidance", async () => {
 		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "agents-search-"));
 		const filePath = path.join(dir, "large.ts");

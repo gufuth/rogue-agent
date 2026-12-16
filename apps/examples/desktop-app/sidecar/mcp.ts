@@ -191,10 +191,13 @@ export function ensureMcpSettingsFile(): string {
 }
 
 /**
- * Rogue Agent ships five extra tool servers (three on, two off) so the agent has the same reach as
- * its owner: long-running processes, desktop control, memory and document
- * reading. Seeded once, only when no MCP settings file exists yet, so a file
- * the user has edited or emptied is never touched. Windows only.
+ * Rogue Agent registers five extra tool servers so the owner can toggle them on
+ * when needed (Windows GUI control, long-running processes, graph memory, and
+ * document reading). Only an already-installed approved Terminator starts
+ * enabled; the rest start registered-off because Rogue Agent already has
+ * native shell, file, and memory tools and extra MCP schemas bloat every prompt.
+ * Seeded once, only when no MCP settings file exists yet, so a file the user
+ * has edited or emptied is never touched. Windows only.
  */
 export function findOnPath(
 	name: string,
@@ -277,7 +280,7 @@ export function defaultMcpServers(
 			command: "npx",
 			args: ["-y", PINNED_MCP_PACKAGES.desktopCommander],
 			env: { USERPROFILE: mcpHome, HOME: mcpHome },
-			disabled: !nodeFound,
+			disabled: true,
 			...npxOff,
 		},
 		// Desktop control by element (screenshot, click, type, windows). Through
@@ -308,7 +311,7 @@ export function defaultMcpServers(
 			command: "npx",
 			args: ["-y", PINNED_MCP_PACKAGES.memory],
 			env: { MEMORY_FILE_PATH: join(mcpHome, "memory.json") },
-			disabled: !nodeFound,
+			disabled: true,
 			...npxOff,
 		},
 		markitdown: {

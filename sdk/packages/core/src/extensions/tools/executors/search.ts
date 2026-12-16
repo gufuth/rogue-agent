@@ -115,6 +115,9 @@ const DEFAULT_EXCLUDE_DIRS = [
 	"__pycache__",
 	".venv",
 	"venv",
+	".pytest_cache",
+	".ruff_cache",
+	".mypy_cache",
 	".cache",
 	".turbo",
 	".output",
@@ -123,6 +126,23 @@ const DEFAULT_EXCLUDE_DIRS = [
 	"bin",
 	"obj",
 ];
+
+// Hard-excluded for ripgrep even in repos without a .gitignore; dist/build/out/bin/obj
+// stay searchable when not gitignored so explicit artifact searches still work.
+const RG_EXCLUDE_GLOB_ARGS: string[] = [
+	".git",
+	"node_modules",
+	"vendor",
+	"__pycache__",
+	".venv",
+	"venv",
+	".pytest_cache",
+	".ruff_cache",
+	".mypy_cache",
+	".cache",
+	".turbo",
+	"target",
+].flatMap((dir) => ["-g", `!${dir}/`]);
 
 /**
  * Search result for a single file match
@@ -182,7 +202,15 @@ function searchWithRipgrep(
 	return new Promise((resolve) => {
 		const child = spawn(
 			"rg",
-			["--json", `--context=${contextLines}`, "--max-count=1", "-i", query],
+			[
+				"--json",
+				`--context=${contextLines}`,
+				"--max-count=1",
+				"-i",
+				...RG_EXCLUDE_GLOB_ARGS,
+				"--",
+				query,
+			],
 			{
 				cwd,
 				stdio: ["ignore", "pipe", "pipe"],

@@ -39,11 +39,12 @@ describe("wave 11, item 6: pinned default tools", () => {
 		expect(terminator.args.join(" ")).toMatch(/terminator-mcp-agent@\d+\.\d+\.\d+/);
 	});
 
-	it("switches the npx servers on when Node is found", () => {
+	it("keeps redundant npx starter servers off by default when Node is found, without a missing-Node warning", () => {
 		const found = servers(true);
-		expect(found["desktop-commander"].disabled).toBe(false);
-		expect(found.memory.disabled).toBe(false);
+		expect(found["desktop-commander"].disabled).toBe(true);
+		expect(found.memory.disabled).toBe(true);
 		expect(found["desktop-commander"].metadata?.disabledReason).toBeUndefined();
+		expect(found.memory.metadata?.disabledReason).toBeUndefined();
 	});
 
 	it("saves the npx servers switched off, with the reason, when Node is missing", () => {

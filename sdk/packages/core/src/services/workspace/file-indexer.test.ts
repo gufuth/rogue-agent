@@ -60,6 +60,53 @@ describe("file indexer", () => {
 		}
 	});
 
+	it("excludes node_modules, Python venvs, and caches even without .gitignore", async () => {
+		const cwd = await createTempWorkspace();
+		try {
+			await mkdir(path.join(cwd, "node_modules", "pkg"), { recursive: true });
+			await mkdir(path.join(cwd, ".venv", "lib"), { recursive: true });
+			await mkdir(path.join(cwd, "venv", "bin"), { recursive: true });
+			await mkdir(path.join(cwd, "__pycache__"), { recursive: true });
+			await mkdir(path.join(cwd, ".ruff_cache", "0.1"), { recursive: true });
+			await writeFile(
+				path.join(cwd, "node_modules", "pkg", "index.js"),
+				"module.exports = {}\n",
+				"utf8",
+			);
+			await writeFile(
+				path.join(cwd, ".venv", "lib", "site.py"),
+				"x = 1\n",
+				"utf8",
+			);
+			await writeFile(
+				path.join(cwd, "venv", "bin", "activate"),
+				"echo ok\n",
+				"utf8",
+			);
+			await writeFile(path.join(cwd, "__pycache__", "mod.pyc"), "pyc", "utf8");
+			await writeFile(
+				path.join(cwd, ".ruff_cache", "0.1", "entry"),
+				"cache",
+				"utf8",
+			);
+			await writeFile(
+				path.join(cwd, "app.ts"),
+				"export const app = 1\n",
+				"utf8",
+			);
+
+			const index = await getFileIndex(cwd, { ttlMs: 0 });
+			expect(index.has("app.ts")).toBe(true);
+			expect(index.has("node_modules/pkg/index.js")).toBe(false);
+			expect(index.has(".venv/lib/site.py")).toBe(false);
+			expect(index.has("venv/bin/activate")).toBe(false);
+			expect(index.has("__pycache__/mod.pyc")).toBe(false);
+			expect(index.has(".ruff_cache/0.1/entry")).toBe(false);
+		} finally {
+			await rm(cwd, { recursive: true, force: true });
+		}
+	});
+
 	it("does not index the home directory", async () => {
 		const cwd = await createTempWorkspace();
 		const homedir = vi.spyOn(os, "homedir").mockReturnValue(cwd);
