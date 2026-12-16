@@ -2374,6 +2374,7 @@ fn isolate_app_data() {
         std::env::remove_var(name);
     }
     std::env::set_var("CLINE_DIR", &cline_dir);
+    std::env::set_var("ROGUE_ISOLATE_AGENTS", "1");
 }
 
 fn main() {

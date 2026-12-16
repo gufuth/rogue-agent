@@ -5,6 +5,7 @@ import {
 	isRetryableProviderError,
 } from "@cline/llms";
 import { readEngineRetrySetting } from "./engine-retry-setting";
+import { ToolLoopGuard } from "./tool-loop-guard";
 import type {
 	AgentAfterToolResult,
 	AgentBeforeModelResult,
@@ -670,6 +671,7 @@ export class AgentRuntime {
 	private plainTextToolCallNudged = false;
 	private unbackedClaimNudged = false;
 	private toolCallsThisRun = 0;
+	private readonly toolLoopGuard = new ToolLoopGuard();
 	private initialization?: Promise<void>;
 	private abortController?: AbortController;
 	/** Settles when the in-flight execution (if any) has fully unwound. Never rejects. */
@@ -921,6 +923,7 @@ export class AgentRuntime {
 		this.plainTextToolCallNudged = false;
 		this.unbackedClaimNudged = false;
 		this.toolCallsThisRun = 0;
+		this.toolLoopGuard.reset();
 
 		try {
 			await this.callBeforeRunHooks();
@@ -946,9 +949,18 @@ export class AgentRuntime {
 
 			let finalAssistantMessage: AgentMessage | undefined;
 
+			const providerKey = this.telemetryProviderId?.toLowerCase();
+			const isLocalProvider =
+				providerKey === "lmstudio" ||
+				providerKey === "strata" ||
+				providerKey === "ollama";
+			const effectiveMaxIterations =
+				this.config.maxIterations ??
+				(isLocalProvider ? (this.config.parentAgentId ? 15 : 30) : undefined);
+
 			while (
-				this.config.maxIterations === undefined ||
-				this.state.iteration < this.config.maxIterations
+				effectiveMaxIterations === undefined ||
+				this.state.iteration < effectiveMaxIterations
 			) {
 				this.throwIfAborted();
 
@@ -1120,6 +1132,54 @@ export class AgentRuntime {
 					return result;
 				}
 
+				const loopHit = endRunAfterCutOff ? undefined : this.toolLoopGuard.recordTurn(toolCalls);
+				if (loopHit) {
+					const blockMessage =
+						loopHit.kind === "oscillation"
+							? `Loop guard: stopped repeating an alternating tool cycle (${loopHit.toolName}). Try a different approach or summarize what is blocking you.`
+							: `Loop guard: stopped calling ${loopHit.toolName} with the same arguments 3 times in a row. Try a different approach or summarize what is blocking you.`;
+					const blockedMessages: AgentMessage[] = toolCalls.map((call) => ({
+						id: createUID("msg"),
+						role: "tool",
+						createdAt: Date.now(),
+						content: [
+							{
+								type: "tool-result",
+								toolCallId: call.toolCallId,
+								toolName: call.toolName,
+								output: blockMessage,
+								isError: true,
+							},
+						],
+					}));
+					this.state.pendingToolCalls = [];
+					for (const toolMessage of blockedMessages) {
+						this.state.messages.push(toolMessage);
+						await this.emit({
+							type: "message-added",
+							snapshot: this.snapshot(),
+							message: toolMessage,
+						});
+					}
+					if (loopHit.consecutiveBlocks >= 2) {
+						await this.emit({
+							type: "turn-finished",
+							snapshot: this.snapshot(),
+							iteration: this.state.iteration,
+							toolCallCount: toolCalls.length,
+						});
+						throw new Error(blockMessage);
+					}
+					await this.flushPendingHookContexts();
+					await this.emit({
+						type: "turn-finished",
+						snapshot: this.snapshot(),
+						iteration: this.state.iteration,
+						toolCallCount: toolCalls.length,
+					});
+					continue;
+				}
+
 				const toolMessages = await this.executeToolCalls(toolCalls);
 				this.state.pendingToolCalls = [];
 				for (const toolMessage of toolMessages) {
@@ -1184,7 +1244,7 @@ export class AgentRuntime {
 			}
 
 			throw new Error(
-				`Agent runtime exceeded maxIterations (${this.config.maxIterations})`,
+				`Agent runtime exceeded maxIterations (${effectiveMaxIterations})`,
 			);
 		} catch (error) {
 			const normalized =
@@ -2075,7 +2135,8 @@ export class AgentRuntime {
 	 * after a transient provider error) without re-running turn preparation.
 	 *
 	 * Rogue Agent: each request also gets a fresh reasoning-runaway watch. It
-	 * only reports (status notices); it never stops or retries the request.
+	 * reports status notices and, on local models or repetition loops, aborts
+	 * runaway thinking before the context or GPU stalls.
 	 */
 	private async streamPreparedRequest(
 		prepared: PreparedModelRequest,
@@ -2131,7 +2192,8 @@ export class AgentRuntime {
 			},
 			getAbortDecision: () => reasoningAbortDecision,
 		};
-		const timer = setTimeout(check, REASONING_RUNAWAY_MS);
+		const timer = setInterval(check, 15_000);
+		timer.unref?.();
 		try {
 			return await this.streamPreparedRequestEvents(
 				prepared,
@@ -2139,7 +2201,7 @@ export class AgentRuntime {
 				hooks,
 			);
 		} finally {
-			clearTimeout(timer);
+			clearInterval(timer);
 			if (watch.finish()) this.emitReasoningRunawayNotice("finished");
 		}
 	}

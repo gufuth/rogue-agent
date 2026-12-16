@@ -531,7 +531,7 @@ function fallbackModelInfo(id: string, spec?: BuiltinSpec): ModelInfo {
 		if (/gemma[-_ ]?4.*12b/i.test(id)) {
 			caps.push("images");
 		}
-		if (/bonsai.*2\.5.*27b|ternary[-_ ]?bonsai|qwen3\.8[-_ ]?flash/i.test(id)) {
+		if (/bonsai.*2\.5.*27b|ternary[-_ ]?bonsai|qwen4[-_ ]?35b/i.test(id)) {
 			caps.push("reasoning");
 		}
 		info.capabilities = caps;

@@ -48,6 +48,7 @@ type EnvSnapshot = {
 	CLINE_PROVIDER_SETTINGS_PATH: string | undefined;
 	CLINE_SESSION_DATA_DIR: string | undefined;
 	CLINE_TEAM_DATA_DIR: string | undefined;
+	ROGUE_ISOLATE_AGENTS: string | undefined;
 };
 
 function captureEnv(): EnvSnapshot {
@@ -62,6 +63,7 @@ function captureEnv(): EnvSnapshot {
 		CLINE_PROVIDER_SETTINGS_PATH: process.env.CLINE_PROVIDER_SETTINGS_PATH,
 		CLINE_SESSION_DATA_DIR: process.env.CLINE_SESSION_DATA_DIR,
 		CLINE_TEAM_DATA_DIR: process.env.CLINE_TEAM_DATA_DIR,
+		ROGUE_ISOLATE_AGENTS: process.env.ROGUE_ISOLATE_AGENTS,
 	};
 }
 
@@ -78,6 +80,11 @@ function restoreEnv(snapshot: EnvSnapshot): void {
 		snapshot.CLINE_PROVIDER_SETTINGS_PATH;
 	process.env.CLINE_SESSION_DATA_DIR = snapshot.CLINE_SESSION_DATA_DIR;
 	process.env.CLINE_TEAM_DATA_DIR = snapshot.CLINE_TEAM_DATA_DIR;
+	if (snapshot.ROGUE_ISOLATE_AGENTS === undefined) {
+		delete process.env.ROGUE_ISOLATE_AGENTS;
+	} else {
+		process.env.ROGUE_ISOLATE_AGENTS = snapshot.ROGUE_ISOLATE_AGENTS;
+	}
 }
 
 describe("storage path resolution", () => {
@@ -243,6 +250,15 @@ describe("storage path resolution", () => {
 		expect(resolveRulesConfigSearchPaths(workspacePath)).toEqual(
 			expect.arrayContaining(resolveWorkspaceRulesConfigPaths(workspacePath)),
 		);
+	});
+
+	it("excludes host ~/.agents rules and plugins when ROGUE_ISOLATE_AGENTS=1", () => {
+		snapshot = captureEnv();
+		process.env.ROGUE_ISOLATE_AGENTS = "1";
+		expect(resolveRulesConfigSearchPaths()).not.toContain(
+			resolveGlobalAgentsRulesPath(),
+		);
+		expect(resolveAgentPluginSearchPaths()).toEqual([]);
 	});
 
 	it("ignores OneDrive-redirected Documents rule locations (Rogue Agent isolation)", () => {

@@ -557,10 +557,11 @@ export function resolveRulesConfigSearchPaths(
 	const workspaceAgentsFile = workspacePath
 		? [join(workspacePath, AGENTS_RULES_FILE_NAME)]
 		: [];
+	const isolateAgents = process.env.ROGUE_ISOLATE_AGENTS === "1";
 	return dedupePaths([
 		...workspaceAgentsFile,
 		...wsPaths,
-		resolveGlobalAgentsRulesPath(),
+		...(isolateAgents ? [] : [resolveGlobalAgentsRulesPath()]),
 		...resolveGlobalRulesConfigPaths(),
 	]);
 }
@@ -601,6 +602,9 @@ export function resolvePluginConfigSearchPaths(
  * opening a repository cannot activate repository-controlled MCP servers.
  */
 export function resolveAgentPluginSearchPaths(): string[] {
+	if (process.env.ROGUE_ISOLATE_AGENTS === "1") {
+		return [];
+	}
 	return [join(HOME_DIR, AGENTS_CONFIG_DIR, PLUGINS_DIRECTORY_NAME)];
 }
 

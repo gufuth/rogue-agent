@@ -1,4 +1,4 @@
-import { estimateRequestInputTokens } from "@cline/shared";
+import { estimateRequestInputTokens, type MessageWithMetadata } from "@cline/shared";
 import { resolveConnectionProviderConfig } from "../../services/llms/handler-factory";
 import {
 	captureCompactionBudgetEmergency,
@@ -101,6 +101,13 @@ export interface ContextCompactionPrepareTurnOptions {
 
 const LONG_CONVERSATION_TARGET_RATIO = 0.5;
 
+class LocalCompactionTimeoutError extends Error {
+	constructor(timeoutMs: number) {
+		super(`Local agentic compaction timed out after ${timeoutMs}ms`);
+		this.name = "LocalCompactionTimeoutError";
+	}
+}
+
 function isCompactionCancellation(
 	error: unknown,
 	abortSignal: AbortSignal,
@@ -108,10 +115,72 @@ function isCompactionCancellation(
 	if (abortSignal.aborted) {
 		return true;
 	}
+	if (error instanceof LocalCompactionTimeoutError) {
+		return false;
+	}
 	return (
 		error instanceof Error &&
 		(error.name === "AbortError" || error.name === "AgentRuntimeAbortError")
 	);
+}
+
+/**
+ * Tier-1 deterministic micro-compaction (0 GPU calls): replaces resolved
+ * tool-result bodies older than the last `keepRecentTurns` assistant turns
+ * with compact 1-line tombstones when local context crosses 65%.
+ */
+export function microCompactResolvedToolOutputs(
+	messages: MessageWithMetadata[],
+	keepRecentTurns = 4,
+): { messages: MessageWithMetadata[]; prunedCount: number } {
+	let assistantTurnsSeen = 0;
+	let cutoffIdx = -1;
+	for (let i = messages.length - 1; i >= 0; i--) {
+		if (messages[i]?.role === "assistant") {
+			assistantTurnsSeen += 1;
+			if (assistantTurnsSeen >= keepRecentTurns) {
+				cutoffIdx = i;
+				break;
+			}
+		}
+	}
+	if (cutoffIdx <= 0) {
+		return { messages, prunedCount: 0 };
+	}
+	let prunedCount = 0;
+	const nextMessages = messages.map((msg, idx) => {
+		if (idx >= cutoffIdx || msg.role !== "user" || !Array.isArray(msg.content)) {
+			return msg;
+		}
+		let changed = false;
+		const nextContent = msg.content.map((part) => {
+			if (part.type !== "tool_result") return part;
+			const rawText =
+				typeof part.content === "string"
+					? part.content
+					: Array.isArray(part.content)
+						? part.content
+								.map((block) =>
+									block && typeof block === "object" && "text" in block && typeof block.text === "string"
+										? block.text
+										: JSON.stringify(block ?? ""),
+								)
+								.join("\n")
+						: JSON.stringify(part.content ?? "");
+			if (!rawText || rawText.length <= 320 || rawText.startsWith("[Pruned output of ")) {
+				return part;
+			}
+			const lineCount = rawText.split(/\r?\n/).length;
+			changed = true;
+			prunedCount += 1;
+			return {
+				...part,
+				content: `[Pruned output of ${part.name || "tool"}, ${lineCount} lines]`,
+			};
+		});
+		return changed ? { ...msg, content: nextContent } : msg;
+	});
+	return { messages: prunedCount > 0 ? nextMessages : messages, prunedCount };
 }
 
 function describeCompactionError(error: unknown): Record<string, unknown> {
@@ -389,6 +458,32 @@ export function createContextCompactionPrepareTurn(
 			apiMessagesJsonChars: safeJsonSize(context.apiMessages),
 			...summarizeToolResults(context.apiMessages),
 		});
+		const isLocalProvider =
+			config.providerId === "lmstudio" ||
+			config.providerId === "strata" ||
+			config.providerId === "ollama";
+		if (
+			effectiveMode === "auto" &&
+			isLocalProvider &&
+			maxInputTokens > 0 &&
+			requestInputTokens >= maxInputTokens * 0.65
+		) {
+			const micro = microCompactResolvedToolOutputs(context.messages, 4);
+			if (micro.prunedCount > 0) {
+				const microTokens = micro.messages.reduce(
+					(sum, m) => sum + estimateMessageTokens(m),
+					0,
+				);
+				if (
+					!shouldCompact ||
+					requestOverheadTokens + microTokens < requestTriggerTokens
+				) {
+					return {
+						messages: micro.messages,
+					};
+				}
+			}
+		}
 		if (effectiveMode === "auto" && !shouldCompact) {
 			return undefined;
 		}
@@ -557,18 +652,49 @@ export function createContextCompactionPrepareTurn(
 					config.providerId === "ollama";
 				if (strategy === "agentic" && isLocal) {
 					const timeoutMs = 20_000;
+					const timeoutController = new AbortController();
+					const onCallerAbort = () => {
+						timeoutController.abort(context.abortSignal.reason);
+					};
+					if (context.abortSignal.aborted) {
+						onCallerAbort();
+					} else {
+						context.abortSignal.addEventListener("abort", onCallerAbort, {
+							once: true,
+						});
+					}
+					const timedOptions = {
+						...builtinOptions,
+						providerConfig: {
+							...builtinOptions.providerConfig,
+							abortSignal: timeoutController.signal,
+						},
+					};
 					let timer: ReturnType<typeof setTimeout> | undefined;
-					result = await Promise.race([
-						runBuiltinStrategy(builtinOptions),
-						new Promise<never>((_, reject) => {
-							timer = setTimeout(
-								() => reject(new Error(`Local agentic compaction timed out after ${timeoutMs}ms`)),
-								timeoutMs,
-							);
-						}),
-					]).finally(() => {
+					try {
+						result = await Promise.race([
+							runBuiltinStrategy(timedOptions),
+							new Promise<never>((_, reject) => {
+								timer = setTimeout(() => {
+									const timeoutErr = new LocalCompactionTimeoutError(timeoutMs);
+									timeoutController.abort(timeoutErr);
+									reject(timeoutErr);
+								}, timeoutMs);
+							}),
+						]);
+					} catch (innerError) {
+						if (
+							timeoutController.signal.aborted &&
+							!context.abortSignal.aborted &&
+							!(innerError instanceof LocalCompactionTimeoutError)
+						) {
+							throw new LocalCompactionTimeoutError(timeoutMs);
+						}
+						throw innerError;
+					} finally {
 						if (timer) clearTimeout(timer);
-					});
+						context.abortSignal.removeEventListener("abort", onCallerAbort);
+					}
 				} else {
 					result = await runBuiltinStrategy(builtinOptions);
 				}
