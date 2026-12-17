@@ -30,6 +30,7 @@ import {
 	setStoredAppIcon,
 } from "@/lib/app-icon";
 import { desktopClient } from "@/lib/desktop-client";
+import { readMinimizeToTray, setMinimizeToTray } from "@/lib/desktop-tray";
 import { resetOnboarding } from "@/lib/onboarding";
 import {
 	getProviderAuthKind,
@@ -714,6 +715,10 @@ function GeneralSettingsContent({
 		if (typeof window === "undefined") return false;
 		return readAskBeforeTools();
 	});
+	const [minimizeToTray, setMinimizeToTrayState] = useState(() => {
+		if (typeof window === "undefined") return false;
+		return readMinimizeToTray();
+	});
 	const [appIcon, setAppIcon] = useState<AppIconId>(() => {
 		if (typeof window === "undefined") return DEFAULT_APP_ICON;
 		return readStoredAppIcon();
@@ -861,6 +866,25 @@ function GeneralSettingsContent({
 						aria-label="Dark mode"
 						checked={theme === "dark"}
 						onCheckedChange={updateTheme}
+					/>
+				</div>
+				<div className="flex items-center justify-between gap-5 border-b py-4 max-[720px]:flex-col max-[720px]:items-stretch">
+					<div className="flex flex-col gap-1">
+						<p className="text-base font-semibold text-foreground">
+							Minimize to tray on close
+						</p>
+						<p className="text-sm text-muted-foreground">
+							Keep Rogue Agent running in the taskbar tray when you click the window close button. Use the tray menu to quit completely.
+						</p>
+					</div>
+					<Switch
+						aria-label="Minimize to tray on close"
+						checked={minimizeToTray}
+						data-testid="minimize-to-tray-switch"
+						onCheckedChange={(enabled) => {
+							setMinimizeToTrayState(enabled);
+							void setMinimizeToTray(enabled);
+						}}
 					/>
 				</div>
 				<div className="flex items-center justify-between gap-5 border-b py-4 max-[720px]:flex-col max-[720px]:items-stretch">

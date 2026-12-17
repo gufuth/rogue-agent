@@ -4,7 +4,40 @@ import { type AppZoomAction, isAppZoomAction } from "@/lib/app-font-size";
 import { desktopClient, isTauriAvailable } from "@/lib/desktop-client";
 
 export const DESKTOP_ACTION_PENDING_EVENT = "desktop-action-pending";
+export const MINIMIZE_TO_TRAY_STORAGE_KEY = "rogue.minimizeToTray";
 const TRAY_STATUS_REFRESH_INTERVAL_MS = 5_000;
+
+export function readMinimizeToTray(): boolean {
+	if (typeof window === "undefined") {
+		return false;
+	}
+	try {
+		return window.localStorage.getItem(MINIMIZE_TO_TRAY_STORAGE_KEY) === "true";
+	} catch {
+		return false;
+	}
+}
+
+export async function setMinimizeToTray(enabled: boolean): Promise<void> {
+	if (typeof window !== "undefined") {
+		try {
+			window.localStorage.setItem(
+				MINIMIZE_TO_TRAY_STORAGE_KEY,
+				enabled ? "true" : "false",
+			);
+		} catch {
+			// Best-effort preference persistence.
+		}
+	}
+	if (!isTauriAvailable()) {
+		return;
+	}
+	try {
+		await desktopClient.invoke("set_minimize_to_tray", { enabled });
+	} catch {
+		// Best-effort native sync.
+	}
+}
 
 export type DesktopAction =
 	| { type: "new-session" }
@@ -153,6 +186,9 @@ async function refreshDesktopTrayStatus(): Promise<void> {
 		// Preserve the last known status during transient sidecar reconnects.
 		return;
 	}
+	if (!context || typeof context !== "object") {
+		return;
+	}
 
 	let runningSessions = 0;
 	if (
@@ -193,6 +229,7 @@ export function watchDesktopTrayStatus(): () => void {
 	};
 
 	refreshTrayNow = () => void refresh();
+	void setMinimizeToTray(readMinimizeToTray());
 	void refresh();
 	const unsubscribeStatus = desktopClient.subscribe(
 		"chat_session_status",

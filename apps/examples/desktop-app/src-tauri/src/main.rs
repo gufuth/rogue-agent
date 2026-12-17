@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuItemKind, PredefinedMenuItem, Submenu};
 use tauri::{
     menu::{MenuBuilder, MenuItem},
-    tray::TrayIconBuilder,
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     Emitter, Manager, RunEvent, State, WindowEvent,
 };
 use tauri_plugin_updater::UpdaterExt;
@@ -268,8 +268,15 @@ fn running_sessions_text(running_sessions: u32) -> String {
 
 // app_name is package_info().name (the configured productName), so beta
 // builds ("Cline Beta") identify themselves in the tooltip too.
-fn tray_tooltip_text(app_name: &str, running_sessions: u32) -> String {
-    if running_sessions == 0 {
+fn tray_tooltip_text(app_name: &str, running_sessions: u32, pending_approvals: u32) -> String {
+    if pending_approvals > 0 {
+        let noun = if pending_approvals == 1 {
+            "approval"
+        } else {
+            "approvals"
+        };
+        format!("{app_name} — {pending_approvals} {noun} waiting")
+    } else if running_sessions == 0 {
         app_name.to_string()
     } else {
         format!("{app_name} — {}", running_sessions_text(running_sessions))
@@ -400,6 +407,8 @@ struct DesktopBackendState {
     shutting_down: AtomicBool,
     /// Bundled CLI used to stop the Hub daemon this app owns when it exits.
     hub_cli: Mutex<Option<PathBuf>>,
+    #[cfg(windows)]
+    child_job: Mutex<Option<win32_proc::WindowsJobGuard>>,
 }
 
 impl DesktopBackendState {
@@ -416,6 +425,14 @@ impl DesktopBackendState {
     #[cfg_attr(unix, allow(unused_variables))]
     fn stop_keeping(&self, keep: &[u32]) {
         self.shutting_down.store(true, AtomicOrdering::Release);
+        #[cfg(windows)]
+        if !keep.is_empty() {
+            if let Ok(job_guard) = self.child_job.lock() {
+                if let Some(job) = job_guard.as_ref() {
+                    let _ = job.disarm_kill_on_close();
+                }
+            }
+        }
 
         if let Ok(mut process_guard) = self.process.lock() {
             if let Some(child) = process_guard.as_mut() {
@@ -581,6 +598,7 @@ impl DesktopBackendState {
 /// after the child exited let a long listing fill the pipe, block the child
 /// and turn into a false timeout with an empty table.
 #[cfg(windows)]
+#[cfg_attr(not(test), allow(dead_code))]
 fn run_capture_with_timeout(mut command: Command, limit: Duration) -> Option<String> {
     let mut child = command.spawn().ok()?;
     let mut out = child.stdout.take()?;
@@ -626,32 +644,248 @@ fn run_capture_with_timeout(mut command: Command, limit: Duration) -> Option<Str
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+#[cfg(windows)]
+mod win32_proc {
+    use super::close_guard;
+    use std::ffi::c_void;
+    use std::mem::{size_of, zeroed};
+
+    type Handle = *mut c_void;
+    const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const PROCESS_SET_QUOTA: u32 = 0x0100;
+    const PROCESS_TERMINATE: u32 = 0x0001;
+    const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS: u32 = 9;
+    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
+    const JOB_OBJECT_LIMIT_BREAKAWAY_OK: u32 = 0x0000_0800;
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct FileTime {
+        pub low: u32,
+        pub high: u32,
+    }
+
+    impl FileTime {
+        fn as_u64(self) -> u64 {
+            ((self.high as u64) << 32) | (self.low as u64)
+        }
+    }
+
+    #[repr(C)]
+    struct ProcessEntry32W {
+        dw_size: u32,
+        cnt_usage: u32,
+        th32_process_id: u32,
+        th32_default_heap_id: usize,
+        th32_module_id: u32,
+        cnt_threads: u32,
+        th32_parent_process_id: u32,
+        pc_pri_class_base: i32,
+        dw_flags: u32,
+        sz_exe_file: [u16; 260],
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    pub struct JobObjectBasicLimitInformation {
+        pub per_process_user_time_limit: i64,
+        pub per_job_user_time_limit: i64,
+        pub limit_flags: u32,
+        pub minimum_working_set_size: usize,
+        pub maximum_working_set_size: usize,
+        pub active_process_limit: u32,
+        pub affinity: usize,
+        pub priority_class: u32,
+        pub scheduling_class: u32,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    pub struct IoCounters {
+        pub read_operation_count: u64,
+        pub write_operation_count: u64,
+        pub other_operation_count: u64,
+        pub read_transfer_count: u64,
+        pub write_transfer_count: u64,
+        pub other_transfer_count: u64,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    pub struct JobObjectExtendedLimitInformation {
+        pub basic_limit_information: JobObjectBasicLimitInformation,
+        pub io_info: IoCounters,
+        pub process_memory_limit: usize,
+        pub job_memory_limit: usize,
+        pub peak_process_memory_used: usize,
+        pub peak_job_memory_used: usize,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateJobObjectW(security_attributes: *mut c_void, name: *const u16) -> Handle;
+        fn SetInformationJobObject(
+            job: Handle,
+            info_class: u32,
+            info: *const c_void,
+            info_len: u32,
+        ) -> i32;
+        fn AssignProcessToJobObject(job: Handle, process: Handle) -> i32;
+        fn CloseHandle(object: Handle) -> i32;
+        fn CreateToolhelp32Snapshot(flags: u32, th32_process_id: u32) -> Handle;
+        fn Process32FirstW(snapshot: Handle, lppe: *mut ProcessEntry32W) -> i32;
+        fn Process32NextW(snapshot: Handle, lppe: *mut ProcessEntry32W) -> i32;
+        fn OpenProcess(desired_access: u32, inherit_handle: i32, process_id: u32) -> Handle;
+        fn GetProcessTimes(
+            process: Handle,
+            creation_time: *mut FileTime,
+            exit_time: *mut FileTime,
+            kernel_time: *mut FileTime,
+            user_time: *mut FileTime,
+        ) -> i32;
+    }
+
+    fn is_invalid_handle(handle: Handle) -> bool {
+        handle.is_null() || handle == (-1isize as Handle)
+    }
+
+    pub struct WindowsJobGuard {
+        handle: Handle,
+    }
+
+    unsafe impl Send for WindowsJobGuard {}
+    unsafe impl Sync for WindowsJobGuard {}
+
+    impl WindowsJobGuard {
+        pub fn new() -> Option<Self> {
+            let handle = unsafe { CreateJobObjectW(std::ptr::null_mut(), std::ptr::null()) };
+            if is_invalid_handle(handle) {
+                return None;
+            }
+            let guard = Self { handle };
+            if !guard.set_limit_flags(
+                JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+            ) {
+                return None;
+            }
+            Some(guard)
+        }
+
+        fn set_limit_flags(&self, flags: u32) -> bool {
+            let mut info = JobObjectExtendedLimitInformation::default();
+            info.basic_limit_information.limit_flags = flags;
+            let ok = unsafe {
+                SetInformationJobObject(
+                    self.handle,
+                    JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+                    &info as *const _ as *const c_void,
+                    size_of::<JobObjectExtendedLimitInformation>() as u32,
+                )
+            };
+            ok != 0
+        }
+
+        pub fn disarm_kill_on_close(&self) -> bool {
+            self.set_limit_flags(0)
+        }
+
+        pub fn assign_pid(&self, pid: u32) -> bool {
+            if pid == 0 {
+                return false;
+            }
+            let proc_handle =
+                unsafe { OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid) };
+            if is_invalid_handle(proc_handle) {
+                return false;
+            }
+            let ok = unsafe { AssignProcessToJobObject(self.handle, proc_handle) };
+            unsafe {
+                CloseHandle(proc_handle);
+            }
+            ok != 0
+        }
+    }
+
+    impl Drop for WindowsJobGuard {
+        fn drop(&mut self) {
+            if !is_invalid_handle(self.handle) {
+                unsafe {
+                    CloseHandle(self.handle);
+                }
+            }
+        }
+    }
+
+    pub fn read_process_creation_time(pid: u32) -> Option<u64> {
+        if pid == 0 {
+            return None;
+        }
+        let proc_handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if is_invalid_handle(proc_handle) {
+            return None;
+        }
+        let mut created = FileTime::default();
+        let mut exit = FileTime::default();
+        let mut kernel = FileTime::default();
+        let mut user = FileTime::default();
+        let ok = unsafe {
+            GetProcessTimes(
+                proc_handle,
+                &mut created,
+                &mut exit,
+                &mut kernel,
+                &mut user,
+            )
+        };
+        unsafe {
+            CloseHandle(proc_handle);
+        }
+        if ok == 0 {
+            None
+        } else {
+            let ft = created.as_u64();
+            (ft > 0).then_some(ft)
+        }
+    }
+
+    pub fn snapshot_process_table_with_times() -> (Vec<(u32, u32)>, close_guard::ProcessBorn) {
+        let mut table = Vec::new();
+        let mut born = close_guard::ProcessBorn::new();
+        let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+        if is_invalid_handle(snap) {
+            return (table, born);
+        }
+        let mut entry: ProcessEntry32W = unsafe { zeroed() };
+        entry.dw_size = size_of::<ProcessEntry32W>() as u32;
+        if unsafe { Process32FirstW(snap, &mut entry) } != 0 {
+            loop {
+                let pid = entry.th32_process_id;
+                let ppid = entry.th32_parent_process_id;
+                if pid != 0 {
+                    table.push((pid, ppid));
+                    if let Some(ft) = read_process_creation_time(pid) {
+                        born.insert(pid, ft);
+                    }
+                }
+                if unsafe { Process32NextW(snap, &mut entry) } == 0 {
+                    break;
+                }
+            }
+        }
+        unsafe {
+            CloseHandle(snap);
+        }
+        (table, born)
+    }
+}
+
 /// `(pid, parent_pid)` for every running process, plus each process's start
 /// time (wave 14: the identity a pid alone cannot give, because Windows reuses
-/// pids). Windows only; empty when the table cannot be read within 10 seconds.
+/// pids). Windows only; uses native Win32 ToolHelp + GetProcessTimes FFI.
 #[cfg(windows)]
 fn snapshot_process_table_with_times() -> (Vec<(u32, u32)>, close_guard::ProcessBorn) {
-    let mut command = Command::new(powershell_exe());
-    command
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "Get-CimInstance Win32_Process | ForEach-Object { $t = 0; if ($_.CreationDate) { $t = $_.CreationDate.ToFileTimeUtc() }; \"$($_.ProcessId),$($_.ParentProcessId),$t\" }",
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    hide_console_window(&mut command);
-    // Measured 2026-11-11: 6 s on a busy PC with 929 processes, so 3 s read
-    // as "no table" and the tree tests never saw their children.
-    let Some(text) = run_capture_with_timeout(command, Duration::from_secs(10)) else {
-        return (Vec::new(), close_guard::ProcessBorn::new());
-    };
-    (
-        close_guard::parse_process_table(&text),
-        close_guard::parse_process_identities(&text),
-    )
+    win32_proc::snapshot_process_table_with_times()
 }
 
 #[cfg(not(windows))]
@@ -685,6 +919,7 @@ fn system_exe(relative: &str) -> PathBuf {
 }
 
 #[cfg(windows)]
+#[allow(dead_code)]
 fn powershell_exe() -> PathBuf {
     system_exe(r"System32\WindowsPowerShell\v1.0\powershell.exe")
 }
@@ -697,14 +932,17 @@ fn taskkill_exe() -> PathBuf {
 /// Wave 27: the pid lookup runs in batches so a very large process tree never
 /// makes one command line too long.
 #[cfg(windows)]
+#[cfg_attr(not(test), allow(dead_code))]
 const PID_BATCH: usize = 50;
 
 #[cfg(windows)]
+#[cfg_attr(not(test), allow(dead_code))]
 fn pid_batches(pids: &[u32]) -> Vec<&[u32]> {
     pids.chunks(PID_BATCH).collect()
 }
 
 #[cfg(windows)]
+#[cfg_attr(not(test), allow(dead_code))]
 fn pid_filter(pids: &[u32]) -> String {
     pids.iter()
         .map(|pid| format!("ProcessId={pid}"))
@@ -718,20 +956,9 @@ fn pid_filter(pids: &[u32]) -> String {
 #[cfg(windows)]
 fn read_creation_times(pids: &[u32]) -> close_guard::ProcessBorn {
     let mut all = close_guard::ProcessBorn::new();
-    for batch in pid_batches(pids) {
-        let filter = pid_filter(batch);
-        let script = format!(
-            "Get-CimInstance Win32_Process -Filter '{filter}' | ForEach-Object {{ $t = 0; if ($_.CreationDate) {{ $t = $_.CreationDate.ToFileTimeUtc() }}; \"$($_.ProcessId),$($_.ParentProcessId),$t\" }}"
-        );
-        let mut command = Command::new(powershell_exe());
-        command
-            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        hide_console_window(&mut command);
-        if let Some(text) = run_capture_with_timeout(command, Duration::from_secs(10)) {
-            all.extend(close_guard::parse_process_identities(&text));
+    for &pid in pids {
+        if let Some(ft) = win32_proc::read_process_creation_time(pid) {
+            all.insert(pid, ft);
         }
     }
     all
@@ -809,6 +1036,7 @@ fn kill_processes(_pids: &[u32]) {}
 struct CloseGuardState {
     running_sessions: AtomicU32,
     prompt_open: AtomicBool,
+    minimize_to_tray: AtomicBool,
     /// Pids of servers the agent started that are still running, mirrored from
     /// the webview's background-servers list (verified by start token there).
     background_servers: Mutex<Vec<u32>>,
@@ -819,6 +1047,13 @@ struct CloseGuardState {
     /// first time it learns the pid. A pid with no recorded start time is
     /// never force-ended.
     server_identity: Mutex<close_guard::ProcessBorn>,
+}
+
+#[tauri::command]
+fn set_minimize_to_tray(close_guard: State<'_, CloseGuardState>, enabled: bool) {
+    close_guard
+        .minimize_to_tray
+        .store(enabled, AtomicOrdering::Release);
 }
 
 #[tauri::command]
@@ -1383,6 +1618,15 @@ fn ensure_desktop_backend_started_locked(
         .ok_or_else(|| "failed to capture desktop backend stderr".to_string())?;
 
     let child_pid = child.id();
+    #[cfg(windows)]
+    if let Ok(mut job_guard) = state.child_job.lock() {
+        if job_guard.is_none() {
+            *job_guard = win32_proc::WindowsJobGuard::new();
+        }
+        if let Some(job) = job_guard.as_ref() {
+            let _ = job.assign_pid(child_pid);
+        }
+    }
     let state_for_stdout = state.clone();
     thread::spawn(move || {
         let mut reader = BufReader::new(stdout);
@@ -2250,7 +2494,8 @@ fn setup_tray_icon(
     let tray = TrayIconBuilder::with_id(TRAY_ICON_ID)
         .icon(icon)
         .menu(&menu)
-        .tooltip(tray_tooltip_text(app.package_info().name.as_str(), 0));
+        .show_menu_on_left_click(false)
+        .tooltip(tray_tooltip_text(app.package_info().name.as_str(), 0, 0));
     #[cfg(target_os = "macos")]
     let tray = tray.icon_as_template(true);
 
@@ -2261,6 +2506,25 @@ fn setup_tray_icon(
         CHECK_FOR_UPDATES_MENU_ID => handle_check_for_updates_menu(app),
         TRAY_QUIT_MENU_ID => handle_quit_request(app),
         _ => {}
+    })
+    .on_tray_icon_event(|tray, event| {
+        if let TrayIconEvent::Click {
+            button: MouseButton::Left,
+            button_state: MouseButtonState::Up,
+            ..
+        } = event
+        {
+            let app = tray.app_handle();
+            if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+                let visible = window.is_visible().unwrap_or(false);
+                let minimized = window.is_minimized().unwrap_or(false);
+                if visible && !minimized {
+                    let _ = window.hide();
+                } else {
+                    show_main_window(app);
+                }
+            }
+        }
     })
     .build(app)?;
     app.manage(TrayMenuState {
@@ -2305,6 +2569,7 @@ fn set_tray_status(
         tray.set_tooltip(Some(tray_tooltip_text(
             app.package_info().name.as_str(),
             running_sessions,
+            pending_approvals.unwrap_or(0),
         )))
         .map_err(|error| format!("failed updating tray tooltip: {error}"))?;
         tray.set_title(tray_badge_text(running_sessions))
@@ -2496,10 +2761,17 @@ fn main() {
         .on_window_event(|window, event| {
             if window.label() == MAIN_WINDOW_LABEL {
                 if let WindowEvent::CloseRequested { api, .. } = event {
-                    // Rogue Agent: Close quits (with a guard while a task
-                    // runs) instead of hiding to the tray.
+                    let minimize = window
+                        .app_handle()
+                        .state::<CloseGuardState>()
+                        .minimize_to_tray
+                        .load(AtomicOrdering::Acquire);
                     api.prevent_close();
-                    handle_close_request(window);
+                    if minimize {
+                        let _ = window.hide();
+                    } else {
+                        handle_close_request(window);
+                    }
                 }
             }
         })
@@ -2514,6 +2786,7 @@ fn main() {
             show_session_notification,
             drain_desktop_actions,
             set_tray_status,
+            set_minimize_to_tray,
             relaunch_app,
             quit_app,
             set_background_servers,
@@ -2776,11 +3049,19 @@ mod tests {
         assert_eq!(running_sessions_text(0), "0 sessions running");
         assert_eq!(running_sessions_text(1), "1 session running");
         assert_eq!(running_sessions_text(3), "3 sessions running");
-        assert_eq!(tray_tooltip_text("Cline", 0), "Cline");
-        assert_eq!(tray_tooltip_text("Cline", 3), "Cline — 3 sessions running");
+        assert_eq!(tray_tooltip_text("Cline", 0, 0), "Cline");
+        assert_eq!(tray_tooltip_text("Cline", 3, 0), "Cline — 3 sessions running");
         assert_eq!(
-            tray_tooltip_text("Cline Beta", 2),
+            tray_tooltip_text("Cline Beta", 2, 0),
             "Cline Beta — 2 sessions running"
+        );
+        assert_eq!(
+            tray_tooltip_text("Rogue Agent", 2, 1),
+            "Rogue Agent — 1 approval waiting"
+        );
+        assert_eq!(
+            tray_tooltip_text("Rogue Agent", 2, 3),
+            "Rogue Agent — 3 approvals waiting"
         );
         assert_eq!(tray_badge_text(0), None);
         assert_eq!(tray_badge_text(3), Some("3".to_string()));
@@ -3355,6 +3636,22 @@ mod windows_process_tests {
             system_path(Some(OsStr::new(r"C:\Windows")), "explorer.exe"),
             PathBuf::from(r"C:\Windows\explorer.exe")
         );
+    }
+
+    #[test]
+    fn win32_job_object_and_native_process_snapshot_work() {
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(
+            std::mem::size_of::<win32_proc::JobObjectExtendedLimitInformation>(),
+            144
+        );
+        let job = win32_proc::WindowsJobGuard::new().expect("create Win32 job object");
+        assert!(job.disarm_kill_on_close());
+
+        let (table, born) = snapshot_process_table_with_times();
+        let my_pid = std::process::id();
+        assert!(table.iter().any(|(pid, _)| *pid == my_pid));
+        assert!(born.get(&my_pid).copied().unwrap_or(0) > 0);
     }
 
     #[test]

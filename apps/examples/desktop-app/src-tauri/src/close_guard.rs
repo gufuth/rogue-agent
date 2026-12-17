@@ -92,6 +92,7 @@ pub fn kept_tree(table: &[(u32, u32)], keep: &[u32]) -> HashSet<u32> {
 /// Parses `pid,parent_pid[,start_time]` lines (one process per line). Bad
 /// lines are skipped; the optional third column is read by
 /// `parse_process_identities`.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn parse_process_table(text: &str) -> Vec<(u32, u32)> {
     text.lines()
         .filter_map(|line| {
@@ -108,6 +109,7 @@ pub fn parse_process_table(text: &str) -> Vec<(u32, u32)> {
 /// is left out of the map.
 pub type ProcessBorn = std::collections::HashMap<u32, u64>;
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn parse_process_identities(text: &str) -> ProcessBorn {
     let mut born = ProcessBorn::new();
     for line in text.lines() {

@@ -194,4 +194,26 @@ describe("desktop tray", () => {
 		);
 		stopWatching();
 	});
+
+	it("persists minimizeToTray preference and syncs it to Tauri", async () => {
+		window.localStorage.clear();
+		mocks.isTauriAvailable = true;
+		mocks.invoke.mockResolvedValue(undefined);
+		const {
+			MINIMIZE_TO_TRAY_STORAGE_KEY,
+			readMinimizeToTray,
+			setMinimizeToTray,
+		} = await importFresh();
+		expect(readMinimizeToTray()).toBe(false);
+		await setMinimizeToTray(true);
+		expect(window.localStorage.getItem(MINIMIZE_TO_TRAY_STORAGE_KEY)).toBe(
+			"true",
+		);
+		expect(readMinimizeToTray()).toBe(true);
+		expect(mocks.invoke).toHaveBeenCalledWith("set_minimize_to_tray", {
+			enabled: true,
+		});
+		await setMinimizeToTray(false);
+		expect(readMinimizeToTray()).toBe(false);
+	});
 });
