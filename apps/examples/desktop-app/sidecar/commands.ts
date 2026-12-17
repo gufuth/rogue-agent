@@ -3495,9 +3495,12 @@ export async function handleCommand(
 		return clearBrowserCache();
 	}
 	if (command === "build_escalation_handoff") {
+		const workspaceRoot =
+			typeof args?.workspaceRoot === "string" && args.workspaceRoot.trim()
+				? args.workspaceRoot
+				: ctx.localWorkspaceRoot;
 		return buildEscalationHandoff({
-			workspaceRoot:
-				typeof args?.workspaceRoot === "string" ? args.workspaceRoot : undefined,
+			workspaceRoot,
 			goal: typeof args?.goal === "string" ? args.goal : undefined,
 			messages: Array.isArray(args?.messages)
 				? (args.messages as Array<{ role?: string; content?: unknown; text?: string }>)

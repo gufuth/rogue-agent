@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.6.0] - 2026-12-16 (Rogue Agent)
+
+### Added
+- **Local LLM KV-cache & context efficiency:** Unregistered local models default to 32K context / 4K output with vision/reasoning capabilities, send `cache_prompt: true`, report llama.cpp `timings.cache_n` cache-hit % in the usage ring, and spill oversized tool outputs (>6,000 chars) to disk.
+- **MCP resilience & local meta-tools:** Rolling 200-line stderr buffer, single-flight stdio restart watchdog with jittered backoff, SHA-256 schema drift detection, read-only transport retry, and compact `mcp_search` + `mcp_invoke` proxy for local sessions with >8 MCP tools.
+- **Escalation & memory QoL:** Compact escalation handoff brief command (`build_escalation_handoff`) with `.rogue-local-only` guard and secret redaction, plus keyword search and Markdown (`.md`) export in Memory settings.
+- **Win32 Job Object custody & opt-in close-to-tray:** Native Win32 ToolHelp + `GetProcessTimes` quit (no PowerShell WMI lag), `KILL_ON_JOB_CLOSE` child custody disarmed when keeping servers, opt-in "Minimize to tray on close" in General Settings, and tray pending-approval tooltips.
+- **12 free Rogue-adapted skills** installed in `%LOCALAPPDATA%\RogueAgent\cline\skills`.
+
+### Fixed
+- Security & runtime hardening (`openFileInEditor` explorer hardening, atomic local-provider state writes, bounded command logs, cross-turn tool loop guard, plain-spoken copy, and UI/UX polish).
+
 ## [4.1.25]
 
 ### Added

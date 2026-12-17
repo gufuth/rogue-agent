@@ -1,5 +1,13 @@
 # Cline Desktop Changelog
 
+## 1.6.0
+
+- Local LLM efficiency & KV-cache hygiene: unregistered local models default to 32K context / 4K output with vision and reasoning capabilities, send `cache_prompt: true`, show llama.cpp `timings.cache_n` cache-hit % in the usage ring, and spill oversized tool outputs (>6,000 chars) to disk
+- MCP resilience & local meta-tools: rolling 200-line stderr buffer, single-flight stdio restart watchdog with jittered backoff, SHA-256 schema drift detection, read-only transport retry, and compact `mcp_search` + `mcp_invoke` proxy for local sessions with >8 MCP tools
+- Escalation & memory QoL: compact escalation handoff brief (`build_escalation_handoff`) with `.rogue-local-only` guard and secret redaction, plus keyword search and Markdown (`.md`) export in Memory settings
+- Win32 Job Object custody & opt-in close-to-tray: fast native Win32 ToolHelp + `GetProcessTimes` quit (no PowerShell WMI lag), `KILL_ON_JOB_CLOSE` child custody disarmed when keeping servers, opt-in "Minimize to tray on close" in General Settings, and tray pending-approval tooltips
+- Plain-spoken UI overhaul & security hardening: clearer chat/status copy, collapsed sidebar icon rail, tabbed Progress | Changes drawer, copy plain text action, and 12 free Rogue-adapted skills in `%LOCALAPPDATA%\RogueAgent\cline\skills`
+
 ## 1.5.4
 
 - Increased Strata cold-start timeout to 3 minutes (with a 210s RPC budget) so the 68 GB Qwen3.8-Flash-Next model finishes loading cleanly on 1-click Start

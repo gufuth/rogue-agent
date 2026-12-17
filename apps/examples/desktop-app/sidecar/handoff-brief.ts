@@ -68,9 +68,13 @@ export function buildEscalationHandoff(
 		};
 	}
 
+	const requestedMax =
+		typeof input.maxChars === "number" && Number.isFinite(input.maxChars)
+			? input.maxChars
+			: DEFAULT_MAX_HANDOFF_CHARS;
 	const maxChars = Math.max(
 		500,
-		Math.min(DEFAULT_MAX_HANDOFF_CHARS, input.maxChars ?? DEFAULT_MAX_HANDOFF_CHARS),
+		Math.min(DEFAULT_MAX_HANDOFF_CHARS, requestedMax),
 	);
 	const goalText = stripThinkingAndReasoning(input.goal ?? "").slice(0, 600);
 	const messages = input.messages ?? [];
