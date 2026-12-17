@@ -20,7 +20,9 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import type { AgentRuntime } from "@cline/agents";
+import { resolveClineDataDir } from "@cline/shared/storage";
 import { createAgentRuntime } from "@cline/agents";
 import {
 	type AgentConfig,
@@ -431,14 +433,19 @@ export class SessionRuntime {
 			deps.createAgentRuntimeImpl ?? createAgentRuntime;
 
 		this.conversation = new ConversationStore(config.initialMessages);
-		this.toolResultCache = new ToolResultCache(
-			config.sessionId ?? this.agentId,
-		);
-		const messageBuilderOptions = getMessageBuilderOptionsFromEnv();
 		const isLocalProvider =
 			config.providerId === "lmstudio" ||
 			config.providerId === "strata" ||
 			config.providerId === "ollama";
+		const spillDir = isLocalProvider
+			? join(resolveClineDataDir(), "cache")
+			: undefined;
+		this.toolResultCache = new ToolResultCache(
+			config.sessionId ?? this.agentId,
+			undefined,
+			spillDir,
+		);
+		const messageBuilderOptions = getMessageBuilderOptionsFromEnv();
 		this.maxCachedResultChars =
 			messageBuilderOptions.maxToolResultChars ??
 			(isLocalProvider ? 4_000 : DEFAULT_MAX_TOOL_RESULT_CHARS);
@@ -1171,7 +1178,7 @@ export class SessionRuntime {
 			...hooks,
 			afterTool: async (ctx) => {
 				const control = await hooks.afterTool?.(ctx);
-				const result = control?.result ?? ctx.result;
+				let result = control?.result ?? ctx.result;
 				if (ctx.tool.resultPolicy === "cache-oversized") {
 					const { text: previewText } = prepareToolResultPreview(
 						toPersistedToolResultContent(result.output),
@@ -1185,7 +1192,18 @@ export class SessionRuntime {
 							this.toolResultCache.store(ctx.toolCall.toolCallId, text);
 					}
 				}
-				return control;
+				if (typeof result.output === "string" && result.output.length > 6_000) {
+					const spilled = this.toolResultCache.spillLargeResult(
+						ctx.toolCall.toolCallId,
+						result.output,
+					);
+					if (spilled.spilled) {
+						result = { ...result, output: spilled.text };
+					}
+				}
+				return result !== (control?.result ?? ctx.result)
+					? { ...control, result }
+					: control;
 			},
 			beforeModel: async (ctx) => {
 				const control = await hooks.beforeModel?.(ctx);

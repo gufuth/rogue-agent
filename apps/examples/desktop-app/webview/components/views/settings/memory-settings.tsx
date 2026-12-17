@@ -1,7 +1,8 @@
 import { Switch } from "@cline/ui";
-import { Pin } from "lucide-react";
+import { Pin, Search } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { desktopClient } from "@/lib/desktop-client";
 import { PageFrame } from "../page-layout";
 
@@ -43,6 +44,7 @@ export function MemorySettings() {
 	const [note, setNote] = useState<{ text: string; undo?: { scope: Scope; undo: unknown } } | null>(null);
 	const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
 	const [confirmClear, setConfirmClear] = useState(false);
+	const [searchQuery, setSearchQuery] = useState("");
 
 	const refresh = useCallback(async () => {
 		try {
@@ -106,6 +108,57 @@ export function MemorySettings() {
 			a.click();
 			URL.revokeObjectURL(url);
 		});
+
+	const onExportMarkdown = () => {
+		if (!view) return;
+		const lines: string[] = [
+			"# Rogue Agent Memory",
+			"",
+			`Exported: ${new Date().toISOString().slice(0, 10)}`,
+			"",
+			"## About you",
+		];
+		if (view.about.items.length === 0) {
+			lines.push("_Nothing saved yet._");
+		} else {
+			for (const item of view.about.items) {
+				lines.push(`- ${item.pinned ? "[Pinned] " : ""}${item.text} _(${item.kind}, ${item.source})_`);
+			}
+		}
+		for (const proj of view.projects) {
+			lines.push("", `## Project: ${proj.label}`);
+			if (proj.items.length === 0) {
+				lines.push("_Nothing saved yet._");
+			} else {
+				for (const item of proj.items) {
+					lines.push(`- ${item.pinned ? "[Pinned] " : ""}${item.text} _(${item.kind}, ${item.source})_`);
+				}
+			}
+		}
+		const url = URL.createObjectURL(
+			new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" }),
+		);
+		const a = document.createElement("a");
+		a.href = url;
+		a.download = "rogue-agent-memory.md";
+		a.click();
+		URL.revokeObjectURL(url);
+	};
+
+	const normalizedSearch = searchQuery.trim().toLowerCase();
+	const filterBook = (b: Book, extraLabel = ""): Book => {
+		if (!normalizedSearch) return b;
+		if (extraLabel.toLowerCase().includes(normalizedSearch)) return b;
+		return {
+			...b,
+			items: b.items.filter(
+				(n) =>
+					n.text.toLowerCase().includes(normalizedSearch) ||
+					n.kind.toLowerCase().includes(normalizedSearch) ||
+					n.source.toLowerCase().includes(normalizedSearch),
+			),
+		};
+	};
 
 	const row = (n: MemoryNote, scope: Scope) => (
 		<li key={n.id} className="flex flex-col gap-1 py-2">
@@ -235,18 +288,47 @@ export function MemorySettings() {
 
 			{view ? (
 				<>
-					{book("About you", view.about, { scope: "global" })}
+					<div className="relative">
+						<Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+						<Input
+							aria-label="Search memory notes"
+							className="h-8 pl-8 text-xs"
+							data-testid="memory-search-input"
+							onChange={(e) => setSearchQuery(e.target.value)}
+							placeholder="Search memory notes…"
+							value={searchQuery}
+						/>
+					</div>
+					{book("About you", filterBook(view.about), { scope: "global" })}
 					{view.projects.map((p) =>
-						book(p.label, { items: p.items, corrupt: p.corrupt === true, message: p.message }, { scope: "project", workspace: p.label }),
+						book(
+							p.label,
+							filterBook(
+								{ items: p.items, corrupt: p.corrupt === true, message: p.message },
+								p.label,
+							),
+							{ scope: "project", workspace: p.label },
+						),
 					)}
 				</>
 			) : (
 				<p className="text-xs text-muted-foreground">Checking…</p>
 			)}
 
-			<div className="flex items-center gap-2">
+			<div className="flex flex-wrap items-center gap-2">
 				<Button className="min-h-8" onClick={() => void onExport()} size="sm" type="button" variant="outline">
 					Export as text
+				</Button>
+				<Button
+					className="min-h-8"
+					data-testid="memory-export-md"
+					disabled={!view}
+					onClick={onExportMarkdown}
+					size="sm"
+					type="button"
+					variant="outline"
+				>
+					Export Markdown
 				</Button>
 				{confirmClear ? (
 					<>

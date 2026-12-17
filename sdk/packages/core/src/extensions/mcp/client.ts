@@ -244,7 +244,11 @@ class StdioMcpClient implements McpServerClient {
 	>();
 	private framedParser = new FramedMessageParser();
 	private newlineParser = new NewlineMessageParser();
-	private stderrBuffer = "";
+	private static readonly MAX_STDERR_LINES = 200;
+	private stderrLines: string[] = [];
+	private get stderrBuffer(): string {
+		return this.stderrLines.join("\n").slice(-16_384);
+	}
 	// Set when a write to the current child's stdin failed; see spawnProcess.
 	private stdinFailure: string | undefined;
 	private stdinFailureTimer: ReturnType<typeof setTimeout> | undefined;
@@ -438,7 +442,7 @@ class StdioMcpClient implements McpServerClient {
 
 		this.framedParser = new FramedMessageParser();
 		this.newlineParser = new NewlineMessageParser();
-		this.stderrBuffer = "";
+		this.stderrLines = [];
 		this.stdinFailure = undefined;
 		this.clearStdinFailureTimer();
 		this.protocolMode = protocolMode;
@@ -538,9 +542,17 @@ class StdioMcpClient implements McpServerClient {
 	}
 
 	private appendStderr(text: string): void {
-		this.stderrBuffer += text;
-		if (this.stderrBuffer.length > 16_384) {
-			this.stderrBuffer = this.stderrBuffer.slice(-16_384);
+		const incoming = text.split(/\r?\n/);
+		if (this.stderrLines.length > 0 && incoming.length > 0) {
+			this.stderrLines[this.stderrLines.length - 1] += incoming[0];
+			this.stderrLines.push(...incoming.slice(1));
+		} else {
+			this.stderrLines.push(...incoming);
+		}
+		if (this.stderrLines.length > StdioMcpClient.MAX_STDERR_LINES) {
+			this.stderrLines = this.stderrLines.slice(
+				-StdioMcpClient.MAX_STDERR_LINES,
+			);
 		}
 	}
 

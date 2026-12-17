@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ImageContent } from "@cline/shared";
 import YAML from "yaml";
 
 export const TOOL_RESULT_CACHE_MAX_BYTES = 16 * 1024 * 1024;
 export const TOOL_RESULT_CACHE_IDLE_ITERATIONS = 5;
+export const LOCAL_TOOL_SPILL_THRESHOLD_CHARS = 6_000;
+export const LOCAL_TOOL_SPILL_EDGE_CHARS = 2_000;
 export const TOOL_RESULT_CACHE_MISS =
 	"Cache not found. Make a new tool call for the latest result again if needed. DO NOT repeat side-effecting actions to recover output.";
 
@@ -27,7 +31,41 @@ export class ToolResultCache {
 	constructor(
 		private readonly sessionId: string,
 		private readonly maxBytes = TOOL_RESULT_CACHE_MAX_BYTES,
+		private readonly spillDir?: string,
 	) {}
+
+	/**
+	 * Spill oversized local-provider tool text to `<spillDir>/tool_<sanitizedId>.txt`
+	 * and return a compact 2K head + path + 2K tail summary so large outputs do not
+	 * evict the local KV cache.
+	 */
+	spillLargeResult(
+		toolCallId: string,
+		text: string,
+		thresholdChars = LOCAL_TOOL_SPILL_THRESHOLD_CHARS,
+		edgeChars = LOCAL_TOOL_SPILL_EDGE_CHARS,
+	): { spilled: boolean; text: string; path?: string } {
+		if (!this.spillDir || text.length <= thresholdChars) {
+			return { spilled: false, text };
+		}
+		const safeSession =
+			this.sessionId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) || "session";
+		const sanitizedId =
+			toolCallId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80) || randomUUID();
+		const sessionSpillDir = join(this.spillDir, safeSession);
+		const filePath = join(sessionSpillDir, `tool_${sanitizedId}.txt`);
+		try {
+			mkdirSync(sessionSpillDir, { recursive: true });
+			writeFileSync(filePath, text, "utf8");
+		} catch {
+			return { spilled: false, text };
+		}
+		const head = text.slice(0, edgeChars);
+		const tail = text.slice(-edgeChars);
+		const omitted = text.length - edgeChars * 2;
+		const summary = `${head}\n\n... [${omitted.toLocaleString("en-US")} chars saved to ${filePath} — use read_file if you need more] ...\n\n${tail}`;
+		return { spilled: true, text: summary, path: filePath };
+	}
 
 	store(toolCallId: string, text: string): string | undefined {
 		const bytes = Buffer.byteLength(text);

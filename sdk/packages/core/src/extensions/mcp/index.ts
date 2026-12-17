@@ -68,7 +68,11 @@ export {
 	createDisabledMcpToolPolicy,
 } from "./policies";
 export { augmentMcpTimeoutError } from "./timeout";
-export { createMcpTools } from "./tools";
+export {
+	createLocalMcpMetaTools,
+	createMcpTools,
+	LOCAL_MCP_META_TOOL_THRESHOLD,
+} from "./tools";
 export type {
 	CreateMcpToolsOptions,
 	McpConnectionStatus,

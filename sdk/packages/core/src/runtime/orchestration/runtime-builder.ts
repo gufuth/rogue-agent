@@ -21,9 +21,11 @@ import {
 } from "../../extensions/config";
 import {
 	createDefaultMcpServerClientFactory,
+	createLocalMcpMetaTools,
 	createMcpTools,
 	hasMcpSettingsFile,
 	InMemoryMcpManager,
+	LOCAL_MCP_META_TOOL_THRESHOLD,
 	registerMcpServersFromSettingsFile,
 	resolveDefaultMcpSettingsPath,
 	splitMcpServersByApproval,
@@ -629,7 +631,18 @@ export class DefaultRuntimeBuilder implements RuntimeBuilder {
 					includeSettings: !normalized.disableMcpSettingsTools,
 					agentPluginServers: agentPluginMcpServers,
 				});
-				tools.push(...mcpRuntime.tools);
+				const isLocalSession =
+					config.providerId === "lmstudio" ||
+					config.providerId === "strata" ||
+					config.providerId === "ollama";
+				if (
+					isLocalSession &&
+					mcpRuntime.tools.length > LOCAL_MCP_META_TOOL_THRESHOLD
+				) {
+					tools.push(...createLocalMcpMetaTools(mcpRuntime.tools));
+				} else {
+					tools.push(...mcpRuntime.tools);
+				}
 				mcpShutdown = mcpRuntime.shutdown;
 			}
 		}

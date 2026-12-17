@@ -13,6 +13,7 @@ import type {
 	ProviderOptionSuppression,
 } from "./provider-options-types";
 import { createEphemeralCacheControl } from "./utils";
+import { isLocalProviderId } from "../local-schema";
 
 export function buildOpenAINativeProviderOptions(): Record<string, unknown> {
 	return { truncation: "auto" };
@@ -53,12 +54,16 @@ export function buildCompatibleProviderOptions(options: {
 	suppressions: ProviderOptionSuppression;
 }): Record<string, unknown> {
 	const { request, context, target, suppressions } = options;
+	const isLocalProvider =
+		context.provider.metadata?.localProvider === true ||
+		isLocalProviderId(context.provider.id);
 	const hasPromptCacheRoute = shouldApplyPromptCache(request, context);
 	const reasoning = buildAnthropicCompatibleReasoningOptions(request, context);
 	const promptCache = hasPromptCacheRoute ? createEphemeralCacheControl() : {};
 
 	return {
 		...(target === "openai-compatible" ? { strictJsonSchema: false } : {}),
+		...(isLocalProvider ? { cache_prompt: true } : {}),
 		...buildCompatibleThinkingOptions({ request, context, suppressions }),
 		...(reasoning ? { reasoning } : {}),
 		...promptCache,

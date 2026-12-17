@@ -1,4 +1,5 @@
 import type {
+	GatewayModelCapability,
 	GatewayModelDefinition,
 	GatewayModelSelection,
 	GatewayProviderConfig,
@@ -9,6 +10,7 @@ import type {
 	GatewayResolvedModel,
 	GatewayResolvedProviderConfig,
 } from "@cline/shared";
+import { isLocalProviderId } from "./local-schema";
 
 interface ProviderRecord {
 	manifest: GatewayProviderManifest;
@@ -131,10 +133,30 @@ function createUnregisteredModel(
 	provider: GatewayProviderManifest,
 	modelId: string,
 ): GatewayModelDefinition {
+	const isLocal =
+		provider.metadata?.localProvider === true || isLocalProviderId(provider.id);
+	if (!isLocal) {
+		return {
+			id: modelId,
+			name: modelId,
+			providerId: provider.id,
+		};
+	}
+	const capabilities: GatewayModelCapability[] = ["tools"];
+	if (/gemma[-_ ]?4.*12b/i.test(modelId)) {
+		capabilities.push("images");
+	}
+	if (/bonsai.*2\.5.*27b|ternary[-_ ]?bonsai|qwen4[-_ ]?35b/i.test(modelId)) {
+		capabilities.push("reasoning");
+	}
 	return {
 		id: modelId,
 		name: modelId,
 		providerId: provider.id,
+		contextWindow: 32_768,
+		maxInputTokens: 32_768,
+		maxOutputTokens: 4_096,
+		capabilities,
 	};
 }
 

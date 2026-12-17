@@ -1394,7 +1394,10 @@ export function normalizeUsage(
 				"cacheReadTokens",
 				"cache_read_tokens",
 				"cache_read_input_tokens",
-			),
+			) ||
+			getNestedUsageValue(rawUsage, "timings", "cache_n") ||
+			getNestedUsageValue(usage, "timings", "cache_n") ||
+			getNestedUsageValue(providerUsage ?? {}, "timings", "cache_n"),
 		cacheWriteTokens:
 			getNestedUsageValue(usage, "inputTokens", "cacheWrite") ||
 			getNestedUsageValue(usage, "inputTokenDetails", "cacheWriteTokens") ||

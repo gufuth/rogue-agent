@@ -1918,6 +1918,18 @@ function ChatInputBarImpl({
 							</div>
 							<RulesLoadedChip workspaceRoot={workspaceRoot} />
 							<TokenUsageRing
+								kvCacheHitPct={
+									(summary.cacheReadTokens ?? 0) > 0 && summary.tokensIn > 0
+										? Math.min(
+												100,
+												Math.round(
+													((summary.cacheReadTokens ?? 0) /
+														Math.max(1, summary.tokensIn)) *
+														100,
+												),
+											)
+										: undefined
+								}
 								usage={{
 									contextWindow: modelContextWindow,
 									tokensIn: summary.tokensIn,

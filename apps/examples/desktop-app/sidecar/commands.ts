@@ -17,6 +17,7 @@ import {
 	unloadLocalProvider,
 } from "./local-providers";
 import { checkProviderKey } from "./provider-key-check";
+import { buildEscalationHandoff } from "./handoff-brief";
 import {
 	basename,
 	dirname,
@@ -3492,6 +3493,17 @@ export async function handleCommand(
 	}
 	if (command === "clear_browser_cache") {
 		return clearBrowserCache();
+	}
+	if (command === "build_escalation_handoff") {
+		return buildEscalationHandoff({
+			workspaceRoot:
+				typeof args?.workspaceRoot === "string" ? args.workspaceRoot : undefined,
+			goal: typeof args?.goal === "string" ? args.goal : undefined,
+			messages: Array.isArray(args?.messages)
+				? (args.messages as Array<{ role?: string; content?: unknown; text?: string }>)
+				: undefined,
+			maxChars: typeof args?.maxChars === "number" ? args.maxChars : undefined,
+		});
 	}
 	if (command === "get_global_settings") {
 		return telemetryView(readGlobalSettings());
