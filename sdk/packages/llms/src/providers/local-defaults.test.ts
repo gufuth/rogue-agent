@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { GatewayRegistry } from "./registry";
 import { buildCompatibleProviderOptions } from "./routing/generic-compatible";
+import {
+	createLocalTimingsMetadataExtractor,
+	withLocalProviderRequestTransforms,
+} from "./vendors/openai-compatible";
 
 describe("local provider unregistered defaults and KV cache prompt", () => {
 	it("populates 32K context and model capabilities for unregistered local models", async () => {
@@ -58,5 +62,34 @@ describe("local provider unregistered defaults and KV cache prompt", () => {
 			suppressions: {},
 		});
 		expect(opts.cache_prompt).toBe(true);
+	});
+
+	it("injects cache_prompt: true in local request bodies and extracts llama.cpp timings.cache_n", async () => {
+		const lmBody = withLocalProviderRequestTransforms("lmstudio", {
+			model: "google/gemma-4-12b-it",
+			messages: [],
+		});
+		expect(lmBody.cache_prompt).toBe(true);
+		expect(lmBody.ttl).toBe(600);
+
+		const strataBody = withLocalProviderRequestTransforms("strata", {
+			model: "qwen3.8-flash-next",
+			messages: [],
+		});
+		expect(strataBody.cache_prompt).toBe(true);
+
+		const extractor = createLocalTimingsMetadataExtractor("strata");
+		const nonStream = await extractor.extractMetadata({
+			parsedBody: { timings: { cache_n: 12_345 } },
+		});
+		expect(nonStream).toEqual({
+			strata: { usage: { cache_read_tokens: 12_345 }, timings: { cache_n: 12_345 } },
+		});
+
+		const streamExt = extractor.createStreamExtractor();
+		streamExt.processChunk({ choices: [], timings: { cache_n: 8_192 } });
+		expect(streamExt.buildMetadata()).toEqual({
+			strata: { usage: { cache_read_tokens: 8_192 }, timings: { cache_n: 8_192 } },
+		});
 	});
 });

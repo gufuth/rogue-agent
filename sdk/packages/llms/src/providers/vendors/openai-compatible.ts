@@ -250,6 +250,9 @@ export function withLocalProviderRequestTransforms(
 	options?: { localIdleTtlSeconds?: number },
 ): Record<string, unknown> {
 	let next = body;
+	if (next.cache_prompt === undefined) {
+		next = { ...next, cache_prompt: true };
+	}
 	if (providerId === "lmstudio") {
 		const ttl = options?.localIdleTtlSeconds ?? 600;
 		if (ttl > 0 && next.ttl === undefined) {
@@ -260,6 +263,49 @@ export function withLocalProviderRequestTransforms(
 		next = { ...next, reasoning_effort: "medium" };
 	}
 	return next;
+}
+
+function readTimingsCacheN(raw: unknown): number | undefined {
+	if (!raw || typeof raw !== "object") return undefined;
+	const timings = (raw as { timings?: unknown }).timings;
+	if (!timings || typeof timings !== "object") return undefined;
+	const cacheN = (timings as { cache_n?: unknown }).cache_n;
+	return typeof cacheN === "number" && Number.isFinite(cacheN) && cacheN > 0
+		? Math.floor(cacheN)
+		: undefined;
+}
+
+/**
+ * Extract llama.cpp / Strata top-level `timings.cache_n` into `providerMetadata`
+ * so `ai-sdk.ts` can surface KV-cache hit telemetry in `cacheReadTokens`.
+ */
+export function createLocalTimingsMetadataExtractor(providerId: string) {
+	const toMetadata = (cacheN: number | undefined) =>
+		cacheN !== undefined
+			? {
+					[providerId]: {
+						usage: { cache_read_tokens: cacheN },
+						timings: { cache_n: cacheN },
+					},
+				}
+			: undefined;
+
+	return {
+		extractMetadata: async ({ parsedBody }: { parsedBody: unknown }) =>
+			toMetadata(readTimingsCacheN(parsedBody)),
+		createStreamExtractor: () => {
+			let lastCacheN: number | undefined;
+			return {
+				processChunk: (parsedChunk: unknown) => {
+					const found = readTimingsCacheN(parsedChunk);
+					if (found !== undefined) {
+						lastCacheN = found;
+					}
+				},
+				buildMetadata: () => toMetadata(lastCacheN),
+			};
+		},
+	};
 }
 
 export async function createOpenAICompatibleProviderModule(
@@ -279,6 +325,11 @@ export async function createOpenAICompatibleProviderModule(
 				onResponseError,
 			})
 		: fetch;
+	const isLocal =
+		context.provider.id === "lmstudio" ||
+		context.provider.id === "strata" ||
+		context.provider.id === "ollama" ||
+		context.provider.metadata?.localProvider === true;
 	const provider = createOpenAICompatible({
 		name: context.provider.id,
 		apiKey,
@@ -286,6 +337,9 @@ export async function createOpenAICompatibleProviderModule(
 		...(config.headers ? { headers: config.headers } : {}),
 		...(providerFetch ? { fetch: providerFetch } : {}),
 		includeUsage: true,
+		...(isLocal
+			? { metadataExtractor: createLocalTimingsMetadataExtractor(context.provider.id) }
+			: {}),
 		transformRequestBody:
 			context.provider.id === "openrouter" && config.options?.openRouterRouting
 				? (body: Record<string, unknown>) =>
@@ -298,9 +352,7 @@ export async function createOpenAICompatibleProviderModule(
 							withToolCapableOpenRouterProviders(
 								withMaxCompletionTokensForReasoningModels(body),
 							)
-					: context.provider.id === "lmstudio" ||
-							context.provider.id === "strata" ||
-							context.provider.metadata?.localProvider === true
+					: isLocal
 						? (body: Record<string, unknown>) =>
 								withLocalProviderRequestTransforms(
 									context.provider.id,

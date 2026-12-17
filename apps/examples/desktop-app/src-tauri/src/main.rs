@@ -512,6 +512,12 @@ impl DesktopBackendState {
         if let Ok(mut endpoint_guard) = self.ws_endpoint.lock() {
             *endpoint_guard = None;
         }
+        #[cfg(windows)]
+        if let Ok(mut job_guard) = self.child_job.lock() {
+            if let Some(job) = job_guard.take() {
+                let _ = job.disarm_kill_on_close();
+            }
+        }
     }
 }
 
@@ -3652,6 +3658,13 @@ mod windows_process_tests {
         let my_pid = std::process::id();
         assert!(table.iter().any(|(pid, _)| *pid == my_pid));
         assert!(born.get(&my_pid).copied().unwrap_or(0) > 0);
+
+        let backend = DesktopBackendState::default();
+        if let Ok(mut guard) = backend.child_job.lock() {
+            *guard = Some(win32_proc::WindowsJobGuard::new().expect("job"));
+        }
+        backend.stop_keeping(&[]);
+        assert!(backend.is_shutting_down());
     }
 
     #[test]

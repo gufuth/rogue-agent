@@ -166,7 +166,19 @@ export function subscribeToDesktopActions(
 }
 
 let pendingApprovals = 0;
+const pendingApprovalsBySession = new Map<string, number>();
 let refreshTrayNow: (() => void) | null = null;
+
+function effectivePendingApprovals(): number {
+	if (pendingApprovalsBySession.size === 0) {
+		return pendingApprovals;
+	}
+	let total = 0;
+	for (const count of pendingApprovalsBySession.values()) {
+		total += count;
+	}
+	return Math.max(total, pendingApprovals);
+}
 
 /** Tool approvals waiting in the open session; pushed when the count changes. */
 export function setTrayPendingApprovals(count: number): void {
@@ -202,7 +214,7 @@ async function refreshDesktopTrayStatus(): Promise<void> {
 		await desktopClient.invoke("set_tray_status", {
 			hubHealthy: context.hub?.status === "connected",
 			runningSessions,
-			pendingApprovals,
+			pendingApprovals: effectivePendingApprovals(),
 		});
 	} catch {
 		// Tray status is best-effort and unavailable in the browser-only shell.
@@ -235,9 +247,52 @@ export function watchDesktopTrayStatus(): () => void {
 		"chat_session_status",
 		() => void refresh(),
 	);
+	const unsubscribeApprovalState = desktopClient.subscribe(
+		"tool_approval_state",
+		(payload) => {
+			if (!payload || typeof payload !== "object") return;
+			const record = payload as {
+				sessionId?: unknown;
+				environmentId?: unknown;
+				items?: unknown;
+			};
+			const sessionId =
+				typeof record.sessionId === "string" ? record.sessionId.trim() : "";
+			if (!sessionId) return;
+			const envId =
+				typeof record.environmentId === "string"
+					? record.environmentId.trim()
+					: "local";
+			const key = `${envId}:${sessionId}`;
+			const count = Array.isArray(record.items) ? record.items.length : 0;
+			if (count > 0) {
+				pendingApprovalsBySession.set(key, count);
+			} else {
+				pendingApprovalsBySession.delete(key);
+			}
+			void refresh();
+		},
+	);
 	const unsubscribeEnded = desktopClient.subscribe(
 		"chat_session_ended",
-		() => void refresh(),
+		(payload) => {
+			if (payload && typeof payload === "object") {
+				const record = payload as {
+					sessionId?: unknown;
+					environmentId?: unknown;
+				};
+				const sessionId =
+					typeof record.sessionId === "string" ? record.sessionId.trim() : "";
+				if (sessionId) {
+					const envId =
+						typeof record.environmentId === "string"
+							? record.environmentId.trim()
+							: "local";
+					pendingApprovalsBySession.delete(`${envId}:${sessionId}`);
+				}
+			}
+			void refresh();
+		},
 	);
 	const unsubscribeChatEvents = desktopClient.subscribe(
 		"chat_event",
@@ -259,7 +314,9 @@ export function watchDesktopTrayStatus(): () => void {
 	return () => {
 		stopped = true;
 		refreshTrayNow = null;
+		pendingApprovalsBySession.clear();
 		unsubscribeStatus();
+		unsubscribeApprovalState();
 		unsubscribeEnded();
 		unsubscribeChatEvents();
 		window.clearInterval(interval);

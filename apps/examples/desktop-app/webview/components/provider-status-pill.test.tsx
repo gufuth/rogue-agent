@@ -287,4 +287,31 @@ describe("ProviderStatusPill", () => {
 		});
 		expect(desktopClient.stopLocalProvider).toHaveBeenCalledWith("strata");
 	});
+
+	it("renders Copy handoff button on active local provider when messages exist", async () => {
+		const onCopyHandoffBrief = vi.fn();
+		await act(async () => {
+			root.render(
+				<ProviderStatusPill
+					canCopyHandoffBrief
+					modelId="google/gemma-4-12b-it"
+					onCopyHandoffBrief={onCopyHandoffBrief}
+					onSelectProvider={vi.fn()}
+					providerId="lmstudio"
+				/>,
+			);
+		});
+		const pill = container.querySelector('[data-testid="provider-status-pill"]');
+		await act(async () => {
+			pill?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		});
+		const btn = document.body.querySelector(
+			'[data-testid="copy-handoff-brief-button"]',
+		) as HTMLButtonElement | null;
+		expect(btn).toBeTruthy();
+		await act(async () => {
+			btn?.click();
+		});
+		expect(onCopyHandoffBrief).toHaveBeenCalledTimes(1);
+	});
 });

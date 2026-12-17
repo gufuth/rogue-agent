@@ -39,6 +39,8 @@ type ProviderStatusPillProps = {
 	onSelectProvider: (providerId: string, modelId?: string) => void;
 	onLocalContextWindow?: (contextLength: number | undefined) => void;
 	onOpenProviderSettings?: () => void;
+	onCopyHandoffBrief?: () => Promise<void> | void;
+	canCopyHandoffBrief?: boolean;
 	variant?: "header" | "composer";
 	disabled?: boolean;
 };
@@ -70,6 +72,8 @@ export function ProviderStatusPill({
 	onSelectProvider,
 	onLocalContextWindow,
 	onOpenProviderSettings,
+	onCopyHandoffBrief,
+	canCopyHandoffBrief = false,
 	variant = "header",
 	disabled = false,
 }: ProviderStatusPillProps) {
@@ -731,23 +735,38 @@ export function ProviderStatusPill({
 								</div>
 
 								{isActive ? (
-									<div className="mt-2 flex items-center justify-between border-t border-border/60 pt-1.5">
+									<div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-border/60 pt-1.5">
 										<span className="text-[10px] text-muted-foreground">
 											Auto: lean tools · clears idle memory
 										</span>
-										{localId === "lmstudio" ? (
-											<Button
-												className="h-6 gap-1 px-2 text-[11px]"
-												disabled={disabled || unloading}
-												onClick={() => void handleUnloadVram()}
-												size="sm"
-												type="button"
-												variant="secondary"
-											>
-												<Trash2 className="size-3" />
-												Free memory
-											</Button>
-										) : null}
+										<div className="flex items-center gap-1">
+											{onCopyHandoffBrief && canCopyHandoffBrief ? (
+												<Button
+													className="h-6 gap-1 px-2 text-[11px]"
+													data-testid="copy-handoff-brief-button"
+													onClick={() => void onCopyHandoffBrief()}
+													size="sm"
+													title="Copy a compact, secret-redacted brief of this local chat to continue in a cloud model"
+													type="button"
+													variant="secondary"
+												>
+													Copy handoff
+												</Button>
+											) : null}
+											{localId === "lmstudio" ? (
+												<Button
+													className="h-6 gap-1 px-2 text-[11px]"
+													disabled={disabled || unloading}
+													onClick={() => void handleUnloadVram()}
+													size="sm"
+													type="button"
+													variant="secondary"
+												>
+													<Trash2 className="size-3" />
+													Free memory
+												</Button>
+											) : null}
+										</div>
 									</div>
 								) : null}
 

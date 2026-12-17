@@ -3077,10 +3077,45 @@ function ChatThreadPane({
 		displayedStatus === "running" ||
 		displayedStatus === "stopping";
 	isComposerBusyRef.current = isComposerBusy;
+	const handleCopyHandoffBrief = useCallback(async () => {
+		try {
+			const res = await desktopClient.invoke<
+				| { blocked: true; reason: string }
+				| { blocked: false; brief: string; charCount: number; truncated: boolean }
+			>("build_escalation_handoff", {
+				workspaceRoot: (config.workspaceRoot || config.cwd || "").trim() || undefined,
+				goal: threadTitle,
+				messages: displayedMessages.map((m) => ({
+					role: m.role,
+					content: m.content,
+				})),
+			});
+			if (res.blocked) {
+				toast({
+					title: "Cloud handoff blocked",
+					description: res.reason,
+				});
+				return;
+			}
+			await navigator.clipboard.writeText(res.brief);
+			toast({
+				title: "Handoff brief copied",
+				description: `Copied ${res.charCount.toLocaleString()} chars (secrets redacted). Paste it into a cloud chat to continue.`,
+			});
+		} catch (error) {
+			toast({
+				title: "Could not build handoff brief",
+				description: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}, [config.cwd, config.workspaceRoot, displayedMessages, threadTitle]);
+
 	const memoizedProviderSwitcher = isCloudSession ? undefined : (
 		<ProviderStatusPill
+			canCopyHandoffBrief={displayedMessages.length > 0}
 			disabled={isComposerBusy}
 			modelId={config.model}
+			onCopyHandoffBrief={handleCopyHandoffBrief}
 			onLocalContextWindow={setLocalModelContextWindow}
 			onOpenProviderSettings={onOpenModelSettings}
 			onSelectProvider={handleProviderModelChange}

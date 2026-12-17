@@ -216,4 +216,54 @@ describe("desktop tray", () => {
 		await setMinimizeToTray(false);
 		expect(readMinimizeToTray()).toBe(false);
 	});
+
+	it("aggregates pending approvals across background sessions via tool_approval_state", async () => {
+		mocks.isTauriAvailable = true;
+		mocks.invoke.mockImplementation(async (command: string) =>
+			command === "get_process_context"
+				? { hub: { status: "connected" }, runningSessionCount: 1 }
+				: undefined,
+		);
+		const handlers = new Map<string, (payload: unknown) => void>();
+		mocks.subscribe.mockImplementation((event: string, fn: (payload: unknown) => void) => {
+			handlers.set(event, fn);
+			return () => {};
+		});
+
+		const { watchDesktopTrayStatus } = await importFresh();
+		const stopWatching = watchDesktopTrayStatus();
+
+		handlers.get("tool_approval_state")?.({
+			sessionId: "sess-a",
+			environmentId: "local",
+			items: [{ requestId: "r1" }, { requestId: "r2" }],
+		});
+		handlers.get("tool_approval_state")?.({
+			sessionId: "sess-b",
+			environmentId: "local",
+			items: [{ requestId: "r3" }],
+		});
+
+		await vi.waitFor(() =>
+			expect(mocks.invoke).toHaveBeenCalledWith("set_tray_status", {
+				hubHealthy: true,
+				runningSessions: 1,
+				pendingApprovals: 3,
+			}),
+		);
+
+		handlers.get("chat_session_ended")?.({
+			sessionId: "sess-a",
+			environmentId: "local",
+		});
+
+		await vi.waitFor(() =>
+			expect(mocks.invoke).toHaveBeenCalledWith("set_tray_status", {
+				hubHealthy: true,
+				runningSessions: 1,
+				pendingApprovals: 1,
+			}),
+		);
+		stopWatching();
+	});
 });
