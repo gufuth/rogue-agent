@@ -1,4 +1,4 @@
-import { cpSync, existsSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { $ } from "bun";
 import {
@@ -254,7 +254,13 @@ const main = async () => {
 	if (!skipRemoteClis) {
 		await buildRemoteClis();
 	} else {
-		await $`rm -rf ${REMOTE_CLI_DIR}/*`;
+		rmSync(REMOTE_CLI_DIR, { recursive: true, force: true });
+		mkdirSync(REMOTE_CLI_DIR, { recursive: true });
+		writeFileSync(
+			`${REMOTE_CLI_DIR}/README.txt`,
+			"Remote SSH helpers omitted in lean local Windows build.\n",
+			"utf8",
+		);
 	}
 };
 
