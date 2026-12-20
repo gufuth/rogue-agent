@@ -3077,7 +3077,7 @@ function ChatThreadPane({
 		displayedStatus === "running" ||
 		displayedStatus === "stopping";
 	isComposerBusyRef.current = isComposerBusy;
-	const handleCopyHandoffBrief = useCallback(async () => {
+	const handleCopyHandoffBrief = async () => {
 		try {
 			const res = await desktopClient.invoke<
 				| { blocked: true; reason: string }
@@ -3108,7 +3108,7 @@ function ChatThreadPane({
 				description: error instanceof Error ? error.message : String(error),
 			});
 		}
-	}, [config.cwd, config.workspaceRoot, displayedMessages, threadTitle]);
+	};
 
 	const memoizedProviderSwitcher = isCloudSession ? undefined : (
 		<ProviderStatusPill
