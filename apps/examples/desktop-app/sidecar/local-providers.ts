@@ -1,4 +1,4 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -54,6 +54,11 @@ let localGpuQueue: Promise<unknown> = Promise.resolve();
 const activeLaunchers = new Map<string, ReturnType<typeof spawn>>();
 const ownedLocalProviders = new Set<string>();
 let strataIdleTimer: NodeJS.Timeout | undefined;
+let strataBusyChecker: (() => boolean) | undefined;
+
+export function setStrataBusyChecker(checker: (() => boolean) | undefined): void {
+	strataBusyChecker = checker;
+}
 
 function enqueueProviderOp<T>(_providerId: string, fn: () => Promise<T>): Promise<T> {
 	const next = localGpuQueue.then(fn, fn);
@@ -74,9 +79,12 @@ export function touchOwnedLocalProviderActivity(providerId: string): void {
 	}
 	strataIdleTimer = setTimeout(() => {
 		strataIdleTimer = undefined;
-		if (ownedLocalProviders.has("strata")) {
-			void stopLocalProvider({ providerId: "strata" }).catch(() => undefined);
+		if (!ownedLocalProviders.has("strata")) return;
+		if (strataBusyChecker?.()) {
+			touchOwnedLocalProviderActivity("strata");
+			return;
 		}
+		void stopLocalProvider({ providerId: "strata" }).catch(() => undefined);
 	}, STRATA_IDLE_UNLOAD_MS);
 	strataIdleTimer.unref?.();
 }
@@ -621,10 +629,21 @@ export async function startLocalProvider(input: {
 					touchOwnedLocalProviderActivity("strata");
 					return { ok: true, ...finalHealth };
 				}
-				try {
-					child.kill();
-				} catch {
-					// ignore
+				if (process.platform === "win32" && child.pid) {
+					try {
+						spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+							stdio: "ignore",
+							windowsHide: true,
+						});
+					} catch {
+						// ignore
+					}
+				} else {
+					try {
+						child.kill();
+					} catch {
+						// ignore
+					}
 				}
 				return {
 					ok: false,

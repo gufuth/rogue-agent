@@ -1398,6 +1398,9 @@ function ChatThreadPane({
 	const [localModelContextWindow, setLocalModelContextWindow] = useState<
 		number | undefined
 	>(undefined);
+	const [providerCredentials, setProviderCredentials] = useState<
+		Record<string, { apiKey: string; auth?: ProviderAuthInfo }>
+	>(() => readProviderCatalogSnapshot()?.credentials ?? {});
 	const routing = useRoutingEngine({
 		sessionId,
 		status,
@@ -1414,6 +1417,7 @@ function ChatThreadPane({
 		estimatedCostUsd: summary.estimatedCostUsd,
 		hydrating: isHydratingSession,
 		setConfig,
+		providerCredentials,
 		sendPrompt,
 		abort,
 		userStopGeneration,
@@ -1547,9 +1551,6 @@ function ChatThreadPane({
 		gitBranch !== "no-git"
 			? "worktree"
 			: "local";
-	const [providerCredentials, setProviderCredentials] = useState<
-		Record<string, { apiKey: string; auth?: ProviderAuthInfo }>
-	>(() => readProviderCatalogSnapshot()?.credentials ?? {});
 	const [providerModelContextWindows, setProviderModelContextWindows] =
 		useState<Record<string, Record<string, number>>>(
 			() => readProviderCatalogSnapshot()?.contextWindows ?? {},

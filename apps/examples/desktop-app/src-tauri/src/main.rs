@@ -551,10 +551,13 @@ impl DesktopBackendState {
         let tree: Vec<u32> = if marker.hub_pid == 0 || marker.hub_pid == own {
             Vec::new()
         } else {
-            close_guard::descendants(table, marker.hub_pid)
-                .into_iter()
-                .filter(|pid| *pid != own)
-                .collect()
+            let mut pids = vec![marker.hub_pid];
+            pids.extend(
+                close_guard::descendants(table, marker.hub_pid)
+                    .into_iter()
+                    .filter(|pid| *pid != own && *pid != marker.hub_pid),
+            );
+            pids
         };
         Some(HubStopPlan {
             cli,

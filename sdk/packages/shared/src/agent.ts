@@ -216,6 +216,11 @@ export interface AgentToolContext {
 	emitEvent?: (name: string, payload?: unknown) => void;
 }
 
+export type PreRetryVerdict<TOutput = unknown> =
+	| { action: "retry" }
+	| { action: "reconciled"; output: TOutput }
+	| { action: "fail"; error?: string };
+
 export interface AgentTool<TInput = unknown, TOutput = unknown>
 	extends AgentToolDefinition {
 	/** Override the runtime execution mode. Adjacent parallel calls may overlap; sequential calls form ordering boundaries. */
@@ -223,6 +228,12 @@ export interface AgentTool<TInput = unknown, TOutput = unknown>
 	timeoutMs?: number;
 	retryable?: boolean;
 	maxRetries?: number;
+	/** Optional state check run before retrying or failing after a transient error/timeout. */
+	verifyBeforeRetry?: (
+		input: TInput,
+		errorMessage: string,
+		context: AgentToolContext,
+	) => Promise<PreRetryVerdict<TOutput>>;
 	execute: (
 		input: TInput,
 		context: AgentToolContext,

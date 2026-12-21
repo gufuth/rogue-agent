@@ -2956,7 +2956,7 @@ export function useChatSession(environmentId: string) {
 	// status heal in place. A locally driven turn keeps chunks flowing, so
 	// the quiet-window guard keeps this fallback out of the way there.
 	useEffect(() => {
-		if (!sessionId || hydratedHistorySessionId !== sessionId) {
+		if (!sessionId) {
 			return;
 		}
 		if (!BUSY_STATUSES.has(status)) {
@@ -3875,7 +3875,7 @@ export function useChatSession(environmentId: string) {
 					withdrawPrompt();
 					if (!shouldQueue && turnEpochRef.current === turnEpochAtDispatch) {
 						turnSettledEpochRef.current = turnEpochRef.current;
-						setStatus(status);
+						setStatus((prev) => (prev === "running" ? "running" : "idle"));
 					}
 					return true;
 				}
@@ -4401,6 +4401,7 @@ export function useChatSession(environmentId: string) {
 				if (!failureOwnerCurrent()) {
 					replySuperseded = true;
 				} else {
+					promptTaken = withdrawPrompt();
 					setErrorState(errorMessage(err), activeSessionId);
 				}
 			} finally {

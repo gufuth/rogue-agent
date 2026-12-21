@@ -36,6 +36,7 @@ import {
 	type AdvisorOption,
 	getEscalationOptions,
 	lookupModelGuide,
+	matchLiveLocalModelId,
 } from "@/lib/model-advisor";
 import { classifyRoutingError, describeErrorKind } from "@/lib/routing/error-taxonomy";
 import {
@@ -104,6 +105,10 @@ type Params = {
 	 */
 	hydrating?: boolean;
 	setConfig: Dispatch<SetStateAction<ChatSessionConfig>>;
+	providerCredentials?: Record<
+		string,
+		{ apiKey: string; auth?: ChatSessionConfig["providerAuth"] }
+	>;
 	sendPrompt: (prompt: string) => Promise<boolean>;
 	abort: () => Promise<void>;
 	/**
@@ -225,6 +230,7 @@ export function useRoutingEngine(params: Params) {
 		/** Wave 15 (B2): the chat the takeover started in. */
 		sessionId: string;
 	} | null>(null);
+	const takeoverGenRef = useRef(0);
 	// Wave 15 (B5): a handoff the runtime did not accept, kept until it is sent.
 	const unsentHandoffRef = useRef<{ prompt: string; sessionId: string } | null>(
 		null,
@@ -480,6 +486,12 @@ export function useRoutingEngine(params: Params) {
 		) => {
 			const p = paramsRef.current;
 			if (!p.sessionId) return false;
+			const originSessionId = p.sessionId;
+			const takeoverGen = ++takeoverGenRef.current;
+			const isStale = (stopGen: number) =>
+				takeoverGen !== takeoverGenRef.current ||
+				paramsRef.current.sessionId !== originSessionId ||
+				userStopGenRef.current !== stopGen;
 			const from = currentRef.current;
 			const nextProfileId =
 				option.providerId === OPENROUTER_PROVIDER_ID
@@ -495,39 +507,92 @@ export function useRoutingEngine(params: Params) {
 			if (BUSY.has(p.status)) {
 				internalAbortRef.current = true;
 				await p.abort();
+				if (isStale(stopGenerationAtSchedule)) {
+					internalAbortRef.current = false;
+					return false;
+				}
+				if (BUSY.has(paramsRef.current.status)) {
+					internalAbortRef.current = false;
+					setBanner({
+						kind: "failure",
+						headline:
+							"Could not stop the current turn to switch models. Wait for it to finish or press Stop, then try again.",
+						retry: null,
+						candidates: [],
+					});
+					return false;
+				}
 			}
-			if (userStopGenRef.current !== stopGenerationAtSchedule) {
+			if (isStale(stopGenerationAtSchedule)) {
 				internalAbortRef.current = false;
 				return false;
 			}
 			if (from.providerId === "lmstudio" && option.providerId !== "lmstudio") {
-				void desktopClient.unloadLocalProvider("lmstudio").catch(() => undefined);
+				await desktopClient.unloadLocalProvider("lmstudio").catch(() => undefined);
 			} else if (from.providerId === "strata" && option.providerId !== "strata") {
-				void desktopClient.stopLocalProvider("strata").catch(() => undefined);
+				await desktopClient.stopLocalProvider("strata").catch(() => undefined);
 			}
-			const guide = lookupModelGuide(option.providerId, option.modelId);
+			if (isStale(stopGenerationAtSchedule)) {
+				internalAbortRef.current = false;
+				return false;
+			}
+			let resolvedModelId = option.modelId;
+			let resolvedBaseUrl =
+				option.baseUrl ??
+				(option.providerId === "lmstudio" || option.providerId === "strata"
+					? LOCAL_PROVIDER_DEFAULTS[option.providerId].baseUrl
+					: undefined);
+			if (option.providerId === "lmstudio" || option.providerId === "strata") {
+				const startRes = await desktopClient
+					.startLocalProvider(option.providerId)
+					.catch(() => null);
+				if (isStale(stopGenerationAtSchedule)) {
+					internalAbortRef.current = false;
+					return false;
+				}
+				if (!startRes?.ok || !startRes?.online) {
+					internalAbortRef.current = false;
+					setBanner({
+						kind: "failure",
+						headline: `Could not start ${option.displayName}. Check that your local server is available and try again.`,
+						retry: null,
+						candidates: [],
+					});
+					return false;
+				}
+				if (startRes.baseUrl) resolvedBaseUrl = startRes.baseUrl;
+				if (startRes.models?.length) {
+					resolvedModelId =
+						matchLiveLocalModelId(option.modelId, startRes.models) ??
+						startRes.models.find((m) => m.loaded)?.id ??
+						startRes.models[0]?.id ??
+						option.modelId;
+				}
+			}
+			const resolvedTo: ModelRef = { ...to, modelId: resolvedModelId };
+			const guide = lookupModelGuide(option.providerId, resolvedModelId);
 			const prompt = renderHandoffPrompt(
 				buildHandoffPackage({
 					messages: toHandoffMessages(),
 					from,
-					to,
+					to: resolvedTo,
 					reason,
-					workspaceRoot: p.config.workspaceRoot,
-					cwd: p.config.cwd,
+					workspaceRoot: paramsRef.current.config.workspaceRoot,
+					cwd: paramsRef.current.config.cwd,
 					authority: {
-						autoApproveTools: Boolean(p.config.autoApproveTools),
-						mode: p.config.mode,
+						autoApproveTools: Boolean(paramsRef.current.config.autoApproveTools),
+						mode: paramsRef.current.config.mode,
 					},
 					targetAcceptsImages: guide?.supportsImages,
 				}),
 			);
-			controller.recordUserSwitch(p.sessionId, from, to);
+			controller.recordUserSwitch(originSessionId, from, resolvedTo);
 			refreshEvents();
 			pendingSendRef.current = {
 				prompt,
-				model: option.modelId,
+				model: resolvedModelId,
 				stopGeneration: stopGenerationAtSchedule,
-				sessionId: p.sessionId,
+				sessionId: originSessionId,
 			};
 			setBanner({
 				kind: "info",
@@ -535,16 +600,14 @@ export function useRoutingEngine(params: Params) {
 				retry: null,
 				candidates: [],
 			});
-			const nextBaseUrl =
-				option.baseUrl ??
-				(option.providerId === "lmstudio" || option.providerId === "strata"
-					? LOCAL_PROVIDER_DEFAULTS[option.providerId].baseUrl
-					: undefined);
-			p.setConfig((prev) => ({
+			const creds = paramsRef.current.providerCredentials?.[option.providerId];
+			paramsRef.current.setConfig((prev) => ({
 				...prev,
 				provider: option.providerId,
-				baseUrl: nextBaseUrl,
-				model: option.modelId,
+				baseUrl: resolvedBaseUrl,
+				model: resolvedModelId,
+				apiKey: creds ? creds.apiKey : "",
+				providerAuth: creds ? creds.auth : undefined,
 			}));
 			return true;
 		},
@@ -588,7 +651,21 @@ export function useRoutingEngine(params: Params) {
 					candidates: [],
 				});
 			},
-			() => undefined,
+			() => {
+				const kept = unsentHandoffRef.current;
+				if (!kept || kept.prompt !== pending.prompt) return;
+				if (paramsRef.current.sessionId !== kept.sessionId) {
+					unsentHandoffRef.current = null;
+					return;
+				}
+				setBanner({
+					kind: "failure",
+					headline:
+						"Switching models did not go through. Your task is unchanged. Try again to send it to the new model.",
+					retry: { delayMs: 0 },
+					candidates: [],
+				});
+			},
 		);
 	}, [config.model, sendPrompt, spendGateBlocks, status]);
 
@@ -644,6 +721,7 @@ export function useRoutingEngine(params: Params) {
 	// pending automatic resend is dropped too: the user already moved on.
 	useEffect(() => {
 		if (status !== "running") return;
+		if (internalAbortRef.current || pendingSendRef.current) return;
 		clearRetryTimer();
 		setBanner((b) =>
 			b && (b.kind === "failure" || b.kind === "info" || b.kind === "declined")

@@ -592,10 +592,32 @@ export function createBrowserExecutor(
 					if (e instanceof WebSafetyError) throw new Error(e.message);
 					throw e;
 				}
+				let beforeHref = "";
+				try {
+					beforeHref = await evalJs<string>(session, "location.href");
+				} catch {
+					// Ignore pre-navigation URL probe
+				}
 				const nav = await session.send<{ errorText?: string }>("Page.navigate", {
 					url: url.toString(),
 				});
 				if (nav.errorText) {
+					// Check current URL before failing: only reconcile if navigation actually moved to the target URL.
+					try {
+						const currentHref = await evalJs<string>(session, "location.href");
+						const cur = new URL(currentHref);
+						if (
+							currentHref !== beforeHref &&
+							cur.origin === url.origin &&
+							cur.pathname === url.pathname &&
+							cur.search === url.search
+						) {
+							await settle(session);
+							return snapshot(session, context);
+						}
+					} catch {
+						// Ignore state probe failure
+					}
 					throw new Error(
 						nav.errorText === "net::ERR_BLOCKED_BY_CLIENT"
 							? "Blocked: that address is private, local or not allowed."
@@ -617,13 +639,25 @@ export function createBrowserExecutor(
 				);
 				if (!hit) throw new Error(`No element with ref ${input.ref}. Take a new snapshot first.`);
 				for (const type of ["mouseMoved", "mousePressed", "mouseReleased"] as const) {
-					await session.send("Input.dispatchMouseEvent", {
-						type,
-						x: hit.x,
-						y: hit.y,
-						button: type === "mouseMoved" ? "none" : "left",
-						clickCount: type === "mouseMoved" ? 0 : 1,
-					});
+					try {
+						await session.send("Input.dispatchMouseEvent", {
+							type,
+							x: hit.x,
+							y: hit.y,
+							button: type === "mouseMoved" ? "none" : "left",
+							clickCount: type === "mouseMoved" ? 0 : 1,
+						});
+					} catch (err) {
+						// Never double-click: report current page state so the caller sees if click landed.
+						let stateNote = "";
+						try {
+							const info = await evalJs<string>(session, "location.href + ' | ' + document.title");
+							stateNote = ` (current page: ${info})`;
+						} catch {
+							// Ignore
+						}
+						throw new Error(`${err instanceof Error ? err.message : String(err)}${stateNote}`);
+					}
 				}
 				await settle(session);
 				return snapshot(session, context);

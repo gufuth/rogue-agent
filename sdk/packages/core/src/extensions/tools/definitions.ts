@@ -15,7 +15,10 @@ import {
 	validateWithZod,
 	zodToJsonSchema,
 } from "@cline/shared";
+import fs from "node:fs/promises";
+import path from "node:path";
 import { captureRunCommandsTimeout } from "../../services/telemetry/core-events";
+import { getDefaultFileJournal } from "../../services/file-journal/journal";
 import { CommandExitError, CommandTerminationError } from "./executors/bash";
 import {
 	MAX_COMMAND_OUTPUT_CHARS,
@@ -765,6 +768,47 @@ export function createApplyPatchTool(
 		timeoutMs,
 		retryable: false,
 		maxRetries: 0,
+		verifyBeforeRetry: async (input, _errorMessage, context) => {
+			const sid = context.sessionId || context.conversationId;
+			if (!sid || !context.toolCallId) {
+				return { action: "fail" };
+			}
+			const validate = validateWithZod(ApplyPatchInputUnionSchema, input);
+			const patchText = typeof validate === "string" ? validate : validate.input;
+			const expectedFiles = [
+				...patchText.matchAll(/^\*\*\*\s+(?:Update|Add)\s+File:\s+(.+)$/gm),
+			]
+				.map((m) => m[1]?.trim())
+				.filter((p): p is string => Boolean(p));
+			if (expectedFiles.length === 0) {
+				return { action: "fail" };
+			}
+			try {
+				const entries = await getDefaultFileJournal()?.list(sid);
+				if (!entries) return { action: "fail" };
+				const appliedForCall = entries.filter(
+					(entry) =>
+						entry.toolCallId === context.toolCallId &&
+						entry.status === "applied",
+				);
+				const norm = (p: string) =>
+					path.resolve(cwd, p).replace(/\\/g, "/").toLowerCase();
+				const appliedSet = new Set(appliedForCall.map((e) => norm(e.path)));
+				if (expectedFiles.every((f) => appliedSet.has(norm(f)))) {
+					return {
+						action: "reconciled",
+						output: {
+							query: "apply_patch",
+							result: "Verified in file journal: all patch files already applied.",
+							success: true,
+						},
+					};
+				}
+			} catch {
+				// Ignore journal read errors and preserve original error
+			}
+			return { action: "fail" };
+		},
 		execute: async (input, context) => {
 			const validate = validateWithZod(ApplyPatchInputUnionSchema, input);
 			const patchInput =
@@ -819,6 +863,37 @@ export function createEditorTool(
 		timeoutMs,
 		retryable: false, // Editing operations are stateful and should not auto-retry
 		maxRetries: 0,
+		verifyBeforeRetry: async (input) => {
+			const validatedInput = validateWithZod(EditFileInputSchema, input);
+			if (!validatedInput.old_text) {
+				// insert_line / create without old_text cannot safely prove idempotency via substring check.
+				return { action: "fail" };
+			}
+			const operation = validatedInput.insert_line == null ? "edit" : "insert";
+			const query = `${operation}:${validatedInput.path}`;
+			const normEol = (s: string) => s.replace(/\r\n/g, "\n");
+			try {
+				const resolved = path.resolve(cwd, validatedInput.path);
+				const onDisk = normEol(await fs.readFile(resolved, "utf-8"));
+				const normNew = normEol(validatedInput.new_text);
+				const normOld = normEol(validatedInput.old_text);
+				const hasNewText = normNew.length > 0 && onDisk.includes(normNew);
+				const oldGone = normOld === normNew || !onDisk.includes(normOld);
+				if (hasNewText && oldGone) {
+					return {
+						action: "reconciled",
+						output: {
+							query,
+							result: `Verified on disk: edit already applied to ${validatedInput.path}.`,
+							success: true,
+						},
+					};
+				}
+			} catch {
+				// File missing or unreadable; keep original error
+			}
+			return { action: "fail" };
+		},
 		execute: async (input, context) => {
 			const validatedInput = validateWithZod(EditFileInputSchema, input);
 			const operation = validatedInput.insert_line == null ? "edit" : "insert";
@@ -870,8 +945,8 @@ export function createSkillsTool(
 	const timeoutMs = config.skillsTimeoutMs ?? 15000;
 
 	const baseDescription =
-		"Execute a skill within the main conversation. " +
-		"When users ask you to perform tasks, check if any available skills match. " +
+		"Load, inspect, or execute a skill within the main conversation. " +
+		"When users ask you to perform tasks, or ask to look at, explain, check, or summarize a skill, ALWAYS call this tool—never hunt the filesystem for skill folders. " +
 		"When users reference a slash command, invoke it with this tool. " +
 		'Input: `skill` (required) and optional `args`. Example: `skill: "pdf"`, `skill: "commit", args: "-m \\"Fix bug\\""`, `skill: "review-pr", args: "123"`, `skill: "ms-office-suite:pdf"`. ' +
 		"When a skill matches the user's request, invoking this tool is a blocking requirement before any other response. " +
@@ -900,13 +975,25 @@ export function createSkillsTool(
 
 	Object.defineProperty(tool, "description", {
 		get() {
-			const skills = executor.configuredSkills
-				?.filter((s) => !s.disabled)
-				.map((s) => (s.id.includes(":") ? s.id : s.name));
-			if (skills && skills.length > 0) {
-				return `${baseDescription} Available skills: ${skills.join(", ")}.`;
+			const enabled = executor.configuredSkills?.filter((s) => !s.disabled) ?? [];
+			if (enabled.length === 0) {
+				return baseDescription;
 			}
-			return baseDescription;
+			const MAX_SKILLS_LIST_CHARS = 2800;
+			let usedChars = 0;
+			const entries = enabled.map((s) => {
+				const id = s.id.includes(":") ? s.id : s.name;
+				const rawDesc = (s.description ?? "").replace(/\s+/g, " ").trim();
+				const shortDesc = rawDesc.length > 85 ? `${rawDesc.slice(0, 82)}...` : rawDesc;
+				const withDesc = shortDesc ? `${id} (${shortDesc})` : id;
+				if (usedChars + withDesc.length + 2 <= MAX_SKILLS_LIST_CHARS) {
+					usedChars += withDesc.length + 2;
+					return withDesc;
+				}
+				usedChars += id.length + 2;
+				return id;
+			});
+			return `${baseDescription} Available skills: ${entries.join("; ")}.`;
 		},
 		enumerable: true,
 		configurable: true,

@@ -1200,6 +1200,37 @@ export class SessionRuntime {
 					if (spilled.spilled) {
 						result = { ...result, output: spilled.text };
 					}
+				} else if (result.output && typeof result.output === "object") {
+					const spillEntry = (entry: unknown, suffix: string): unknown => {
+						if (!entry || typeof entry !== "object") return entry;
+						const rec = entry as Record<string, unknown>;
+						if (typeof rec.result === "string" && rec.result.length > 6_000) {
+							const spilled = this.toolResultCache.spillLargeResult(
+								`${ctx.toolCall.toolCallId}${suffix}`,
+								rec.result,
+							);
+							if (spilled.spilled) {
+								return { ...rec, result: spilled.text };
+							}
+						}
+						return entry;
+					};
+					if (Array.isArray(result.output)) {
+						let changed = false;
+						const nextArr = result.output.map((item, idx) => {
+							const next = spillEntry(item, `_${idx}`);
+							if (next !== item) changed = true;
+							return next;
+						});
+						if (changed) {
+							result = { ...result, output: nextArr };
+						}
+					} else {
+						const nextObj = spillEntry(result.output, "");
+						if (nextObj !== result.output) {
+							result = { ...result, output: nextObj };
+						}
+					}
 				}
 				return result !== (control?.result ?? ctx.result)
 					? { ...control, result }

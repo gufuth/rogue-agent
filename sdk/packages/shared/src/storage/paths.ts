@@ -538,13 +538,14 @@ export function resolveWorkspaceRulesConfigPaths(
  * tab.
  */
 export function resolveGlobalRulesConfigPaths(): string[] {
+	const isolateAgents = process.env.ROGUE_ISOLATE_AGENTS === "1";
 	return dedupePaths([
 		join(resolveClineDir(), RULES_CONFIG_DIRECTORY_NAME),
 		// The VS Code Rules tab resolves Documents via `xdg-user-dir DOCUMENTS`,
 		// which prints bare $HOME when unconfigured (WSL/headless), putting
 		// global rules at ~/Cline/Rules instead of ~/Documents/Cline/Rules
 		// (cline/cline#13542).
-		resolveDocumentsExtensionPath("Rules"),
+		...(isolateAgents ? [] : [resolveDocumentsExtensionPath("Rules")]),
 	]);
 }
 
@@ -569,11 +570,12 @@ export function resolveRulesConfigSearchPaths(
 export function resolveWorkflowsConfigSearchPaths(
 	workspacePath?: string,
 ): string[] {
+	const isolateAgents = process.env.ROGUE_ISOLATE_AGENTS === "1";
 	return dedupePaths([
 		workspacePath
 			? join(workspacePath, ".clinerules", WORKFLOWS_CONFIG_DIRECTORY_NAME)
 			: "",
-		resolveDocumentsExtensionPath("Workflows"),
+		...(isolateAgents ? [] : [resolveDocumentsExtensionPath("Workflows")]),
 		join(resolveClineDir(), WORKFLOWS_CONFIG_DIRECTORY_NAME),
 		workspacePath
 			? join(workspacePath, ".cline", WORKFLOWS_CONFIG_DIRECTORY_NAME)
@@ -584,10 +586,11 @@ export function resolveWorkflowsConfigSearchPaths(
 export function resolvePluginConfigSearchPaths(
 	workspacePath?: string,
 ): string[] {
+	const isolateAgents = process.env.ROGUE_ISOLATE_AGENTS === "1";
 	return dedupePaths([
 		workspacePath ? join(workspacePath, ".cline", PLUGINS_DIRECTORY_NAME) : "",
 		join(resolveClineDir(), PLUGINS_DIRECTORY_NAME),
-		resolveDocumentsExtensionPath("Plugins"),
+		...(isolateAgents ? [] : [resolveDocumentsExtensionPath("Plugins")]),
 	]);
 }
 

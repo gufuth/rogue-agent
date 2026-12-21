@@ -2881,7 +2881,13 @@ export async function handleCommand(
 				row?.messagesPath,
 				typeof manifest?.messages_path === "string" ? manifest.messages_path : null,
 			]);
-			for (const path of [sessionLogPath(sessionId)]) {
+			const safeSession =
+				sessionId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) || "session";
+			for (const path of [
+				sessionLogPath(sessionId),
+				join(resolveClineDataDir(), "file-changes", sessionId),
+				join(resolveClineDataDir(), "cache", safeSession),
+			]) {
 				if (removePathIfExists(path, { recursive: true })) {
 					deleted = true;
 				}

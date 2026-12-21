@@ -63,7 +63,7 @@ export class ToolResultCache {
 		const head = text.slice(0, edgeChars);
 		const tail = text.slice(-edgeChars);
 		const omitted = text.length - edgeChars * 2;
-		const summary = `${head}\n\n... [${omitted.toLocaleString("en-US")} chars saved to ${filePath} — use read_file if you need more] ...\n\n${tail}`;
+		const summary = `${head}\n\n... [${omitted.toLocaleString("en-US")} chars saved to ${filePath} — use read_files if you need more] ...\n\n${tail}`;
 		return { spilled: true, text: summary, path: filePath };
 	}
 

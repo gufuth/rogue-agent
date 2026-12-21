@@ -55,7 +55,7 @@ describe("default skills tool", () => {
 		expect(toolsWithExecutor.map((tool) => tool.name)).toContain("skills");
 	});
 
-	it("includes configured skill names in description", () => {
+	it("includes configured skill names and compact descriptions in description", () => {
 		const executor = createMockSkillsExecutor(
 			async () => "ok",
 			[
@@ -70,8 +70,26 @@ describe("default skills tool", () => {
 			],
 		);
 		const tool = createSkillsTool(executor);
-		expect(tool.description).toContain("Available skills: commit, review-pr.");
+		expect(tool.description).toContain(
+			"Available skills: commit; review-pr (Review a PR).",
+		);
 		expect(tool.description).not.toContain("disabled-skill");
+	});
+
+	it("caps skill descriptions to stay compact for 32K local models", () => {
+		const manySkills = Array.from({ length: 60 }, (_, idx) => ({
+			id: `skill-${idx}`,
+			name: `skill-${idx}`,
+			description: "A".repeat(120),
+			disabled: false,
+		}));
+		const tool = createSkillsTool(
+			createMockSkillsExecutor(async () => "ok", manySkills),
+		);
+		expect(tool.description.length).toBeLessThan(3900);
+		expect(tool.description).toContain("skill-0 (");
+		expect(tool.description).toContain("skill-59");
+		expect(tool.description).not.toContain("skill-59 (");
 	});
 
 	it("omits skill list from description when no skills are configured", () => {

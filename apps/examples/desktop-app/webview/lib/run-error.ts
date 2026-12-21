@@ -96,6 +96,11 @@ const PLAIN_FAILURES: Array<{ test: RegExp; plain: string }> = [
 			"The model provider had a problem on its side. Try again in a moment, or pick another model.",
 	},
 	{
+		test: /exceeded maxIterations\s*\(\d+\)/i,
+		plain:
+			'Hit the step safety limit for this run. Send "continue" to pick up where it stopped, or switch to a cloud model for bigger tasks.',
+	},
+	{
 		test: /context.{0,20}(length|window|limit)|maximum context|too many tokens|prompt is too long/i,
 		plain:
 			"This chat reached the model's context limit. Compact the chat or switch to a model with a larger window, then try again.",

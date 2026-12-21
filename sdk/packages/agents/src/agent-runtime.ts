@@ -60,6 +60,14 @@ import {
 	UNBACKED_ACTION_CLAIM_NUDGE,
 } from "./unbacked-action-claim";
 import {
+	createRunEvidenceLedger,
+	evaluateCompletionEvidence,
+	extractReadPaths,
+	isToolOutputFailure,
+	recordToolEvidence,
+	type RunEvidenceLedger,
+} from "./completion-evidence";
+import {
 	LOCAL_REASONING_ABORT_MS,
 	LOCAL_REASONING_ABORT_TOKENS,
 	REASONING_RUNAWAY_MS,
@@ -670,6 +678,12 @@ export class AgentRuntime {
 	/** Rogue Agent: one corrective nudge per run for a tool call written as text. */
 	private plainTextToolCallNudged = false;
 	private unbackedClaimNudged = false;
+	private evidenceCheckNudged = false;
+	private evidenceLedger: RunEvidenceLedger = createRunEvidenceLedger();
+	private maxIterationsWrapUpNudged = false;
+	private bingeReadNudged = false;
+	private isLocalRun = false;
+	private fileReadCounts = new Map<string, number>();
 	private toolCallsThisRun = 0;
 	private readonly toolLoopGuard = new ToolLoopGuard();
 	private initialization?: Promise<void>;
@@ -918,6 +932,15 @@ export class AgentRuntime {
 		this.state.lastRequestInputTokens = 0;
 		this.pendingHookContexts = [];
 		this.maxTokensRecoveryCount = 0;
+		this.plainTextToolCallNudged = false;
+		this.unbackedClaimNudged = false;
+		this.evidenceCheckNudged = false;
+		this.evidenceLedger = createRunEvidenceLedger();
+		this.maxIterationsWrapUpNudged = false;
+		this.bingeReadNudged = false;
+		this.isLocalRun = false;
+		this.fileReadCounts.clear();
+		this.toolCallsThisRun = 0;
 		this.cutOffToolCallStreak = 0;
 		this.maxTokensRecoveryAttempted = false;
 		this.plainTextToolCallNudged = false;
@@ -954,6 +977,7 @@ export class AgentRuntime {
 				providerKey === "lmstudio" ||
 				providerKey === "strata" ||
 				providerKey === "ollama";
+			this.isLocalRun = isLocalProvider;
 			const effectiveMaxIterations =
 				this.config.maxIterations ??
 				(isLocalProvider ? (this.config.parentAgentId ? 15 : 30) : undefined);
@@ -1114,6 +1138,15 @@ export class AgentRuntime {
 					if (await this.recoverFromUnbackedActionClaim(finalAssistantMessage, finishReason)) {
 						continue;
 					}
+					if (
+						await this.verifyCompletionEvidence(
+							finalAssistantMessage,
+							finishReason,
+							effectiveMaxIterations,
+						)
+					) {
+						continue;
+					}
 					const completionReminderMessages =
 						this.getCompletionReminderMessages();
 					if (completionReminderMessages.length > 0) {
@@ -1180,6 +1213,123 @@ export class AgentRuntime {
 					continue;
 				}
 
+				if (
+					effectiveMaxIterations !== undefined &&
+					effectiveMaxIterations >= 4 &&
+					this.state.iteration >= effectiveMaxIterations &&
+					toolCalls.length > 0
+				) {
+					const stepStopMessages: AgentMessage[] = toolCalls.map((call) => ({
+						id: createUID("msg"),
+						role: "tool",
+						createdAt: Date.now(),
+						content: [
+							{
+								type: "tool-result",
+								toolCallId: call.toolCallId,
+								toolName: call.toolName,
+								output:
+									"Step limit reached. Do not call any more tools; give the user a clear, plain-English summary of what you found so far.",
+								isError: true,
+							},
+						],
+					}));
+					this.state.pendingToolCalls = [];
+					for (const toolMessage of stepStopMessages) {
+						this.state.messages.push(toolMessage);
+						await this.emit({
+							type: "message-added",
+							snapshot: this.snapshot(),
+							message: toolMessage,
+						});
+					}
+					await this.emit({
+						type: "turn-finished",
+						snapshot: this.snapshot(),
+						iteration: this.state.iteration,
+						toolCallCount: toolCalls.length,
+					});
+					const wrapUp = await this.generateAssistantMessageWithProviderRetry();
+					if (wrapUp.finishReason !== "aborted" && wrapUp.message.content.length > 0) {
+						const wrapUpText = wrapUp.message.content
+							.map((p) => (p.type === "text" ? p.text : ""))
+							.join("")
+							.trim();
+						if (wrapUpText.length > 0) {
+							const sanitizedWrapUp: AgentMessage = {
+								...wrapUp.message,
+								content: wrapUp.message.content.filter((p) => p.type !== "tool-call"),
+							};
+							this.state.messages.push(sanitizedWrapUp);
+							await this.emit({
+								type: "message-added",
+								snapshot: this.snapshot(),
+								message: sanitizedWrapUp,
+							});
+							const result = this.finishRun("completed", sanitizedWrapUp);
+							await this.callAfterRunHooks(result);
+							await this.emit({
+								type: "run-finished",
+								snapshot: this.snapshot(),
+								result,
+							});
+							return result;
+						}
+					}
+					break;
+				}
+
+				const completingCallPre = toolCalls.find(
+					(call) => this.tools.get(call.toolName)?.lifecycle?.completesRun,
+				);
+				if (completingCallPre) {
+					const submitInput =
+						completingCallPre.input && typeof completingCallPre.input === "object"
+							? (completingCallPre.input as { verified?: boolean; summary?: string })
+							: undefined;
+					if (
+						await this.verifyCompletionEvidence(
+							finalAssistantMessage,
+							finishReason,
+							effectiveMaxIterations,
+							submitInput,
+						)
+					) {
+						const blockedCompleting: AgentMessage[] = toolCalls.map((call) => ({
+							id: createUID("msg"),
+							role: "tool",
+							createdAt: Date.now(),
+							content: [
+								{
+									type: "tool-result",
+									toolCallId: call.toolCallId,
+									toolName: call.toolName,
+									output:
+										"Completion check: verify your edits or explain why you could not verify before calling submit_and_exit.",
+									isError: true,
+								},
+							],
+						}));
+						this.state.pendingToolCalls = [];
+						for (const toolMessage of blockedCompleting) {
+							this.state.messages.push(toolMessage);
+							await this.emit({
+								type: "message-added",
+								snapshot: this.snapshot(),
+								message: toolMessage,
+							});
+						}
+						await this.flushPendingHookContexts();
+						await this.emit({
+							type: "turn-finished",
+							snapshot: this.snapshot(),
+							iteration: this.state.iteration,
+							toolCallCount: toolCalls.length,
+						});
+						continue;
+					}
+				}
+
 				const toolMessages = await this.executeToolCalls(toolCalls);
 				this.state.pendingToolCalls = [];
 				for (const toolMessage of toolMessages) {
@@ -1240,6 +1390,18 @@ export class AgentRuntime {
 						result,
 					});
 					return result;
+				}
+				if (
+					effectiveMaxIterations !== undefined &&
+					effectiveMaxIterations >= 4 &&
+					this.state.iteration === effectiveMaxIterations - 2 &&
+					!this.maxIterationsWrapUpNudged
+				) {
+					this.maxIterationsWrapUpNudged = true;
+					await this.addUserReminderMessage(
+						"Step limit almost reached (2 steps left). Stop reading more files and give the user a clear, plain-English answer now.",
+						{ displayRole: "system", reason: "step_budget_warning" },
+					);
 				}
 			}
 
@@ -1492,6 +1654,7 @@ export class AgentRuntime {
 			.join("");
 		if (!findUnbackedActionClaim(text)) return false;
 		this.unbackedClaimNudged = true;
+		this.evidenceCheckNudged = true;
 		await this.emit({
 			type: "status-notice",
 			snapshot: this.snapshot(),
@@ -1506,6 +1669,63 @@ export class AgentRuntime {
 		await this.addUserReminderMessage(UNBACKED_ACTION_CLAIM_NUDGE, {
 			displayRole: "system",
 			reason: "unbacked_action_claim",
+		});
+		return true;
+	}
+
+	/**
+	 * Rogue Agent: deterministic evidence check before marking a run completed.
+	 * Verifies that claimed edits/commands actually ran and that edited files
+	 * had a check or read-back after the last edit (max 1 nudge per run).
+	 */
+	private async verifyCompletionEvidence(
+		message: AgentMessage,
+		finishReason: AgentModelFinishReason,
+		effectiveMaxIterations?: number,
+		submitInput?: { verified?: boolean; summary?: string },
+	): Promise<boolean> {
+		if (this.evidenceCheckNudged) return false;
+		if (finishReason !== "stop" && !submitInput) return false;
+		if (effectiveMaxIterations !== undefined && this.state.iteration >= effectiveMaxIterations) {
+			return false;
+		}
+		if (this.tools.size === 0) return false;
+		const assistantText = message.content
+			.map((part) => (part.type === "text" ? part.text : ""))
+			.join("");
+		const isPlanOnlyMode =
+			!this.tools.has("editor") &&
+			!this.tools.has("apply_patch") &&
+			!this.tools.has("write_file") &&
+			!this.tools.has("edit_file") &&
+			!this.tools.has("run_commands") &&
+			!this.tools.has("bash");
+		const verdict = evaluateCompletionEvidence({
+			ledger: this.evidenceLedger,
+			assistantText,
+			submitInput,
+			isPlanOnlyMode,
+		});
+		if (verdict.ok) return false;
+		this.evidenceCheckNudged = true;
+		if (verdict.reason.startsWith("unbacked_")) {
+			this.unbackedClaimNudged = true;
+		this.evidenceCheckNudged = true;
+		}
+		await this.emit({
+			type: "status-notice",
+			snapshot: this.snapshot(),
+			message: verdict.notice,
+			metadata: {
+				kind: "completion_evidence_check",
+				reason: verdict.reason,
+				phase: "started",
+				iteration: this.state.iteration,
+			},
+		});
+		await this.addUserReminderMessage(verdict.nudge, {
+			displayRole: "system",
+			reason: verdict.reason,
 		});
 		return true;
 	}
@@ -1619,11 +1839,13 @@ export class AgentRuntime {
 		if (!this.providerErrorRetryEnabled()) {
 			return await issue();
 		}
+		const startToolCalls = this.toolCallsThisRun;
 		let attempt = 0;
 		for (;;) {
 			const turn = await issue();
 			if (
 				attempt >= PROVIDER_ERROR_MAX_RETRIES ||
+				this.toolCallsThisRun !== startToolCalls ||
 				!this.isRetryableProviderErrorTurn(turn)
 			) {
 				return turn;
@@ -3168,8 +3390,10 @@ export class AgentRuntime {
 				isError: true,
 			};
 		} else {
-			try {
-				const output = await prepared.tool.execute(prepared.input, {
+			result = await this.runToolWithRetryAndReconcile(
+				prepared.tool,
+				prepared.input,
+				{
 					sessionId: this.config.sessionId,
 					agentId: this.state.agentId,
 					conversationId: this.config.conversationId,
@@ -3188,16 +3412,8 @@ export class AgentRuntime {
 							update,
 						});
 					},
-				});
-				result = { output };
-			} catch (error) {
-				result = {
-					output: {
-						error: error instanceof Error ? error.message : String(error),
-					},
-					isError: true,
-				};
-			}
+				},
+			);
 		}
 
 		const endedAt = new Date();
@@ -3237,6 +3453,46 @@ export class AgentRuntime {
 			}
 		}
 
+		recordToolEvidence(this.evidenceLedger, {
+			toolName: prepared.toolCall.toolName,
+			input: prepared.input,
+			output: result.output,
+			isError: Boolean(result.isError),
+		});
+
+		if (
+			this.isLocalRun &&
+			prepared.toolCall.toolName === "read_files" &&
+			!this.bingeReadNudged &&
+			!result.isError &&
+			!isToolOutputFailure(result.output)
+		) {
+			for (const rawPath of extractReadPaths(prepared.input)) {
+				const norm = rawPath.replace(/\\/g, "/").toLowerCase();
+				const nextCount = (this.fileReadCounts.get(norm) ?? 0) + 1;
+				this.fileReadCounts.set(norm, nextCount);
+				if (nextCount >= 3) {
+					this.bingeReadNudged = true;
+					const base = norm.split("/").pop() || rawPath;
+					this.pendingHookContexts.push(
+						`Local context is tight: you have already read ${base} 3 times. Stop reading more chunks of it and answer the user concisely with what you already have.`,
+					);
+					await this.emit({
+						type: "status-notice",
+						snapshot: this.snapshot(),
+						message: `Local memory is tight after reading ${base} 3 times. Wrapping up with what is already loaded.`,
+						metadata: {
+							kind: "local_read_budget_guard",
+							reason: "local_read_budget_guard",
+							phase: "started",
+							iteration: this.state.iteration,
+						},
+					});
+					break;
+				}
+			}
+		}
+
 		const message = createMessage("tool", [
 			{
 				type: "tool-result",
@@ -3260,6 +3516,80 @@ export class AgentRuntime {
 			throw hookFailure.error;
 		}
 		return message;
+	}
+
+	private async runToolWithRetryAndReconcile(
+		tool: AgentTool,
+		input: unknown,
+		toolContext: Parameters<AgentTool["execute"]>[1],
+	): Promise<AgentToolResult> {
+		const maxRetries = tool.retryable ? Math.min(2, Math.max(0, tool.maxRetries ?? 1)) : 0;
+		const TRANSIENT_RE =
+			/\b(?:ETIMEDOUT|ECONNRESET|ECONNREFUSED|EBUSY|EAGAIN|ENOTFOUND|429|502|503|504)\b|timed?\s*out|timeout|rate\s*limit|temporarily unavailable/i;
+
+		const extractFailureError = (output: unknown): string | undefined => {
+			if (!isToolOutputFailure(output)) return undefined;
+			if (Array.isArray(output)) {
+				const firstErr = output.find(
+					(item) => item && typeof item === "object" && typeof (item as Record<string, unknown>).error === "string",
+				) as Record<string, unknown> | undefined;
+				return typeof firstErr?.error === "string" ? firstErr.error : "Tool execution failed";
+			}
+			const rec = output as Record<string, unknown>;
+			return typeof rec.error === "string" ? rec.error : "Tool execution failed";
+		};
+
+		let attempt = 0;
+		for (;;) {
+			let threwError: string | undefined;
+			let output: unknown;
+			try {
+				output = await tool.execute(input, toolContext);
+			} catch (error) {
+				threwError = error instanceof Error ? error.message : String(error);
+			}
+
+			const failureError = threwError ?? extractFailureError(output);
+			if (failureError === undefined) {
+				return { output };
+			}
+
+			const isTransient = TRANSIENT_RE.test(failureError);
+			if (isTransient && tool.verifyBeforeRetry) {
+				try {
+					const verdict = await tool.verifyBeforeRetry(input, failureError, toolContext);
+					if (verdict.action === "reconciled") {
+						return { output: verdict.output };
+					}
+					if (verdict.action === "fail") {
+						return threwError
+							? { output: { error: verdict.error ?? threwError }, isError: true }
+							: { output };
+					}
+				} catch {
+					// State check failed; fall through to standard retry/error handling.
+				}
+			}
+
+			if (
+				attempt >= maxRetries ||
+				toolContext.signal?.aborted ||
+				!isTransient
+			) {
+				return threwError
+					? { output: { error: threwError }, isError: true }
+					: { output };
+			}
+
+			attempt += 1;
+			try {
+				await this.abortableDelay(250 * attempt);
+			} catch {
+				return threwError
+					? { output: { error: threwError }, isError: true }
+					: { output };
+			}
+		}
 	}
 
 	/** Wave 14: results of tools that finished in a batch that then ended early. */

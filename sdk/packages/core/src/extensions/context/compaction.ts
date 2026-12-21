@@ -392,11 +392,16 @@ export function createContextCompactionPrepareTurn(
 			0,
 			requestInputTokens - apiMessageTokens,
 		);
+		const providerKey = context.model.provider?.toLowerCase();
+		const isLocal =
+			providerKey === "lmstudio" ||
+			providerKey === "strata" ||
+			providerKey === "ollama";
 		const rawMaxInputTokens =
 			resolveEffectiveMaxInputTokens({
 				maxInputTokens: context.model.info?.maxInputTokens,
 				contextWindow: context.model.info?.contextWindow,
-			}) ?? DEFAULT_MAX_INPUT_TOKENS;
+			}) ?? (isLocal ? 32_768 : DEFAULT_MAX_INPUT_TOKENS);
 		// The char-based estimate under-counts dense content (disassembly, image
 		// dumps, minified sources). When the provider's actual count for the
 		// PREVIOUS request already exceeds our estimate for the (larger) current

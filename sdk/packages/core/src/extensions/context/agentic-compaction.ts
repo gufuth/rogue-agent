@@ -27,6 +27,7 @@ import {
 } from "./compaction-shared";
 
 const MIN_AGENTIC_SUMMARY_INPUT_TOKENS = 1_024;
+const AGENTIC_SUMMARY_OUTPUT_HEADROOM_TOKENS = 8_192;
 
 function resolveProviderMaxInputTokens(
 	providerConfig: ProviderConfig,
@@ -199,8 +200,15 @@ export async function runAgenticCompaction(options: {
 			fileOps: preProjectionFileOps,
 		}).length,
 	);
+	const summaryOutputHeadroom =
+		summarizerInputLimit >= 4096
+			? Math.min(
+					AGENTIC_SUMMARY_OUTPUT_HEADROOM_TOKENS,
+					Math.floor(summarizerInputLimit * 0.25),
+				)
+			: 0;
 	const availableSummaryInputTokens =
-		summarizerInputLimit - summaryRequestOverheadTokens;
+		summarizerInputLimit - summaryRequestOverheadTokens - summaryOutputHeadroom;
 	if (availableSummaryInputTokens <= 0) {
 		options.logger?.debug(
 			"Skipped agentic compaction: summarizer budget exhausted",

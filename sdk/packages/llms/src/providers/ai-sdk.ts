@@ -620,7 +620,10 @@ function shouldIncludeReasoningHistory(
 	request: GatewayStreamRequest,
 	context: GatewayProviderContext,
 ): boolean {
-	return !isCerebrasProvider(request, context);
+	const isLocalProvider =
+		context.provider.metadata?.localProvider === true ||
+		isLocalProviderId(context.provider.id);
+	return !isLocalProvider && !isCerebrasProvider(request, context);
 }
 
 async function resolveGatewayAiSdkTelemetry(

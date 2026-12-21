@@ -20,6 +20,7 @@ export type ErrorKind =
 	| "model_not_found"
 	| "malformed_tool_args"
 	| "context_overflow"
+	| "step_limit"
 	/** Provider-side moderation or content filter: not the model's decision. */
 	| "provider_filtered"
 	/**
@@ -216,6 +217,9 @@ export function classifyRoutingError(input: ErrorInput): ClassifiedError {
 	if (status === 403 && any(MODERATION_PATTERNS, message)) {
 		return done("provider_filtered", false);
 	}
+	if (/exceeded maxIterations\s*\(\d+\)|step safety limit/i.test(message)) {
+		return done("step_limit", false);
+	}
 	if (status === 402 || any(CREDIT_PATTERNS, message)) {
 		return done("insufficient_credit", false);
 	}
@@ -315,6 +319,8 @@ export function describeErrorKind(kind: ErrorKind, providerId?: string): string 
 			return "The model sent a tool call that was not valid.";
 		case "context_overflow":
 			return "The conversation is too large for this model.";
+		case "step_limit":
+			return 'Hit the step safety limit for this run. Send "continue" to pick up where it stopped, or switch to a cloud model.';
 		case "provider_filtered":
 			return "The provider's safety filter blocked this response. This is a provider decision, not the model's.";
 		default:

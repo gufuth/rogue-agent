@@ -7,7 +7,10 @@ import {
 import { basename, dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { getAccessSettingsView } from "./access-settings";
-import { touchOwnedLocalProviderActivity } from "./local-providers";
+import {
+	setStrataBusyChecker,
+	touchOwnedLocalProviderActivity,
+} from "./local-providers";
 import {
 	buildConnectionUpdate,
 	buildWorkspaceMetadata,
@@ -3029,6 +3032,14 @@ export async function handleChatSessionCommand(
 		typeof request.config?.provider === "string" &&
 		request.config.provider.trim().toLowerCase() === "strata"
 	) {
+		setStrataBusyChecker(() =>
+			[...ctx.liveSessions.values()].some(
+				(session) =>
+					session.busy &&
+					typeof session.config?.provider === "string" &&
+					session.config.provider.trim().toLowerCase() === "strata",
+			),
+		);
 		touchOwnedLocalProviderActivity("strata");
 	}
 	const explicitEnvironment = readEnvironmentId(request.config);
