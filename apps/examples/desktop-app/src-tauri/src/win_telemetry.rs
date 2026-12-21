@@ -163,3 +163,24 @@ pub fn get_gpu_memory_snapshot() -> GpuMemorySnapshot {
 pub fn set_prevent_idle_sleep(state: State<'_, SleepGuardState>, active: bool) {
     state.set_active(active);
 }
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dxgi_reports_real_hardware_gpu_and_sleep_guard_toggles() {
+        let snap = query_dxgi_memory();
+        println!("DXGI snapshot: {snap:?}");
+        assert!(snap.available, "Expected DXGI hardware adapter on Windows");
+        assert!(
+            snap.dedicated_budget_mb >= 4096,
+            "Expected >= 4 GB dedicated VRAM, got {}",
+            snap.dedicated_budget_mb
+        );
+
+        let guard = SleepGuardState::new();
+        guard.set_active(true);
+        guard.set_active(false);
+    }
+}

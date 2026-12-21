@@ -72,6 +72,7 @@ export class ReasoningRunawayWatch {
 	private cleared = false;
 	private reasoningBuffer = "";
 	private repetitionDetected = false;
+	private firstReasoningAt?: number;
 
 	constructor(
 		private readonly startedAt: number,
@@ -115,7 +116,10 @@ export class ReasoningRunawayWatch {
 		}
 		const hardAbort = this.options.hardAbort;
 		if (!hardAbort || !this.sawReasoning) return undefined;
-		const elapsedMs = Math.max(0, now - this.startedAt);
+		if (this.firstReasoningAt === undefined) {
+			this.firstReasoningAt = now;
+		}
+		const elapsedMs = Math.max(0, now - this.firstReasoningAt);
 		const maxTokens = hardAbort.maxTokens ?? LOCAL_REASONING_ABORT_TOKENS;
 		const maxMs = hardAbort.maxMs ?? LOCAL_REASONING_ABORT_MS;
 		if (

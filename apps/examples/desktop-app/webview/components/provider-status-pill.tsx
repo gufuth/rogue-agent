@@ -558,10 +558,10 @@ export function ProviderStatusPill({
 										<Cpu className="size-3.5 shrink-0 text-[var(--accent-11)]" />
 										<div className="min-w-0">
 											<div className="flex items-center gap-1.5 font-medium text-foreground">
-												<span>{title}</span>
+												<span className="whitespace-nowrap">{title}</span>
 												<span
 													className={cn(
-														"size-1.5 rounded-full",
+														"size-1.5 shrink-0 rounded-full",
 														health === undefined
 															? "bg-muted-foreground/50"
 															: health.online
@@ -569,7 +569,7 @@ export function ProviderStatusPill({
 																: "bg-[var(--ra-risk)]",
 													)}
 												/>
-												<span className="text-[11px] font-normal text-muted-foreground">
+												<span className="whitespace-nowrap text-[11px] font-normal text-muted-foreground">
 													{health === undefined
 														? "Standby"
 														: health.online
