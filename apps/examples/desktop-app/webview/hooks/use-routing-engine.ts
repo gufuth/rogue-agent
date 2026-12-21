@@ -241,6 +241,7 @@ export function useRoutingEngine(params: Params) {
 	const handledErrorRef = useRef<string | null>(null);
 	const stallFlaggedRef = useRef<string | null>(null);
 	const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const localRetryStartingSessionRef = useRef<string | null>(null);
 
 	// Provider request preferences travel with the session config.
 	const routing = useMemo(() => toOpenRouterRouting(settings), [settings]);
@@ -704,15 +705,76 @@ export function useRoutingEngine(params: Params) {
 			}
 			return accepted;
 		}
+		const activeProvider = currentRef.current.providerId.trim().toLowerCase();
+		if (activeProvider === "lmstudio" || activeProvider === "strata") {
+			const originSessionId = p.sessionId;
+			if (localRetryStartingSessionRef.current === originSessionId) return false;
+			const stopGen = userStopGenRef.current;
+			localRetryStartingSessionRef.current = originSessionId;
+			const isStaleRetryContext = () =>
+				paramsRef.current.sessionId !== originSessionId ||
+				userStopGenRef.current !== stopGen ||
+				currentRef.current.providerId.trim().toLowerCase() !== activeProvider ||
+				BUSY.has(paramsRef.current.status);
+			try {
+				const health = await desktopClient
+					.checkLocalProviderHealth({
+						providerId: activeProvider,
+						baseUrl: LOCAL_PROVIDER_DEFAULTS[activeProvider].baseUrl,
+					})
+					.catch(() => ({ online: false }));
+				if (isStaleRetryContext()) {
+					return false;
+				}
+				if (!health.online) {
+					setBanner({
+						kind: "info",
+						headline: `Starting ${LOCAL_PROVIDER_DEFAULTS[activeProvider].shortLabel}…`,
+						retry: null,
+						candidates: [],
+					});
+					const started = await desktopClient
+						.startLocalProvider(activeProvider)
+						.catch((err) => ({
+							ok: false,
+							online: false,
+							error: err instanceof Error ? err.message : String(err),
+						}));
+					if (isStaleRetryContext()) {
+						return false;
+					}
+					if (!started.online) {
+						setBanner({
+							kind: "failure",
+							headline:
+								started.error ||
+								`Could not start ${LOCAL_PROVIDER_DEFAULTS[activeProvider].shortLabel}. Start it manually or switch to OpenRouter.`,
+							retry: { delayMs: 0 },
+							candidates: [],
+							escalationOptions: getEscalationOptions(
+								activeProvider,
+								currentRef.current.modelId,
+								"failure",
+							),
+						});
+						return false;
+					}
+				}
+			} finally {
+				if (localRetryStartingSessionRef.current === originSessionId) {
+					localRetryStartingSessionRef.current = null;
+				}
+			}
+		}
 		const r = controller.recordRetryStarted(
-			p.sessionId,
+			paramsRef.current.sessionId,
 			currentRef.current,
 			initiator === "auto" ? "auto" : "user",
 		);
 		refreshEvents();
 		if (!r.allowed) return false;
 		setBanner(null);
-		return p.sendPrompt(RETRY_CONTINUATION_PROMPT);
+		return paramsRef.current.sendPrompt(RETRY_CONTINUATION_PROMPT);
 	}, [clearRetryTimer, controller, refreshEvents, spendGateBlocks]);
 
 	// A new run has started, so a failure, "continuing with" or decline banner

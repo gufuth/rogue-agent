@@ -56,8 +56,8 @@ describe("model-advisor", () => {
 			prompt: "What is wrong with this UI?",
 			imageCount: 1,
 			fileCount: 0,
-			currentProviderId: "lmstudio",
-			currentModelId: "ternary-bonsai-2.5-27b",
+			currentProviderId: "openrouter",
+			currentModelId: "qwen/qwen3-coder-next",
 		});
 		expect(img?.kind).toBe("image-mismatch");
 		expect(img?.options.map((o) => o.modelId)).toContain("gemma-4-12b-it-qat");
@@ -70,7 +70,7 @@ describe("model-advisor", () => {
 			currentModelId: "ternary-bonsai-2.5-27b",
 		});
 		expect(large?.kind).toBe("too-large-for-local");
-		expect(large?.options.map((o) => o.providerId)).toContain("strata");
+		expect(large?.options.map((o) => o.providerId)).toEqual(["openrouter", "openrouter"]);
 
 		const tools = adviseModelForTask({
 			prompt: "Orchestrate the MCP server and Playwright browser workflow to deploy",
@@ -114,7 +114,7 @@ describe("model-advisor", () => {
 		expect(explicit?.options.length).toBeGreaterThanOrEqual(2);
 
 		const localEsc = getEscalationOptions("lmstudio", "ternary-bonsai-2.5-27b", "stall");
-		expect(localEsc.map((o) => o.providerId)).toEqual(["strata", "openrouter", "openrouter"]);
+		expect(localEsc.map((o) => o.providerId)).toEqual(["openrouter", "openrouter", "openrouter"]);
 
 		const strataEsc = getEscalationOptions("strata", "qwen4-35b-a3b-compact", "failure");
 		expect(strataEsc.every((o) => o.providerId === "openrouter")).toBe(true);

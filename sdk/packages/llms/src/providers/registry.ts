@@ -143,7 +143,7 @@ function createUnregisteredModel(
 		};
 	}
 	const capabilities: GatewayModelCapability[] = ["tools"];
-	if (/gemma[-_ ]?4.*12b/i.test(modelId)) {
+	if (/gemma[-_ ]?4.*12b|bonsai.*2\.5.*27b|ternary[-_ ]?bonsai/i.test(modelId)) {
 		capabilities.push("images");
 	}
 	if (/bonsai.*2\.5.*27b|ternary[-_ ]?bonsai|qwen4[-_ ]?35b/i.test(modelId)) {

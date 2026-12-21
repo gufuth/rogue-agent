@@ -835,13 +835,24 @@ function buildCoreSessionConfig(
 		providerId === "lmstudio" ||
 		providerId === "strata" ||
 		providerId === "ollama";
+	const rawBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
+	const resolvedBaseUrl =
+		isLocalProvider
+			? rawBaseUrl
+				? rawBaseUrl.replace(/^(https?:\/\/)localhost(?=(?::|\/|$))/i, "$1127.0.0.1")
+				: providerId === "lmstudio"
+					? "http://127.0.0.1:1234/v1"
+					: providerId === "strata"
+						? "http://127.0.0.1:8080/v1"
+						: config.baseUrl
+			: config.baseUrl;
 	return {
 		sessionId: config.sessionId ?? config.session_id,
 		providerId: config.provider ?? config.providerId ?? "",
 		modelId: config.model ?? config.modelId ?? "",
 		mode: resolveDesktopSessionMode(config),
 		apiKey: config.apiKey ?? config.api_key ?? "",
-		baseUrl: config.baseUrl,
+		baseUrl: resolvedBaseUrl,
 		headers: config.headers,
 		providerConfig: config.providerConfig,
 		...(workspaceRoot ? { workspaceRoot } : {}),

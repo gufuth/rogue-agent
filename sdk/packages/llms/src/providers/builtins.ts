@@ -528,7 +528,7 @@ function fallbackModelInfo(id: string, spec?: BuiltinSpec): ModelInfo {
 		info.maxInputTokens = 32_768;
 		info.maxTokens = 4_096;
 		const caps: NonNullable<ModelInfo["capabilities"]> = ["streaming", "tools"];
-		if (/gemma[-_ ]?4.*12b/i.test(id)) {
+		if (/gemma[-_ ]?4.*12b|bonsai.*2\.5.*27b|ternary[-_ ]?bonsai/i.test(id)) {
 			caps.push("images");
 		}
 		if (/bonsai.*2\.5.*27b|ternary[-_ ]?bonsai|qwen4[-_ ]?35b/i.test(id)) {

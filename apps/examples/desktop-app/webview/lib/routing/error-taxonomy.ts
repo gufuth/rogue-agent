@@ -21,6 +21,7 @@ export type ErrorKind =
 	| "malformed_tool_args"
 	| "context_overflow"
 	| "step_limit"
+	| "reasoning_budget"
 	/** Provider-side moderation or content filter: not the model's decision. */
 	| "provider_filtered"
 	/**
@@ -178,6 +179,7 @@ const UNAVAILABLE_PATTERNS = [
 ];
 const NETWORK_PATTERNS = [
 	/ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE/,
+	/ConnectionRefused|Unable to connect|Is the computer able to access the url/i,
 	/fetch failed/i,
 	/network\s+(?:error|request\s+failed)/i,
 	/socket hang up/i,
@@ -219,6 +221,9 @@ export function classifyRoutingError(input: ErrorInput): ClassifiedError {
 	}
 	if (/exceeded maxIterations\s*\(\d+\)|step safety limit/i.test(message)) {
 		return done("step_limit", false);
+	}
+	if (/local reasoning budget|stuck in a thinking loop|repeated itself while thinking|reasoning_budget_exceeded|reasoning_repetition/i.test(message)) {
+		return done("reasoning_budget", false);
 	}
 	if (status === 402 || any(CREDIT_PATTERNS, message)) {
 		return done("insufficient_credit", false);
@@ -293,10 +298,10 @@ export function describeErrorKind(kind: ErrorKind, providerId?: string): string 
 	switch (kind) {
 		case "local_server_offline":
 			if (providerId === "strata") {
-				return "Strata is offline at http://127.0.0.1:8080/v1. Start Strata or switch to OpenRouter.";
+				return "Strata is offline at http://127.0.0.1:8080/v1. Click Try again to start it, or switch to OpenRouter.";
 			}
 			if (providerId === "lmstudio") {
-				return "LM Studio is offline at http://localhost:1234/v1. Start LM Studio or switch to OpenRouter.";
+				return "LM Studio is offline at http://127.0.0.1:1234/v1. Click Try again to start it, or switch to OpenRouter.";
 			}
 			return "The local model server is offline. Start the local server or switch to OpenRouter.";
 		case "local_model_not_loaded":
@@ -321,6 +326,8 @@ export function describeErrorKind(kind: ErrorKind, providerId?: string): string 
 			return "The conversation is too large for this model.";
 		case "step_limit":
 			return 'Hit the step safety limit for this run. Send "continue" to pick up where it stopped, or switch to a cloud model.';
+		case "reasoning_budget":
+			return "The local model got stuck thinking without answering. Try again, or switch to a faster model.";
 		case "provider_filtered":
 			return "The provider's safety filter blocked this response. This is a provider decision, not the model's.";
 		default:

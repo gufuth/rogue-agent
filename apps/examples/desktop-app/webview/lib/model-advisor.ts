@@ -24,12 +24,12 @@ export const MODEL_GUIDE: readonly ModelGuideEntry[] = [
 		shortName: "Bonsai 2.5",
 		tierLabel: "Local Fast · Free",
 		costLabel: "Free",
-		supportsImages: false,
+		supportsImages: true,
 		bestFor:
-			"Everyday local coding, single-file edits, and quick agent tasks.",
+			"Everyday local coding, single-file edits, screenshots, and quick agent tasks.",
 		avoidFor:
-			"Screenshots or images (text-only), and large 5+ file refactors.",
-		notes: "Runs on your RTX 4070 SUPER; reasoning effort locked to medium.",
+			"Large 5+ file refactors, deep web research, or long multi-tool chains.",
+		notes: "8.3 GB — fits completely on your 12 GB graphics card.",
 		matchPattern: /bonsai.*2\.5.*27b|ternary[-_ ]?bonsai/i,
 	},
 	{
@@ -58,10 +58,10 @@ export const MODEL_GUIDE: readonly ModelGuideEntry[] = [
 		costLabel: "Free",
 		supportsImages: false,
 		bestFor:
-			"Offline architecture, multi-file reasoning, and hard debugging with MTP drafting.",
+			"Experimental offline reasoning when you don't mind slower replies.",
 		avoidFor:
-			"Screenshots/images until Strata enables image_url input, or light quick edits when LM Studio fast local models are warm.",
-		notes: "Compact (11.49 GB) + PLE-Q4 (11.52 GB in host RAM) + MTP on :8080. Vision weights staged; Strata 0.2.28 /v1/models serves text-only.",
+			"Everyday coding or quick tasks — overflows 12 GB graphics memory and runs slowly.",
+		notes: "Uses ~23 GB across graphics memory and system RAM.",
 		matchPattern: /qwen\s*4[-_ ]?35b|qwen4-35b-a3b-(compact|balanced)/i,
 	},
 	{
@@ -259,7 +259,6 @@ export function adviseModelForTask(input: {
 			headline:
 				"Big multi-file job — may crowd Local Fast's 32K window. Stronger fits:",
 			options: buildOptions([
-				["qwen4-strata", "Local Qwen4-35B-A3B Compact + PLE-Q4 + MTP (text-only on :8080)."],
 				["qwen-coder-next", "Built for multi-file refactors (cheap cloud)."],
 				["deepseek-flash", "Fast everyday cloud fallback with long context."],
 			]),
@@ -342,9 +341,9 @@ export function adviseModelForTask(input: {
 			kind: "explicit",
 			headline: "Recommended for multi-file or architecture work:",
 			options: buildOptions([
-				["qwen4-strata", "Local Qwen4-35B-A3B Compact + PLE-Q4 + MTP (text-only on :8080)."],
 				["qwen-coder-next", "Best cloud coder for large refactors."],
 				["kimi-k3.1-pro", "Best cloud if coordinating lots of tools."],
+				["deepseek-flash", "Fast everyday cloud fallback with long context."],
 			]),
 		};
 	}
@@ -356,7 +355,6 @@ export function adviseModelForTask(input: {
 			options: buildOptions([
 				["kimi-k3.1-pro", "Best cloud: steadiest across many tools."],
 				["deepseek-flash", "Cheaper cloud option for moderate tool use."],
-				["qwen4-strata", "Local Qwen4-35B-A3B Compact on :8080."],
 			]),
 		};
 	}
@@ -367,7 +365,6 @@ export function adviseModelForTask(input: {
 		options: buildOptions([
 			["bonsai-2.5", "Best local: fast everyday coding & chat (free on GPU)."],
 			["deepseek-flash", "Best cloud: cheap all-rounder with long context."],
-			["qwen4-strata", "Local Qwen4-35B-A3B Compact on :8080."],
 		]),
 	};
 }
@@ -385,13 +382,13 @@ export function getEscalationOptions(
 			return buildOptions([
 				["deepseek-flash", "Cloud long context + fast continuation."],
 				["qwen-coder-next", "Cloud coding specialist with large context."],
-				["qwen4-strata", "Local Qwen4-35B-A3B Compact on :8080."],
+				["kimi-k3.1-pro", "Heaviest cloud model for complex tool chains."],
 			]);
 		}
 		return buildOptions([
-			["qwen4-strata", "Local Qwen4-35B-A3B Compact step-up on :8080."],
 			["deepseek-flash", "Fast cloud fallback to finish the job."],
 			["qwen-coder-next", "Cloud coding specialist for stubborn edits."],
+			["kimi-k3.1-pro", "Heaviest cloud model for complex tool chains."],
 		]);
 	}
 

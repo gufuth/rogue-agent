@@ -29,7 +29,7 @@ export const LOCAL_PROVIDER_DEFAULTS: Record<
 > = {
 	lmstudio: {
 		name: "LM Studio (Local)",
-		baseUrl: "http://localhost:1234/v1",
+		baseUrl: "http://127.0.0.1:1234/v1",
 		shortLabel: "LM Studio",
 	},
 	strata: {
@@ -44,32 +44,32 @@ export const CURATED_LOCAL_MODELS: readonly LocalProviderProfile[] = [
 		providerId: "lmstudio",
 		modelId: "ternary-bonsai-2.5-27b",
 		displayName: "Ternary Bonsai 2.5 27B",
-		badge: "Q2_0 / PQ2_0 · Effort: Medium · 32K",
+		badge: "Fast private coding & everyday chat · Fits GPU",
 		contextWindow: 32_768,
-		supportsImages: false,
+		supportsImages: true,
 		lockedReasoningEffort: "medium",
 		quantNote:
-			"Stock LM Studio: Q2_0 or PQ2_0 (PTQ1_0 only on Prism fork). Set -np 1 --min-p 0 -ctk q8_0 -ctv q8_0 -fa on for 32K context (medium effort). Optional mmproj-Q8_0 adds 0.47B vision. Idle TTL: 600s.",
+			"8.3 GB — fits completely on your 12 GB graphics card with vision and tool use enabled.",
 	},
 	{
 		providerId: "lmstudio",
 		modelId: "gemma-4-12b-it-qat",
 		displayName: "Gemma 4 12B Unified",
-		badge: "QAT Q4_0 · Vision · 32K",
+		badge: "Quick offline screenshots & light chat · Fits GPU",
 		contextWindow: 32_768,
 		supportsImages: true,
 		quantNote:
-			"Post-June 5, 2026 QAT Q4_0 GGUF. Set -ctk q8_0 -ctv q8_0 -fa on for 32K context. Idle TTL: 600s.",
+			"7.15 GB — fast offline image reading and light chat on your graphics card.",
 	},
 	{
 		providerId: "strata",
 		modelId: "qwen4-35b-a3b-compact",
 		displayName: "Qwen4-35B-A3B Compact",
-		badge: "Compact + PLE-Q4 + MTP · 32K",
+		badge: "Experimental · Slow on 12 GB GPU",
 		contextWindow: 32_768,
 		supportsImages: false,
 		quantNote:
-			"Compact (11.49 GB) + PLE-Q4 (11.52 GB host RAM) + MTP on 127.0.0.1:8080 via G:\\AI\\Scripts\\start_strata.ps1. Vision weights staged; Strata 0.2.28 /v1/models currently serves text-only (flip supportsImages to true when Strata enables image input).",
+			"Uses ~23 GB across GPU + RAM; overflows 10.7 GB free video memory on a 12 GB card.",
 		launchCommand:
 			"powershell -ExecutionPolicy Bypass -File G:\\AI\\Scripts\\start_strata.ps1",
 	},

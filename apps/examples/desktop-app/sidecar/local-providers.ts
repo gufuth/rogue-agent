@@ -141,9 +141,22 @@ function runExecFile(
 }
 
 const DEFAULT_BASE_URLS: Record<string, string> = {
-	lmstudio: "http://localhost:1234/v1",
+	lmstudio: "http://127.0.0.1:1234/v1",
 	strata: "http://127.0.0.1:8080/v1",
 };
+
+function normalizeLoopbackBaseUrl(rawUrl: string): string {
+	try {
+		const parsed = new URL(rawUrl);
+		if (parsed.hostname.toLowerCase() === "localhost") {
+			parsed.hostname = "127.0.0.1";
+			return trimTrailingSlashes(parsed.toString());
+		}
+		return trimTrailingSlashes(rawUrl);
+	} catch {
+		return trimTrailingSlashes(rawUrl);
+	}
+}
 
 function trimTrailingSlashes(value: string): string {
 	return value.replace(/\/+$/, "");
@@ -172,7 +185,7 @@ async function probeLmStudioNativeModels(
 		try {
 			const v1Res = await fetch(`${origin}/api/v1/models`, {
 				method: "GET",
-				signal: AbortSignal.timeout(1_500),
+				signal: AbortSignal.timeout(3_000),
 			});
 			if (v1Res.ok) {
 				const v1Payload = (await v1Res.json()) as {
@@ -245,7 +258,7 @@ async function probeLmStudioNativeModels(
 
 		const res = await fetch(`${origin}/api/v0/models`, {
 			method: "GET",
-			signal: AbortSignal.timeout(1_500),
+			signal: AbortSignal.timeout(3_000),
 		});
 		if (!res.ok) return undefined;
 		const payload = (await res.json()) as {
@@ -291,7 +304,7 @@ export async function checkLocalProviderHealth(input: {
 	baseUrl?: string;
 }): Promise<LocalProviderHealthResult> {
 	const providerId = input.providerId.trim().toLowerCase();
-	const baseUrl = trimTrailingSlashes(
+	const baseUrl = normalizeLoopbackBaseUrl(
 		input.baseUrl?.trim() || DEFAULT_BASE_URLS[providerId] || "",
 	);
 	if (!baseUrl || !isLoopbackUrl(baseUrl)) {
@@ -347,7 +360,7 @@ export async function checkLocalProviderHealth(input: {
 	try {
 		const res = await fetch(`${baseUrl}/models`, {
 			method: "GET",
-			signal: AbortSignal.timeout(1_500),
+			signal: AbortSignal.timeout(3_000),
 		});
 		const latencyMs = Date.now() - startedAt;
 		if (!res.ok) {
@@ -429,10 +442,10 @@ async function unloadLocalProviderUnlocked(input: {
 		};
 	}
 	try {
-		const origin = new URL(DEFAULT_BASE_URLS.lmstudio).origin;
+		const origin = new URL(normalizeLoopbackBaseUrl(DEFAULT_BASE_URLS.lmstudio)).origin;
 		const v1Res = await fetch(`${origin}/api/v1/models`, {
 			method: "GET",
-			signal: AbortSignal.timeout(1_200),
+			signal: AbortSignal.timeout(3_000),
 		});
 		if (v1Res.ok) {
 			const payload = (await v1Res.json()) as {
@@ -532,7 +545,7 @@ export async function startLocalProvider(input: {
 				...finalHealth,
 				error: finalHealth.online
 					? undefined
-					: finalHealth.error || "LM Studio did not respond on localhost:1234.",
+					: finalHealth.error || "LM Studio did not respond on 127.0.0.1:1234.",
 			};
 		}
 

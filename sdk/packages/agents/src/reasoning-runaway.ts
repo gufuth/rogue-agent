@@ -17,8 +17,8 @@ export const REASONING_RUNAWAY_TOKEN_THRESHOLD = 6_000;
 /** Time in one request, with reasoning and no visible output, before we say so. */
 export const REASONING_RUNAWAY_MS = 90_000;
 /** Hard abort defaults for local reasoning models stuck in thinking loops. */
-export const LOCAL_REASONING_ABORT_TOKENS = 8_192;
-export const LOCAL_REASONING_ABORT_MS = 180_000;
+export const LOCAL_REASONING_ABORT_TOKENS = 3_072;
+export const LOCAL_REASONING_ABORT_MS = 60_000;
 const REPETITION_THRESHOLD = 4;
 
 export interface ReasoningAbortDecision {

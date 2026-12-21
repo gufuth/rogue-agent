@@ -57,6 +57,11 @@ const RUN_FAILED_PREFIX = /^The run failed:?\s*/;
 // specific guidance for them.
 const PLAIN_FAILURES: Array<{ test: RegExp; plain: string }> = [
 	{
+		test: /local reasoning budget|stuck in a thinking loop|repeated itself while thinking|reasoning_budget_exceeded|reasoning_repetition/i,
+		plain:
+			"The local model got stuck thinking without producing an answer. Try again, or switch to a faster model.",
+	},
+	{
 		test: /socket connection was closed|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|fetch failed|verbose: ?true|network (error|connection)|unable to connect|connection (was )?(lost|closed|reset)/i,
 		plain:
 			"The connection to the model provider dropped before an answer came back. Check your internet connection, then send the message again.",
@@ -134,7 +139,7 @@ const PLAIN_FAILURES: Array<{ test: RegExp; plain: string }> = [
  * `formatRunError` already produced, and on its own output.
  */
 const LOCAL_LOOPBACK_OFFLINE =
-	/ECONNREFUSED|127\.0\.0\.1:(?:1234|8080)|localhost:(?:1234|8080)/i;
+	/ECONNREFUSED|ConnectionRefused|127\.0\.0\.1:(?:1234|8080)|localhost:(?:1234|8080)/i;
 
 export function describeRunFailure(text: string): RunFailureText {
 	const raw = text.trim();

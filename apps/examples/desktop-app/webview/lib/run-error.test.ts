@@ -86,6 +86,18 @@ describe("describeRunFailure", () => {
     ["The run failed: 503 Service Unavailable", "problem on its side"],
     ["The run failed: request timed out after 60000ms", "took too long"],
     ["The run failed: TypeError: x is not a function", "inside the app"],
+    [
+      "The run failed: Cannot connect to API: Unable to connect. Is the computer able to access the url?: TypeError: Unable to connect. Is the computer able to access the url? (ConnectionRefused)",
+      "local model server is offline",
+    ],
+    [
+      "Stopped because thinking exceeded the local reasoning budget without producing an answer.",
+      "got stuck thinking",
+    ],
+    [
+      "Stopped because the model repeated itself while thinking.",
+      "got stuck thinking",
+    ],
   ])("explains %s", (text, fragment) => {
     const out = describeRunFailure(text);
     expect(out.message).toContain(fragment);

@@ -26,7 +26,7 @@ beforeEach(() => {
 	root = createRoot(container);
 	vi.mocked(desktopClient.checkLocalProviderHealth).mockResolvedValue({
 		providerId: "lmstudio",
-		baseUrl: "http://localhost:1234/v1",
+		baseUrl: "http://127.0.0.1:1234/v1",
 		online: true,
 		latencyMs: 12,
 		models: [
@@ -42,7 +42,7 @@ beforeEach(() => {
 		ok: true,
 		online: true,
 		providerId: "lmstudio",
-		baseUrl: "http://localhost:1234/v1",
+		baseUrl: "http://127.0.0.1:1234/v1",
 		latencyMs: 15,
 		models: [{ id: "ternary-bonsai-2.5-27b", contextLength: 32768, loaded: true }],
 	});
@@ -55,7 +55,7 @@ afterEach(() => {
 });
 
 describe("ProviderStatusPill", () => {
-	it("renders Cloud label, stays idle while closed, and checks both local servers when opened", async () => {
+	it("renders Cloud label, stays idle while closed, and checks LM Studio when opened", async () => {
 		act(() => {
 			root.render(
 				<ProviderStatusPill
@@ -74,9 +74,9 @@ describe("ProviderStatusPill", () => {
 		});
 		expect(desktopClient.checkLocalProviderHealth).toHaveBeenCalledWith({
 			providerId: "lmstudio",
-			baseUrl: "http://localhost:1234/v1",
+			baseUrl: "http://127.0.0.1:1234/v1",
 		});
-		expect(desktopClient.checkLocalProviderHealth).toHaveBeenCalledWith({
+		expect(desktopClient.checkLocalProviderHealth).not.toHaveBeenCalledWith({
 			providerId: "strata",
 			baseUrl: "http://127.0.0.1:8080/v1",
 		});
@@ -125,7 +125,7 @@ describe("ProviderStatusPill", () => {
 		});
 		expect(desktopClient.checkLocalProviderHealth).toHaveBeenCalledWith({
 			providerId: "lmstudio",
-			baseUrl: "http://localhost:1234/v1",
+			baseUrl: "http://127.0.0.1:1234/v1",
 		});
 
 		const cloudBtn = Array.from(document.body.querySelectorAll("button")).find((btn) =>
@@ -141,7 +141,7 @@ describe("ProviderStatusPill", () => {
 		const onSelectProvider = vi.fn();
 		vi.mocked(desktopClient.checkLocalProviderHealth).mockResolvedValue({
 			providerId: "lmstudio",
-			baseUrl: "http://localhost:1234/v1",
+			baseUrl: "http://127.0.0.1:1234/v1",
 			online: true,
 			latencyMs: 9,
 			models: [
@@ -213,10 +213,10 @@ describe("ProviderStatusPill", () => {
 		expect(pill?.textContent).not.toContain("deepseek-v4.1-flash");
 	});
 
-	it("starts offline local servers with 1 click, auto-starts on model pick, and stops Strata when switching away", async () => {
+	it("starts offline local servers with 1 click, hides Strata while on Cloud, and stops Strata when switching away", async () => {
 		vi.mocked(desktopClient.checkLocalProviderHealth).mockResolvedValue({
 			providerId: "lmstudio",
-			baseUrl: "http://localhost:1234/v1",
+			baseUrl: "http://127.0.0.1:1234/v1",
 			online: false,
 			models: [],
 		});
@@ -245,31 +245,20 @@ describe("ProviderStatusPill", () => {
 		});
 		expect(desktopClient.startLocalProvider).toHaveBeenCalledWith("lmstudio");
 
-		vi.mocked(desktopClient.startLocalProvider).mockClear();
-		const onLocalContextWindow = vi.fn();
-		await act(async () => {
-			root.render(
-				<ProviderStatusPill
-					modelId="deepseek/deepseek-v4.1-flash"
-					onLocalContextWindow={onLocalContextWindow}
-					onSelectProvider={onSelectProvider}
-					providerId="openrouter"
-				/>,
-			);
-		});
-		const strataCardBtn = Array.from(document.body.querySelectorAll("button")).find((btn) =>
+		const hiddenStrataBtn = Array.from(document.body.querySelectorAll("button")).find((btn) =>
 			btn.textContent?.includes("Local Heavy · Strata"),
 		);
+		expect(hiddenStrataBtn).toBeUndefined();
+
+		// Close the popover before re-rendering with active Strata provider.
 		await act(async () => {
-			strataCardBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+			pill?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 		});
-		expect(desktopClient.startLocalProvider).toHaveBeenCalledWith("strata");
-		expect(onLocalContextWindow).toHaveBeenCalledWith(32768);
 
 		await act(async () => {
 			root.render(
 				<ProviderStatusPill
-					modelId="qwen3.8-flash-next-iq2_xs"
+					modelId="qwen4-35b-a3b-compact"
 					onSelectProvider={onSelectProvider}
 					providerId="strata"
 				/>,
@@ -279,6 +268,10 @@ describe("ProviderStatusPill", () => {
 		await act(async () => {
 			pill2?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 		});
+		const strataCardBtn = Array.from(document.body.querySelectorAll("button")).find((btn) =>
+			btn.textContent?.includes("Local Heavy · Strata"),
+		);
+		expect(strataCardBtn).toBeTruthy();
 		const cloudBtn = Array.from(document.body.querySelectorAll("button")).find((btn) =>
 			btn.textContent?.includes("Cloud · OpenRouter"),
 		);

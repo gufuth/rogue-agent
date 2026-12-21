@@ -144,6 +144,28 @@ describe("error taxonomy", () => {
 		expect(kind("maximum context length is 131072 tokens", 400)).toBe(
 			"context_overflow",
 		);
+		expect(
+			classifyRoutingError({
+				message:
+					"Cannot connect to API: Unable to connect. Is the computer able to access the url?: TypeError: Unable to connect. Is the computer able to access the url? (ConnectionRefused)",
+				providerId: "strata",
+			}).kind,
+		).toBe("local_server_offline");
+		expect(
+			classifyRoutingError({
+				message:
+					"Cannot connect to API: Unable to connect. Is the computer able to access the url? (ConnectionRefused)",
+				providerId: "lmstudio",
+			}).kind,
+		).toBe("local_server_offline");
+		expect(
+			kind(
+				"Stopped because thinking exceeded the local reasoning budget without producing an answer.",
+			),
+		).toBe("reasoning_budget");
+		expect(
+			kind("Stopped because the model repeated itself while thinking."),
+		).toBe("reasoning_budget");
 	});
 
 	it("reads Retry-After from headers", () => {

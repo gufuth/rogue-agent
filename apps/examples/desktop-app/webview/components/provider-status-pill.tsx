@@ -161,12 +161,14 @@ export function ProviderStatusPill({
 		[modelId, normalizedProvider, onLocalContextWindow],
 	);
 
-	// On-demand only: never poll while closed; check both local servers when the picker opens.
+	// On-demand only: never poll while closed; check LM Studio (and Strata only if active).
 	useEffect(() => {
 		if (!open) return;
 		void checkHealth("lmstudio");
-		void checkHealth("strata");
-	}, [open, checkHealth]);
+		if (normalizedProvider === "strata") {
+			void checkHealth("strata");
+		}
+	}, [open, checkHealth, normalizedProvider]);
 
 	useEffect(() => {
 		if (!startingProvider) {
@@ -346,7 +348,7 @@ export function ProviderStatusPill({
 					title={
 						disabled
 							? "Running now — you can inspect local server status, or wait until this turn finishes to switch models"
-							: "Switch between Cloud (OpenRouter), Local Fast (LM Studio), and Local Heavy (Strata)"
+							: "Switch between Cloud (OpenRouter) and Local Fast (LM Studio)"
 					}
 					type="button"
 					variant="ghost"
@@ -510,8 +512,11 @@ export function ProviderStatusPill({
 						</div>
 					</div>
 
-					{/* Provider 2 & 3: LM Studio and Strata */}
-					{(["lmstudio", "strata"] as const).map((localId) => {
+					{/* Provider 2 (& Strata only if active on Strata) */}
+					{(normalizedProvider === "strata"
+						? (["lmstudio", "strata"] as const)
+						: (["lmstudio"] as const)
+					).map((localId) => {
 						const info = LOCAL_PROVIDER_DEFAULTS[localId];
 						const health = healthByProvider[localId];
 						const isActive = normalizedProvider === localId;
@@ -526,8 +531,8 @@ export function ProviderStatusPill({
 								: "Local Heavy · Strata";
 						const subtitle =
 							localId === "lmstudio"
-								? "Your graphics card · Free & private"
-								: "Rare offline use · Close other apps first";
+								? "Runs on your GPU · Fast & private"
+								: "Experimental · Overflows 12 GB GPU";
 						return (
 							<div
 								className={cn(
@@ -587,7 +592,7 @@ export function ProviderStatusPill({
 												size="sm"
 												title={
 													localId === "strata"
-														? "Close other programs on your PC first — loads a 68 GB model (~1–2 min)"
+														? "Starts Qwen4-35B (~23 GB across GPU + RAM; slow on 12 GB GPU)"
 														: "Start LM Studio local server"
 												}
 												type="button"
