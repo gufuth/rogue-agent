@@ -5,6 +5,7 @@ import {
 	COMMAND_QUIET_AFTER_MS,
 	NEW_WORK_CLOCK,
 	workedMs,
+	derivePinnedStripState,
 	deriveRunProgress,
 	describeToolCall,
 	STREAM_FRESH_MS,
@@ -12,6 +13,7 @@ import {
 	QUIET_AFTER_MS,
 	STUCK_AFTER_MS,
 } from "./run-progress";
+import { INITIAL_LIVE_TURN_TELEMETRY } from "@/hooks/use-chat-session";
 
 let n = 0;
 const msg = (role: string, content: string, extra: object = {}): ChatMessage =>
@@ -199,5 +201,95 @@ describe("work clock", () => {
 		const waiting = advanceWorkClock(NEW_WORK_CLOCK, 5_000, true);
 		expect(advanceWorkClock(waiting, 9_000, true)).toBe(waiting);
 		expect(advanceWorkClock(NEW_WORK_CLOCK, 9_000, false)).toBe(NEW_WORK_CLOCK);
+	});
+});
+
+describe("derivePinnedStripState", () => {
+	const now = 200_000;
+	const baseStrip = {
+		status: "running",
+		providerId: "lmstudio",
+		modelId: "ternary-bonsai-2.5-27b",
+		messages: [msg("user", "Fix bug", 100_000)],
+		pendingApprovals: 0,
+		pendingQuestions: 0,
+		contextUsed: 10_000,
+		contextWindow: 32_768,
+		now,
+	};
+
+	it("keeps OpenRouter heartbeats in deep_work instead of false stalling", () => {
+		const s = derivePinnedStripState({
+			...baseStrip,
+			providerId: "openrouter",
+			modelId: "deepseek/deepseek-v4.1-flash",
+			telemetry: {
+				...INITIAL_LIVE_TURN_TELEMETRY,
+				phase: "prefilling",
+				turnStartedAt: now - 25_000,
+				lastEventAt: now - 1_000,
+				lastHeartbeatSource: "openrouter",
+				lastHeartbeatAt: now - 1_000,
+			},
+		});
+		expect(s.tier).toBe("deep_work");
+		expect(s.phaseLabel).toContain("Waiting on cloud model (connected)");
+	});
+
+	it("detects Windows GPU spillover only when dedicated VRAM >=90% and shared delta >=512 MB", () => {
+		const s = derivePinnedStripState({
+			...baseStrip,
+			telemetry: {
+				...INITIAL_LIVE_TURN_TELEMETRY,
+				phase: "streaming",
+				turnStartedAt: now - 10_000,
+				lastEventAt: now - 200,
+				outputChars: 200,
+				rollingTps: 9,
+			},
+			gpuBaselineSharedMb: 400,
+			gpuSnapshot: {
+				available: true,
+				dedicated_used_mb: 11_400,
+				dedicated_budget_mb: 12_000,
+				shared_used_mb: 1_200,
+				shared_budget_mb: 32_000,
+			},
+		});
+		expect(s.tier).toBe("slow_degraded");
+		expect(s.hairlineMode).toBe("paused_amber");
+		expect(s.escalationReason).toContain("spilling into system RAM");
+	});
+
+	it("escalates to stalled Red after 30s silence in active LLM phase", () => {
+		const s = derivePinnedStripState({
+			...baseStrip,
+			telemetry: {
+				...INITIAL_LIVE_TURN_TELEMETRY,
+				phase: "thinking",
+				turnStartedAt: now - 35_000,
+				lastEventAt: now - 31_000,
+				reasoningChars: 120,
+				reasoningTokens: 30,
+			},
+		});
+		expect(s.tier).toBe("stalled");
+		expect(s.hairlineMode).toBe("frozen_red");
+	});
+
+	it("computes Zed context ring against usable local budget (window - 4096)", () => {
+		const s = derivePinnedStripState({
+			...baseStrip,
+			contextUsed: 25_000,
+			contextWindow: 32_768,
+			telemetry: {
+				...INITIAL_LIVE_TURN_TELEMETRY,
+				phase: "streaming",
+				turnStartedAt: now - 2_000,
+				lastEventAt: now - 100,
+			},
+		});
+		expect(s.contextRing?.usableBudget).toBe(28_672);
+		expect(s.contextRing?.tone).toBe("red");
 	});
 });

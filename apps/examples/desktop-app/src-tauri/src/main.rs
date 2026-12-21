@@ -7,6 +7,7 @@ mod close_guard;
 mod linux_webview;
 #[cfg(target_os = "macos")]
 mod macos_notification;
+mod win_telemetry;
 
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -2684,6 +2685,7 @@ fn main() {
         .manage(Arc::new(UpdateState::default()))
         .manage(DesktopActionState::default())
         .manage(CloseGuardState::default())
+        .manage(win_telemetry::SleepGuardState::new())
         .setup(move |app| {
             app.manage(AppContext {
                 launch_cwd: launch_cwd.clone(),
@@ -2799,7 +2801,9 @@ fn main() {
             relaunch_app,
             quit_app,
             set_background_servers,
-            window_ready
+            window_ready,
+            win_telemetry::get_gpu_memory_snapshot,
+            win_telemetry::set_prevent_idle_sleep
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri app")
@@ -2810,6 +2814,9 @@ fn main() {
                 ..
             } => show_main_window(app_handle),
             RunEvent::ExitRequested { .. } | RunEvent::Exit => {
+                app_handle
+                    .state::<win_telemetry::SleepGuardState>()
+                    .set_active(false);
                 let keep: Vec<u32> = app_handle
                     .state::<CloseGuardState>()
                     .keep_on_quit

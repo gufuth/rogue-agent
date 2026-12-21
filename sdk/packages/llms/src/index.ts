@@ -147,6 +147,10 @@ export {
 	type ClineWebSearchResult,
 	createCline,
 } from "./providers/vendors/cline";
+export {
+	createOpenRouterKeepaliveFetch,
+	subscribeOpenRouterKeepalive,
+} from "./providers/vendors/openai-compatible";
 export { LangfuseAttributesSpanProcessor } from "./services/LangfuseAttributesSpanProcessor";
 export {
 	disposeLangfuseTelemetry,

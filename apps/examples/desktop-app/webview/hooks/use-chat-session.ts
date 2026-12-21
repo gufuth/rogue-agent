@@ -183,9 +183,54 @@ const RELEVANT_STREAMS = new Set([
 	"chat_tool_call_update",
 	"chat_tool_call_end",
 	"chat_core_log",
+	"chat_heartbeat",
 	"chat_usage",
 	"chat_done",
 ]);
+
+export type LiveTurnPhase =
+	| "idle"
+	| "booting"
+	| "loading_model"
+	| "prefilling"
+	| "thinking"
+	| "tool"
+	| "streaming"
+	| "awaiting_user";
+
+export type LiveTurnTelemetry = {
+	phase: LiveTurnPhase;
+	lastEventAt: number;
+	turnStartedAt: number | null;
+	reasoningChars: number;
+	reasoningTokens: number;
+	outputChars: number;
+	outputTokens: number;
+	rollingTps: number | null;
+	slowBurstMs: number;
+	burstTokens: number;
+	lastHeartbeatSource: "openrouter" | "mcp" | "stream" | "tool" | null;
+	lastHeartbeatAt: number | null;
+	mcpProgress: { progress: number; total?: number; message?: string } | null;
+	lastTurnInputTokens: number | null;
+};
+
+export const INITIAL_LIVE_TURN_TELEMETRY: LiveTurnTelemetry = {
+	phase: "idle",
+	lastEventAt: 0,
+	turnStartedAt: null,
+	reasoningChars: 0,
+	reasoningTokens: 0,
+	outputChars: 0,
+	outputTokens: 0,
+	rollingTps: null,
+	slowBurstMs: 0,
+	burstTokens: 0,
+	lastHeartbeatSource: null,
+	lastHeartbeatAt: null,
+	mcpProgress: null,
+	lastTurnInputTokens: null,
+};
 
 /** Chunks that mean the model is answering again after a resend. */
 const MODEL_OUTPUT_STREAMS = new Set([
@@ -733,6 +778,38 @@ export function useChatSession(environmentId: string) {
 	const providerSignalIdRef = useRef(0);
 	const [toolCalls, setToolCalls] = useState(0);
 	const [tokensIn, setTokensIn] = useState(0);
+	const [telemetry, setTelemetry] = useState<LiveTurnTelemetry>(
+		INITIAL_LIVE_TURN_TELEMETRY,
+	);
+	const telemetryRef = useRef<LiveTurnTelemetry>(INITIAL_LIVE_TURN_TELEMETRY);
+	const burstRef = useRef<{
+		mode: "thinking" | "streaming" | null;
+		startedAt: number;
+		chars: number;
+		slowSince: number | null;
+	}>({ mode: null, startedAt: 0, chars: 0, slowSince: null });
+	const commitTelemetry = useCallback(() => {
+		setTelemetry({ ...telemetryRef.current });
+	}, []);
+	const resetTelemetryForTurn = useCallback(
+		(startedAt: number) => {
+			burstRef.current = {
+				mode: null,
+				startedAt: 0,
+				chars: 0,
+				slowSince: null,
+			};
+			telemetryRef.current = {
+				...INITIAL_LIVE_TURN_TELEMETRY,
+				phase: "prefilling",
+				turnStartedAt: startedAt,
+				lastEventAt: startedAt,
+				lastTurnInputTokens: telemetryRef.current.lastTurnInputTokens,
+			};
+			setTelemetry({ ...telemetryRef.current });
+		},
+		[],
+	);
 	const [tokensOut, setTokensOut] = useState(0);
 	const [cacheReadTokens, setCacheReadTokens] = useState(0);
 	const [totalCostUsd, setTotalCostUsd] = useState(0);
@@ -1095,12 +1172,35 @@ export function useChatSession(environmentId: string) {
 		setEstimatedCostUsd(0);
 		setFileDiffs([]);
 		setDiffSummary(EMPTY_DIFF_SUMMARY);
+		burstRef.current = {
+			mode: null,
+			startedAt: 0,
+			chars: 0,
+			slowSince: null,
+		};
+		telemetryRef.current = INITIAL_LIVE_TURN_TELEMETRY;
+		setTelemetry(INITIAL_LIVE_TURN_TELEMETRY);
 	}, []);
 
 	const setErrorState = useCallback(
 		(msg: string, sid: string | null = null, meta?: ChatMessage["meta"]) => {
 			outstandingOptimisticUserIdsRef.current.clear();
 			rekeyedOptimisticIdByMessageIdRef.current = {};
+			burstRef.current = {
+				mode: null,
+				startedAt: 0,
+				chars: 0,
+				slowSince: null,
+			};
+			telemetryRef.current = {
+				...telemetryRef.current,
+				phase: "idle",
+				mcpProgress: null,
+				rollingTps: null,
+				slowBurstMs: 0,
+				burstTokens: 0,
+			};
+			setTelemetry({ ...telemetryRef.current });
 			setError(msg);
 			setStatus("error");
 			setMessages((prev) =>
@@ -1691,7 +1791,8 @@ export function useChatSession(environmentId: string) {
 			pendingStreamTranscriptRef.current = "";
 			setRawTranscript((prev) => `${prev}${transcript}`);
 		}
-	}, [appendMessageContent, appendMessageReasoning]);
+		commitTelemetry();
+	}, [appendMessageContent, appendMessageReasoning, commitTelemetry]);
 
 	const schedulePendingStreamFlush = useCallback(() => {
 		if (streamFlushTimerRef.current !== null) {
@@ -2093,6 +2194,50 @@ export function useChatSession(environmentId: string) {
 
 			// --- Text stream (buffered) ---
 			if (payload.stream === "chat_text") {
+				const now = Date.now();
+				const chunkLen = payload.chunk.length;
+				const prev = telemetryRef.current;
+				if (burstRef.current.mode !== "streaming") {
+					burstRef.current = {
+						mode: "streaming",
+						startedAt: now,
+						chars: chunkLen,
+						slowSince: null,
+					};
+				} else {
+					burstRef.current.chars += chunkLen;
+				}
+				const burstTokens = Math.floor(burstRef.current.chars / 4);
+				const elapsedMs = now - burstRef.current.startedAt;
+				const rollingTps =
+					burstTokens >= 6 && elapsedMs >= 1_000
+						? Math.round((burstTokens / (elapsedMs / 1000)) * 10) / 10
+						: null;
+				if (rollingTps !== null && rollingTps < 15 && burstTokens >= 20) {
+					if (burstRef.current.slowSince === null) {
+						burstRef.current.slowSince = now;
+					}
+				} else {
+					burstRef.current.slowSince = null;
+				}
+				const slowBurstMs =
+					burstRef.current.slowSince !== null
+						? Math.max(0, now - burstRef.current.slowSince)
+						: 0;
+				const outputChars = prev.outputChars + chunkLen;
+				telemetryRef.current = {
+					...prev,
+					phase: "streaming",
+					lastEventAt: now,
+					turnStartedAt: prev.turnStartedAt ?? now,
+					outputChars,
+					outputTokens: Math.max(prev.outputTokens, Math.round(outputChars / 4)),
+					rollingTps,
+					burstTokens,
+					slowBurstMs,
+					lastHeartbeatSource: "stream",
+					lastHeartbeatAt: now,
+				};
 				let assistantId = activeAssistantMessageIdRef.current;
 				if (!assistantId) {
 					assistantId = makeId("assistant");
@@ -2137,6 +2282,53 @@ export function useChatSession(environmentId: string) {
 					parsed = { text: payload.chunk };
 				}
 				if (parsed.text || parsed.redacted === true) {
+					const now = Date.now();
+					const chunkLen = (parsed.text ?? "").length;
+					const prev = telemetryRef.current;
+					if (burstRef.current.mode !== "thinking") {
+						burstRef.current = {
+							mode: "thinking",
+							startedAt: now,
+							chars: chunkLen,
+							slowSince: null,
+						};
+					} else {
+						burstRef.current.chars += chunkLen;
+					}
+					const burstTokens = Math.floor(burstRef.current.chars / 4);
+					const elapsedMs = now - burstRef.current.startedAt;
+					const rollingTps =
+						burstTokens >= 6 && elapsedMs >= 1_000
+							? Math.round((burstTokens / (elapsedMs / 1000)) * 10) / 10
+							: null;
+					if (rollingTps !== null && rollingTps < 15 && burstTokens >= 20) {
+						if (burstRef.current.slowSince === null) {
+							burstRef.current.slowSince = now;
+						}
+					} else {
+						burstRef.current.slowSince = null;
+					}
+					const slowBurstMs =
+						burstRef.current.slowSince !== null
+							? Math.max(0, now - burstRef.current.slowSince)
+							: 0;
+					const reasoningChars = prev.reasoningChars + chunkLen;
+					telemetryRef.current = {
+						...prev,
+						phase: "thinking",
+						lastEventAt: now,
+						turnStartedAt: prev.turnStartedAt ?? now,
+						reasoningChars,
+						reasoningTokens: Math.max(
+							prev.reasoningTokens,
+							Math.round(reasoningChars / 4),
+						),
+						rollingTps,
+						burstTokens,
+						slowBurstMs,
+						lastHeartbeatSource: "stream",
+						lastHeartbeatAt: now,
+					};
 					const pending = pendingStreamReasoningRef.current;
 					const existing = pending.get(assistantId);
 					pending.set(assistantId, {
@@ -2167,6 +2359,33 @@ export function useChatSession(environmentId: string) {
 						? (parsed.update as Record<string, unknown>)
 						: undefined;
 				if (!update) return;
+				const mcpProgressRaw = update.mcpProgress as
+					| { progress?: unknown; total?: unknown; message?: unknown }
+					| undefined;
+				if (
+					mcpProgressRaw &&
+					typeof mcpProgressRaw === "object" &&
+					typeof mcpProgressRaw.progress === "number"
+				) {
+					const now = Date.now();
+					telemetryRef.current = {
+						...telemetryRef.current,
+						phase: "tool",
+						lastEventAt: now,
+						lastHeartbeatSource: "mcp",
+						lastHeartbeatAt: now,
+						mcpProgress: {
+							progress: mcpProgressRaw.progress,
+							...(typeof mcpProgressRaw.total === "number"
+								? { total: mcpProgressRaw.total }
+								: {}),
+							...(typeof mcpProgressRaw.message === "string"
+								? { message: mcpProgressRaw.message }
+								: {}),
+						},
+					};
+					commitTelemetry();
+				}
 				const stream = update.stream;
 				const chunk =
 					(stream === "stdout" || stream === "stderr") &&
@@ -2181,6 +2400,14 @@ export function useChatSession(environmentId: string) {
 				if (!chunk && detachable === undefined && !sourceTruncated) return;
 				const pending = pendingToolOutputRef.current;
 				const existing = pending.get(messageId);
+				const now = Date.now();
+				telemetryRef.current = {
+					...telemetryRef.current,
+					phase: "tool",
+					lastEventAt: now,
+					lastHeartbeatSource: "tool",
+					lastHeartbeatAt: now,
+				};
 				const appended = appendCappedCommandOutput(existing?.text ?? "", chunk);
 				pending.set(messageId, {
 					text: appended.output,
@@ -2285,6 +2512,7 @@ export function useChatSession(environmentId: string) {
 				activeAssistantMessageIdRef.current = null;
 				setActiveAssistantMessageId(null);
 				clearLiveToolRefs();
+				resetTelemetryForTurn(Date.now());
 				setStatus("running");
 				// The prompt just left the queue: drop it from the local snapshot
 				// immediately. Waiting for the next server snapshot leaves a
@@ -2489,6 +2717,31 @@ export function useChatSession(environmentId: string) {
 				return;
 			}
 
+			if (payload.stream === "chat_heartbeat") {
+				let hb: { source?: unknown; ts?: unknown } = {};
+				try {
+					hb = JSON.parse(payload.chunk) as { source?: unknown; ts?: unknown };
+				} catch {
+					hb = {};
+				}
+				const now = Date.now();
+				const src =
+					hb.source === "openrouter" ||
+					hb.source === "mcp" ||
+					hb.source === "stream" ||
+					hb.source === "tool"
+						? hb.source
+						: "openrouter";
+				telemetryRef.current = {
+					...telemetryRef.current,
+					lastEventAt: now,
+					lastHeartbeatSource: src,
+					lastHeartbeatAt: now,
+				};
+				commitTelemetry();
+				return;
+			}
+
 			if (payload.stream === "chat_usage") {
 				let usage: ChatUsageEvent;
 				try {
@@ -2498,6 +2751,11 @@ export function useChatSession(environmentId: string) {
 				}
 				if (typeof usage.inputTokens === "number") {
 					setTokensIn(usage.inputTokens);
+					telemetryRef.current = {
+						...telemetryRef.current,
+						lastTurnInputTokens: usage.inputTokens,
+					};
+					commitTelemetry();
 				}
 				if (typeof usage.outputTokens === "number") {
 					// Reasoning tokens are billed as output; show them as output.
@@ -2549,6 +2807,21 @@ export function useChatSession(environmentId: string) {
 
 			if (payload.stream === "chat_done") {
 				setActivityLabel(null);
+				burstRef.current = {
+					mode: null,
+					startedAt: 0,
+					chars: 0,
+					slowSince: null,
+				};
+				telemetryRef.current = {
+					...telemetryRef.current,
+					phase: "idle",
+					mcpProgress: null,
+					rollingTps: null,
+					slowBurstMs: 0,
+					burstTokens: 0,
+				};
+				commitTelemetry();
 				// The turn is over: any optimistic bubble still registered was
 				// consumed by a direct send and must not be re-keyed by a later
 				// queued prompt that happens to repeat the same text. Clear
@@ -2644,6 +2917,24 @@ export function useChatSession(environmentId: string) {
 					},
 				});
 				setToolCalls((prev) => prev + 1);
+				const now = Date.now();
+				burstRef.current = {
+					mode: null,
+					startedAt: 0,
+					chars: 0,
+					slowSince: null,
+				};
+				telemetryRef.current = {
+					...telemetryRef.current,
+					phase: "tool",
+					lastEventAt: now,
+					turnStartedAt: telemetryRef.current.turnStartedAt ?? now,
+					rollingTps: null,
+					slowBurstMs: 0,
+					burstTokens: 0,
+					mcpProgress: null,
+				};
+				commitTelemetry();
 				return;
 			}
 
@@ -2659,6 +2950,23 @@ export function useChatSession(environmentId: string) {
 			const messageId = toolCallId
 				? liveToolMessageIdsRef.current[toolCallId]
 				: undefined;
+			const now = Date.now();
+			burstRef.current = {
+				mode: null,
+				startedAt: 0,
+				chars: 0,
+				slowSince: null,
+			};
+			telemetryRef.current = {
+				...telemetryRef.current,
+				phase: "prefilling",
+				lastEventAt: now,
+				rollingTps: null,
+				slowBurstMs: 0,
+				burstTokens: 0,
+				mcpProgress: null,
+			};
+			commitTelemetry();
 			const toolInput =
 				parsed.input ??
 				(toolCallId ? liveToolInputsRef.current[toolCallId] : undefined);
@@ -3607,6 +3915,7 @@ export function useChatSession(environmentId: string) {
 				activeAssistantMessageIdRef.current = null;
 				setActiveAssistantMessageId(null);
 				clearLiveToolRefs();
+				resetTelemetryForTurn(now);
 				setStatus("starting");
 			} else if (optimisticQueuedPromptId) {
 				// Invalidate any in-flight server queue double-check: its snapshot
@@ -5254,6 +5563,7 @@ export function useChatSession(environmentId: string) {
 		lastFinishReason,
 		providerSignals,
 		summary,
+		telemetry,
 		fileDiffs,
 		diffFromWorkspace,
 		refreshDiffs: refreshActiveDiffs,

@@ -405,6 +405,18 @@ function handleAgentEvent(
 						update: event.update,
 					}),
 				);
+				if (
+					event.update &&
+					typeof event.update === "object" &&
+					"mcpProgress" in event.update
+				) {
+					emitChunk(
+						ctx,
+						sessionId,
+						"chat_heartbeat",
+						JSON.stringify({ source: "mcp", ts: nowMs() }),
+					);
+				}
 			}
 			break;
 		}
@@ -440,6 +452,24 @@ function handleAgentEvent(
 			break;
 		}
 		case "notice": {
+			const meta =
+				event.metadata &&
+				typeof event.metadata === "object" &&
+				!Array.isArray(event.metadata)
+					? (event.metadata as Record<string, unknown>)
+					: undefined;
+			if (meta?.kind === "heartbeat") {
+				emitChunk(
+					ctx,
+					sessionId,
+					"chat_heartbeat",
+					JSON.stringify({
+						source: typeof meta.source === "string" ? meta.source : "openrouter",
+						ts: typeof meta.ts === "number" ? meta.ts : nowMs(),
+					}),
+				);
+				break;
+			}
 			emitChunk(
 				ctx,
 				sessionId,
@@ -1223,6 +1253,18 @@ export function handleHubLiveEvent(
 					update: event.payload?.update,
 				}),
 			);
+			if (
+				event.payload?.update &&
+				typeof event.payload.update === "object" &&
+				"mcpProgress" in event.payload.update
+			) {
+				emitChunk(
+					ctx,
+					sessionId,
+					"chat_heartbeat",
+					JSON.stringify({ source: "mcp", ts: nowMs() }),
+				);
+			}
 			return;
 		}
 		case "tool.finished": {

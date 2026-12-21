@@ -308,6 +308,78 @@ export function createLocalTimingsMetadataExtractor(providerId: string) {
 	};
 }
 
+type OpenRouterKeepaliveListener = (event: { source: "openrouter"; ts: number }) => void;
+const openRouterKeepaliveListeners = new Set<OpenRouterKeepaliveListener>();
+
+export function subscribeOpenRouterKeepalive(
+	listener: OpenRouterKeepaliveListener,
+): () => void {
+	openRouterKeepaliveListeners.add(listener);
+	return () => {
+		openRouterKeepaliveListeners.delete(listener);
+	};
+}
+
+export function createOpenRouterKeepaliveFetch(
+	baseFetch: typeof fetch,
+	onKeepalive: () => void = () => {
+		const ts = Date.now();
+		for (const listener of openRouterKeepaliveListeners) {
+			try {
+				listener({ source: "openrouter", ts });
+			} catch {
+				// ignore listener errors
+			}
+		}
+	},
+): typeof fetch {
+	return (async (input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> => {
+		const response = await baseFetch(input, init);
+		const contentType = response.headers.get("content-type") ?? "";
+		if (!response.ok || !response.body || !contentType.toLowerCase().includes("text/event-stream")) {
+			return response;
+		}
+		const decoder = new TextDecoder();
+		let lineBuf = "";
+		let lastEmitAt = 0;
+		const transform = new TransformStream<Uint8Array, Uint8Array>({
+			transform(chunk, controller) {
+				controller.enqueue(chunk);
+				const text = decoder.decode(chunk, { stream: true });
+				if (!text) return;
+				lineBuf = (lineBuf + text).slice(-4096);
+				const lines = lineBuf.split(/\r?\n/);
+				lineBuf = lines.pop() ?? "";
+				for (const line of lines) {
+					if (line.startsWith(":")) {
+						const now = Date.now();
+						if (now - lastEmitAt >= 1_000) {
+							lastEmitAt = now;
+							onKeepalive();
+						}
+						break;
+					}
+				}
+			},
+			flush() {
+				const tail = decoder.decode();
+				if (tail && (lineBuf + tail).trimStart().startsWith(":")) {
+					const now = Date.now();
+					if (now - lastEmitAt >= 1_000) {
+						lastEmitAt = now;
+						onKeepalive();
+					}
+				}
+			},
+		});
+		return new Response(response.body.pipeThrough(transform), {
+			status: response.status,
+			statusText: response.statusText,
+			headers: response.headers,
+		});
+	}) as typeof fetch;
+}
+
 export async function createOpenAICompatibleProviderModule(
 	config: GatewayResolvedProviderConfig,
 	context: GatewayProviderContext,
@@ -319,12 +391,16 @@ export async function createOpenAICompatibleProviderModule(
 	const apiKey = await resolveApiKey(config);
 	const fetch = createAzureApiVersionFetch(config);
 	const onResponseError = readResponseErrorHandler(config);
-	const providerFetch = onResponseError
+	const baseProviderFetch = onResponseError
 		? createResponseErrorFetch({
 				fetch: ensureFetch(fetch),
 				onResponseError,
 			})
 		: fetch;
+	const providerFetch =
+		context.provider.id === "openrouter"
+			? createOpenRouterKeepaliveFetch(ensureFetch(baseProviderFetch))
+			: baseProviderFetch;
 	const isLocal =
 		context.provider.id === "lmstudio" ||
 		context.provider.id === "strata" ||

@@ -1285,3 +1285,12 @@ describe("CommandSpawnError", () => {
 		expect((error as CommandSpawnError).missing).toBe("cwd");
 	});
 });
+
+describe("stripAnsiSequences", () => {
+	it("removes ANSI color and cursor escape codes cleanly", async () => {
+		const { stripAnsiSequences } = await import("./bash");
+		expect(stripAnsiSequences("\u001b[31mError:\u001b[0m failed \u001b[1;32mok\u001b[0m")).toBe(
+			"Error: failed ok",
+		);
+	});
+});

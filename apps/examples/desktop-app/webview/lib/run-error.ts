@@ -57,6 +57,11 @@ const RUN_FAILED_PREFIX = /^The run failed:?\s*/;
 // specific guidance for them.
 const PLAIN_FAILURES: Array<{ test: RegExp; plain: string }> = [
 	{
+		test: /entire reply limit on hidden thinking|used its entire reply limit/i,
+		plain:
+			"The local model used its full reply limit on hidden thinking without writing an answer. Try again, or switch to a cloud model.",
+	},
+	{
 		test: /local reasoning budget|stuck in a thinking loop|repeated itself while thinking|reasoning_budget_exceeded|reasoning_repetition/i,
 		plain:
 			"The local model got stuck thinking without producing an answer. Try again, or switch to a faster model.",

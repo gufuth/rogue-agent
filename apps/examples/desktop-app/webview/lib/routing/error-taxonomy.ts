@@ -222,7 +222,7 @@ export function classifyRoutingError(input: ErrorInput): ClassifiedError {
 	if (/exceeded maxIterations\s*\(\d+\)|step safety limit/i.test(message)) {
 		return done("step_limit", false);
 	}
-	if (/local reasoning budget|stuck in a thinking loop|repeated itself while thinking|reasoning_budget_exceeded|reasoning_repetition/i.test(message)) {
+	if (/local reasoning budget|stuck in a thinking loop|repeated itself while thinking|entire reply limit on hidden thinking|used its entire reply limit|reasoning_budget_exceeded|reasoning_repetition/i.test(message)) {
 		return done("reasoning_budget", false);
 	}
 	if (status === 402 || any(CREDIT_PATTERNS, message)) {

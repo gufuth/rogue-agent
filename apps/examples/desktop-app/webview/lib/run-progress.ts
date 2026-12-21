@@ -6,7 +6,9 @@ import {
 } from "@/components/views/chat/messages/tool-summaries";
 import { describeCommandPlainRunning } from "@/lib/command-plain";
 import { isLocalProvider } from "@/lib/local-providers";
-import { isPlanToolName } from "@/lib/plan-state";
+import { isPlanToolName, type Plan, planCounts, currentStage, shortLabel } from "@/lib/plan-state";
+import type { LiveTurnTelemetry } from "@/hooks/use-chat-session";
+import type { GpuMemorySnapshot } from "@/lib/desktop-client";
 import { singleCommand, stepLabelForTool } from "@/lib/step-status";
 import { targetPaths } from "@/lib/status-flavor";
 
@@ -233,4 +235,253 @@ export function formatElapsed(ms: number): string {
 	return h > 0
 		? `${h}:${String(m).padStart(2, "0")}:${ss}`
 		: `${m}:${ss}`;
+}
+
+export type PinnedStripTier =
+	| "working"
+	| "deep_work"
+	| "slow_degraded"
+	| "stalled"
+	| "awaiting_user";
+
+export type PinnedHairlineMode =
+	| "determinate"
+	| "indeterminate"
+	| "paused_amber"
+	| "frozen_red";
+
+export type PinnedStripState = {
+	visible: boolean;
+	tier: PinnedStripTier;
+	hairlineMode: PinnedHairlineMode;
+	determinateRatio: number | null;
+	phaseLabel: string;
+	stepBadge: string | null;
+	escalationReason: string | null;
+	contextRing: {
+		ratio: number;
+		used: number;
+		usableBudget: number;
+		tone: "neutral" | "amber" | "red";
+	} | null;
+	liveTps: number | null;
+	thoughtTokens: number;
+	outputTokens: number;
+	lastHeartbeatAgeSec: number | null;
+};
+
+export function derivePinnedStripState(input: {
+	status: string;
+	providerId?: string;
+	modelId?: string;
+	telemetry: LiveTurnTelemetry;
+	plan?: Plan | null;
+	messages: ChatMessage[];
+	pendingApprovals: number;
+	pendingQuestions: number;
+	contextUsed?: number | null;
+	contextWindow?: number | null;
+	gpuSnapshot?: GpuMemorySnapshot | null;
+	gpuBaselineSharedMb?: number | null;
+	now: number;
+}): PinnedStripState {
+	const busy = isRunBusy(input.status);
+	if (!busy) {
+		return {
+			visible: false,
+			tier: "working",
+			hairlineMode: "indeterminate",
+			determinateRatio: null,
+			phaseLabel: "Ready",
+			stepBadge: null,
+			escalationReason: null,
+			contextRing: null,
+			liveTps: null,
+			thoughtTokens: 0,
+			outputTokens: 0,
+			lastHeartbeatAgeSec: null,
+		};
+	}
+
+	const isLocal = isLocalProvider(input.providerId);
+	const t = input.telemetry;
+	const waitingOnUser = input.pendingApprovals + input.pendingQuestions > 0;
+	const counts = input.plan ? planCounts(input.plan) : null;
+	const stage = input.plan ? currentStage(input.plan) : null;
+	const stepBadge =
+		counts && counts.total > 0
+			? `Step ${Math.max(1, counts.currentIndex ?? counts.done)} of ${counts.total}`
+			: null;
+
+	const lastMsg = [...input.messages].reverse().find((m) => m.role !== "status");
+	const toolRunning =
+		lastMsg?.role === "tool" && buildToolPresentation(lastMsg).inProgress;
+	const toolName =
+		lastMsg?.role === "tool"
+			? lastMsg.meta?.toolName || parseToolPayload(lastMsg.content)?.toolName
+			: undefined;
+	const runningCommand =
+		toolRunning && (toolName ?? "").toLowerCase() === "run_commands";
+
+	const startedAt = t.turnStartedAt ?? input.now;
+	const elapsedSec = Math.max(0, Math.floor((input.now - startedAt) / 1000));
+	const lastEventAt = t.lastEventAt > 0 ? t.lastEventAt : startedAt;
+	const quietMs = Math.max(0, input.now - lastEventAt);
+	const lastHeartbeatAgeSec =
+		t.lastHeartbeatAt !== null
+			? Math.max(0, Math.floor((input.now - t.lastHeartbeatAt) / 1000))
+			: null;
+
+	let phaseLabel = "Starting run";
+	if (input.status === "stopping") {
+		phaseLabel = "Stopping";
+	} else if (waitingOnUser) {
+		phaseLabel = "Waiting for your approval";
+	} else if (toolRunning) {
+		if (t.mcpProgress?.message) {
+			phaseLabel = trimTo(t.mcpProgress.message, 48);
+		} else {
+			const call =
+				lastMsg && lastMsg.role === "tool"
+					? parseToolPayload(lastMsg.content)
+					: null;
+			phaseLabel = `${describeToolCall(toolName, call?.input, {
+				waiting: runningCommand,
+			})}${elapsedSec >= 3 ? ` · ${elapsedSec}s` : ""}`;
+		}
+	} else if (t.phase === "streaming" && t.outputChars > 0) {
+		phaseLabel =
+			t.rollingTps !== null
+				? `Writing reply · ${Math.round(t.rollingTps)} tok/s`
+				: "Writing reply";
+	} else if (t.phase === "thinking") {
+		const thoughtsPart =
+			t.reasoningTokens >= 20 ? ` (${t.reasoningTokens} thoughts)` : "";
+		phaseLabel = `Thinking privately · ${elapsedSec}s${thoughtsPart}`;
+	} else if (t.lastHeartbeatSource === "openrouter" && !isLocal) {
+		phaseLabel = `Waiting on cloud model (connected)${elapsedSec >= 3 ? ` · ${elapsedSec}s` : ""}`;
+	} else if (isLocal) {
+		phaseLabel =
+			elapsedSec < 3
+				? "Connecting to local model"
+				: `Loading model & reading prompt · ${elapsedSec}s`;
+	} else if (stage) {
+		phaseLabel = shortLabel(stage.label, 48, 8);
+	} else {
+		phaseLabel =
+			elapsedSec >= 3
+				? `Waiting on cloud model · ${elapsedSec}s`
+				: "Starting run";
+	}
+
+	const gpuSpillover = Boolean(
+		isLocal &&
+			input.gpuSnapshot?.available &&
+			input.gpuSnapshot.dedicated_budget_mb > 0 &&
+			input.gpuSnapshot.dedicated_used_mb >=
+				input.gpuSnapshot.dedicated_budget_mb * 0.9 &&
+			input.gpuBaselineSharedMb !== null &&
+			input.gpuBaselineSharedMb !== undefined &&
+			input.gpuSnapshot.shared_used_mb - input.gpuBaselineSharedMb >= 512,
+	);
+	const slowCrawl = Boolean(
+		isLocal &&
+			t.rollingTps !== null &&
+			t.rollingTps < 15 &&
+			t.slowBurstMs >= 5_000 &&
+			t.burstTokens >= 20,
+	);
+
+	const isColdLoad =
+		isLocal &&
+		!toolRunning &&
+		t.phase !== "streaming" &&
+		t.phase !== "thinking" &&
+		t.outputChars === 0 &&
+		t.reasoningChars === 0;
+	const amberAt = runningCommand ? 30_000 : isColdLoad ? 20_000 : 12_000;
+	const redAt = runningCommand ? 300_000 : isColdLoad ? 45_000 : 30_000;
+
+	let tier: PinnedStripTier = elapsedSec >= 3 ? "deep_work" : "working";
+	let escalationReason: string | null = null;
+
+	if (waitingOnUser) {
+		tier = "awaiting_user";
+	} else if (input.status !== "stopping") {
+		if (quietMs >= redAt) {
+			tier = "stalled";
+			escalationReason = isLocal
+				? `No response for ${Math.floor(quietMs / 1000)}s — local model may be stuck.`
+				: `No response from cloud provider for ${Math.floor(quietMs / 1000)}s.`;
+		} else if (gpuSpillover) {
+			tier = "slow_degraded";
+			const tpsNote = t.rollingTps !== null ? ` (${Math.round(t.rollingTps)} tok/s)` : "";
+			escalationReason = `Running slowly — spilling into system RAM${tpsNote}.`;
+		} else if (slowCrawl) {
+			tier = "slow_degraded";
+			escalationReason = `Running slowly (${Math.round(t.rollingTps ?? 0)} tok/s) — cloud will be much faster.`;
+		} else if (quietMs >= amberAt) {
+			tier = "slow_degraded";
+			escalationReason = runningCommand
+				? "Command is still running with no new output yet."
+				: isColdLoad
+					? "Local model is still loading into graphics memory."
+					: "Taking longer than usual — no new tokens yet.";
+		}
+	}
+
+	let determinateRatio: number | null = null;
+	if (
+		t.mcpProgress &&
+		typeof t.mcpProgress.total === "number" &&
+		t.mcpProgress.total > 0
+	) {
+		determinateRatio = Math.min(
+			1,
+			Math.max(0, t.mcpProgress.progress / t.mcpProgress.total),
+		);
+	} else if (counts && counts.total > 0) {
+		determinateRatio = Math.min(1, Math.max(0, counts.done / counts.total));
+	}
+
+	let hairlineMode: PinnedHairlineMode =
+		determinateRatio !== null ? "determinate" : "indeterminate";
+	if (tier === "stalled") hairlineMode = "frozen_red";
+	else if (tier === "slow_degraded" || tier === "awaiting_user") {
+		hairlineMode = "paused_amber";
+	}
+
+	let contextRing: PinnedStripState["contextRing"] = null;
+	if (
+		typeof input.contextWindow === "number" &&
+		input.contextWindow > 0 &&
+		typeof input.contextUsed === "number" &&
+		input.contextUsed >= 0
+	) {
+		const usableBudget = isLocal
+			? Math.max(1, input.contextWindow - 4_096)
+			: input.contextWindow;
+		const ratio = Math.min(1, Math.max(0, input.contextUsed / usableBudget));
+		contextRing = {
+			ratio,
+			used: input.contextUsed,
+			usableBudget,
+			tone: ratio >= 0.85 ? "red" : ratio >= 0.7 ? "amber" : "neutral",
+		};
+	}
+
+	return {
+		visible: true,
+		tier,
+		hairlineMode,
+		determinateRatio,
+		phaseLabel,
+		stepBadge,
+		escalationReason,
+		contextRing,
+		liveTps: t.rollingTps,
+		thoughtTokens: t.reasoningTokens,
+		outputTokens: t.outputTokens,
+		lastHeartbeatAgeSec,
+	};
 }

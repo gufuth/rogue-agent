@@ -22,6 +22,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { AgentRuntime } from "@cline/agents";
+import { subscribeOpenRouterKeepalive } from "@cline/llms";
 import { resolveClineDataDir } from "@cline/shared/storage";
 import { createAgentRuntime } from "@cline/agents";
 import {
@@ -1069,6 +1070,19 @@ export class SessionRuntime {
 			}
 		}
 
+		const isOpenRouterRun =
+			(this.config.providerId ?? "").trim().toLowerCase() === "openrouter";
+		const unsubKeepalive = isOpenRouterRun
+			? subscribeOpenRouterKeepalive(({ source, ts }) => {
+					this.emitLegacyEvent({
+						type: "notice",
+						noticeType: "status",
+						message: "Waiting on cloud model (connected)",
+						metadata: { kind: "heartbeat", source, ts },
+					});
+				})
+			: undefined;
+
 		let runResult: AgentRunResult | undefined;
 		let thrownError: Error | undefined;
 		try {
@@ -1084,6 +1098,7 @@ export class SessionRuntime {
 		} catch (error) {
 			thrownError = error instanceof Error ? error : new Error(String(error));
 		} finally {
+			unsubKeepalive?.();
 			unsubscribe();
 			this.config.abortSignal?.removeEventListener(
 				"abort",

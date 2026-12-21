@@ -106,6 +106,55 @@ describe("wave 14: Stop reaches the MCP server", () => {
 		}
 	}, 30_000);
 
+	it("dispatches notifications/progress for active calls via emitUpdate", async () => {
+		const script = join(root, "progress-mcp.mjs");
+		writeFileSync(
+			script,
+			[
+				'import { createInterface } from "node:readline";',
+				'const rl = createInterface({ input: process.stdin });',
+				'rl.on("line", (line) => {',
+				'  if (!line.trim()) return;',
+				'  const msg = JSON.parse(line);',
+				'  if (msg.method === "initialize") {',
+				'    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "p", version: "1" } } }) + "\\n");',
+				'  } else if (msg.method === "tools/call") {',
+				'    const token = msg.params?._meta?.progressToken;',
+				'    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token, progress: 2, total: 5, message: "Indexing" } }) + "\\n");',
+				'    setTimeout(() => {',
+				'      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: "ok" }] } }) + "\\n");',
+				'      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token, progress: 99, total: 5, message: "Late" } }) + "\\n");',
+				'    }, 30);',
+				'  }',
+				'});',
+			].join("\n"),
+			"utf8",
+		);
+		const client = await createDefaultMcpServerClientFactory()({
+			name: "progress-srv",
+			transport: { type: "stdio", command: process.execPath, args: [script] },
+		} as unknown as McpServerRegistration);
+		const updates: unknown[] = [];
+		try {
+			await client.connect();
+			const res = await client.callTool({
+				name: "index",
+				context: {
+					agentId: "a",
+					iteration: 1,
+					emitUpdate: (u) => updates.push(u),
+				},
+			});
+			expect(res).toMatchObject({ content: [{ type: "text", text: "ok" }] });
+			await new Promise((r) => setTimeout(r, 40));
+			expect(updates).toEqual([
+				{ mcpProgress: { progress: 2, total: 5, message: "Indexing" } },
+			]);
+		} finally {
+			await client.disconnect().catch(() => {});
+		}
+	}, 30_000);
+
 	it("closing the server ends what it started too", async () => {
 		const log = join(root, "b.log");
 		const pid = join(root, "b.pid");

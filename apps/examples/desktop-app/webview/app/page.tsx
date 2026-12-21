@@ -124,13 +124,20 @@ import {
 	shouldClearAttachmentsOnHydrate,
 	shouldClearAttachmentsOnPaneReset,
 } from "@/lib/pane-attachments";
-import { desktopClient, openExternalUrl } from "@/lib/desktop-client";
+import {
+	desktopClient,
+	getGpuMemorySnapshot,
+	type GpuMemorySnapshot,
+	openExternalUrl,
+	setPreventIdleSleep,
+} from "@/lib/desktop-client";
 import { runTitleRename } from "@/lib/rename-title-flow";
 import { watchDesktopNotifications } from "@/lib/desktop-notifications";
 import { OPEN_CHANGES_EVENT } from "@/lib/open-changes";
 import { SEND_PROMPT_EVENT } from "@/lib/send-prompt-event";
 import { watchDesktopSpendBooking } from "@/lib/routing/spend-booking";
 import { BackgroundServersBar } from "@/components/background-servers-bar";
+import { PinnedStatusStrip } from "@/components/pinned-status-strip";
 import { RunProgressBar } from "@/components/run-progress-bar";
 import { summarizeRunEnd } from "@/lib/run-end";
 import {
@@ -1366,6 +1373,7 @@ function ChatThreadPane({
 		messages,
 		error,
 		summary,
+		telemetry,
 		fileDiffs,
 		diffFromWorkspace,
 		refreshDiffs,
@@ -2965,6 +2973,71 @@ function ChatThreadPane({
 	const everReadyRef = useRef(false);
 	if (isAppReady) everReadyRef.current = true;
 
+	const isChatBusy =
+		displayedStatus === "starting" ||
+		displayedStatus === "running" ||
+		displayedStatus === "stopping";
+	const [gpuSnapshot, setGpuSnapshot] = useState<GpuMemorySnapshot | null>(null);
+	const [gpuBaselineSharedMb, setGpuBaselineSharedMb] = useState<number | null>(
+		null,
+	);
+	const activeLocalInference =
+		isChatBusy && !isCloudSession && isLocalProvider(config.provider);
+
+	useEffect(() => {
+		setGpuSnapshot(null);
+		setGpuBaselineSharedMb(null);
+		if (!activeLocalInference) {
+			return;
+		}
+		let cancelled = false;
+		let baselineCaptured = false;
+		const sample = async () => {
+			const snap = await getGpuMemorySnapshot();
+			if (cancelled || !snap) return;
+			setGpuSnapshot(snap);
+			if (!baselineCaptured && snap.available) {
+				baselineCaptured = true;
+				setGpuBaselineSharedMb(snap.shared_used_mb);
+			}
+		};
+		void sample();
+		const id = window.setInterval(() => void sample(), 2_000);
+		return () => {
+			cancelled = true;
+			window.clearInterval(id);
+		};
+	}, [activeLocalInference, config.model, config.provider, displayedSessionId]);
+
+	useEffect(() => {
+		if (!isChatBusy || isCloudSession) {
+			void setPreventIdleSleep(false);
+			return;
+		}
+		void setPreventIdleSleep(true);
+		return () => {
+			void setPreventIdleSleep(false);
+		};
+	}, [isChatBusy, isCloudSession]);
+
+	useEffect(() => {
+		if (!isChatBusy || isCloudSession) return;
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== "Escape" || event.defaultPrevented) return;
+			if (
+				document.querySelector(
+					'[role="dialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]',
+				)
+			) {
+				return;
+			}
+			event.preventDefault();
+			void handleAbort();
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [handleAbort, isChatBusy, isCloudSession]);
+
 	if (
 		shouldShowBootScreen({ ready: isAppReady, everReady: everReadyRef.current })
 	) {
@@ -3006,7 +3079,8 @@ function ChatThreadPane({
 		!isWelcomeState && !isCloudSession && (progressPaneOpen || showingChangesDrawer);
 	// What the finished run made, for the pane's card (or the thin line when it is closed).
 	const paneRunEnd = summarizeRunEnd(displayedMessages, displayedStatus);
-	const paneContextUsed = summary.tokensIn + summary.tokensOut;
+	const paneContextUsed =
+		telemetry.lastTurnInputTokens ?? summary.tokensIn + summary.tokensOut;
 	const progressPane = paneVisible ? (
 		showingChangesDrawer && displayedSessionId ? (
 			<aside
@@ -3073,10 +3147,7 @@ function ChatThreadPane({
 			/>
 		)
 	) : null;
-	const isComposerBusy =
-		displayedStatus === "starting" ||
-		displayedStatus === "running" ||
-		displayedStatus === "stopping";
+	const isComposerBusy = isChatBusy;
 	isComposerBusyRef.current = isComposerBusy;
 	const handleCopyHandoffBrief = async () => {
 		try {
@@ -3127,12 +3198,33 @@ function ChatThreadPane({
 	const composer = (
 		<div className="@container flex min-h-0 flex-col">
 			{paneVisible ? null : <BackgroundServersBar />}
-			{paneVisible || isWelcomeState || isCloudSession ? null : (
+			{!isWelcomeState && !isCloudSession && isComposerBusy ? (
+				<PinnedStatusStrip
+					contextUsed={paneContextUsed}
+					contextWindow={modelContextWindow}
+					gpuBaselineSharedMb={gpuBaselineSharedMb}
+					gpuSnapshot={gpuSnapshot}
+					messages={displayedMessages}
+					modelId={config.model}
+					onRetry={() => void routing.retryNow()}
+					onStop={handleAbort}
+					onSwitchToCloud={(option) => void routing.takeOverTarget(option)}
+					pendingApprovals={pendingToolApprovals.length}
+					pendingQuestions={pendingAskQuestions.length}
+					providerId={config.provider}
+					status={displayedStatus}
+					telemetry={telemetry}
+				/>
+			) : null}
+			{paneVisible || isWelcomeState || isCloudSession || isComposerBusy ? null : (
 				<RunProgressBar
 					agentsRunning={agentActivity.running}
+					contextUsed={paneContextUsed}
+					contextWindow={modelContextWindow}
 					costUsd={summary.totalCostUsd}
 					messages={displayedMessages}
 					onOpenPane={() => setProgressPaneOpen(true)}
+					providerId={config.provider}
 					runEnd={paneRunEnd}
 					onStop={handleAbort}
 					pendingApprovals={pendingToolApprovals.length}

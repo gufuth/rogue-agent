@@ -901,6 +901,35 @@ class DesktopClient {
 	}
 }
 
+export type GpuMemorySnapshot = {
+	available: boolean;
+	dedicated_used_mb: number;
+	dedicated_budget_mb: number;
+	shared_used_mb: number;
+	shared_budget_mb: number;
+	adapter_name?: string | null;
+};
+
+export async function getGpuMemorySnapshot(): Promise<GpuMemorySnapshot | null> {
+	if (!isTauriAvailable()) return null;
+	try {
+		const { invoke } = await import("@tauri-apps/api/core");
+		return await invoke<GpuMemorySnapshot>("get_gpu_memory_snapshot");
+	} catch {
+		return null;
+	}
+}
+
+export async function setPreventIdleSleep(active: boolean): Promise<void> {
+	if (!isTauriAvailable()) return;
+	try {
+		const { invoke } = await import("@tauri-apps/api/core");
+		await invoke("set_prevent_idle_sleep", { active });
+	} catch {
+		// Best-effort OS sleep guard; ignore when unavailable.
+	}
+}
+
 export const desktopClient = new DesktopClient();
 
 /**

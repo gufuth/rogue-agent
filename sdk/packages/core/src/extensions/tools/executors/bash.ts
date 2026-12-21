@@ -725,6 +725,10 @@ function createDetachedLog(retentionMs: number, marker: DetachedCommandMarker) {
 	};
 }
 
+export function stripAnsiSequences(text: string): string {
+	return text.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "");
+}
+
 function spawnAndCollect(
 	config: SpawnConfig,
 	context: AgentToolContext,
@@ -748,6 +752,7 @@ function spawnAndCollect(
 			// commands the agent runs (KNOWN_ISSUES 3).
 			env: withWindowsSystemPath({
 				...withoutProviderKeys(process.env),
+				NO_COLOR: "1",
 				...(isWindows ? { NoDefaultCurrentDirectoryInExePath: "1" } : {}),
 				...config.env,
 			}),
@@ -1007,9 +1012,11 @@ function spawnAndCollect(
 			cleanup();
 
 			if (code !== 0) {
-				let failureOutput = combineOutput
-					? out.text + (err.text ? `\n[stderr]\n${err.text}` : "")
-					: out.text;
+				let failureOutput = stripAnsiSequences(
+					combineOutput
+						? out.text + (err.text ? `\n[stderr]\n${err.text}` : "")
+						: out.text,
+				);
 				const dropped = out.dropped || (combineOutput && err.dropped);
 				const totalChars = combineOutput
 					? out.totalChars + err.totalChars
@@ -1032,9 +1039,11 @@ function spawnAndCollect(
 					),
 				);
 			} else {
-				let output = combineOutput
-					? out.text + (err.text ? `\n[stderr]\n${err.text}` : "")
-					: out.text;
+				let output = stripAnsiSequences(
+					combineOutput
+						? out.text + (err.text ? `\n[stderr]\n${err.text}` : "")
+						: out.text,
+				);
 				const dropped = out.dropped || (combineOutput && err.dropped);
 				if (dropped || output.length > maxOutputChars) {
 					const totalChars = combineOutput

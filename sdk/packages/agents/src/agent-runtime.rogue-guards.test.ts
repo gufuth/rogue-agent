@@ -352,3 +352,24 @@ describe("runaway-reasoning notice", () => {
 		expect(notices).toEqual([]);
 	});
 });
+
+describe("local max-tokens empty visible reply guard", () => {
+	it("fails immediately on local max-tokens when reasoning used the whole reply limit", async () => {
+		let calls = 0;
+		const model: AgentModel = {
+			id: "ternary-bonsai-2.5-27b",
+			name: "Ternary Bonsai",
+			providerId: "lmstudio",
+			async *stream() {
+				calls += 1;
+				yield { type: "reasoning-delta", text: "Thinking deeply..." };
+				yield { type: "finish", reason: "max-tokens" };
+			},
+		};
+		const runtime = new AgentRuntime({ model });
+		const res = await runtime.run("hi");
+		expect(res.status).toBe("failed");
+		expect(res.error?.message).toMatch(/entire reply limit on hidden thinking/i);
+		expect(calls).toBe(1);
+	});
+});

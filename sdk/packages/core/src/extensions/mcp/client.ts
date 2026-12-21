@@ -254,6 +254,10 @@ class StdioMcpClient implements McpServerClient {
 	private stdinFailureTimer: ReturnType<typeof setTimeout> | undefined;
 	private connected = false;
 	private protocolMode: StdioProtocolMode = "newline";
+	private readonly progressListeners = new Map<
+		string | number,
+		(progress: { progress: number; total?: number; message?: string }) => void
+	>();
 	private readonly requestTimeoutMs: number;
 	private readonly connectAttemptTimeoutMs: number;
 
@@ -421,14 +425,24 @@ class StdioMcpClient implements McpServerClient {
 		arguments?: Record<string, unknown>;
 		context?: AgentToolContext;
 	}): Promise<McpToolCallResult> {
+		const progressToken = `mcp_prog_${this.nextRequestId}_${Date.now()}`;
+		const emitUpdate = request.context?.emitUpdate;
+		const onProgress = emitUpdate
+			? (progress: { progress: number; total?: number; message?: string }) => {
+					emitUpdate({ mcpProgress: progress });
+				}
+			: undefined;
 		return this.request(
 			"tools/call",
 			{
 				name: request.name,
 				arguments: request.arguments ?? {},
+				_meta: { progressToken },
 			},
 			undefined,
 			request.context?.signal,
+			progressToken,
+			onProgress,
 		);
 	}
 
@@ -575,6 +589,31 @@ class StdioMcpClient implements McpServerClient {
 				}
 				const message = JSON.parse(messageText) as JsonRpcMessage;
 				if (typeof message.id !== "number") {
+					const notification = message as { method?: string; params?: unknown };
+					if (
+						notification.method === "notifications/progress" &&
+						notification.params &&
+						typeof notification.params === "object"
+					) {
+						const p = notification.params as {
+							progressToken?: string | number;
+							progress?: unknown;
+							total?: unknown;
+							message?: unknown;
+						};
+						if (
+							(typeof p.progressToken === "string" ||
+								typeof p.progressToken === "number") &&
+							typeof p.progress === "number"
+						) {
+							const listener = this.progressListeners.get(p.progressToken);
+							listener?.({
+								progress: p.progress,
+								...(typeof p.total === "number" ? { total: p.total } : {}),
+								...(typeof p.message === "string" ? { message: p.message } : {}),
+							});
+						}
+					}
 					continue;
 				}
 				const pending = this.takePending(message.id);
@@ -619,6 +658,12 @@ class StdioMcpClient implements McpServerClient {
 		params?: Record<string, unknown>,
 		timeoutMs = this.requestTimeoutMs,
 		signal?: AbortSignal,
+		progressToken?: string | number,
+		onProgress?: (progress: {
+			progress: number;
+			total?: number;
+			message?: string;
+		}) => void,
 	): Promise<unknown> {
 		const child = this.process;
 		if (!child?.stdin.writable) {
@@ -635,13 +680,23 @@ class StdioMcpClient implements McpServerClient {
 			...(params ? { params } : {}),
 		};
 
+		if (progressToken !== undefined && onProgress) {
+			this.progressListeners.set(progressToken, onProgress);
+		}
 		const resultPromise = new Promise<unknown>((resolve, reject) => {
+			const cleanupProgress = () => {
+				if (progressToken !== undefined) {
+					this.progressListeners.delete(progressToken);
+				}
+			};
 			const timeout = setTimeout(() => {
+				cleanupProgress();
 				this.takePending(id);
 				reject(this.createTimeoutError(method, timeoutMs));
 			}, timeoutMs);
 			const onAbort = signal
 				? () => {
+						cleanupProgress();
 						const pending = this.takePending(id);
 						if (!pending) {
 							return;
@@ -668,7 +723,19 @@ class StdioMcpClient implements McpServerClient {
 						pending.reject(error);
 					}
 				: undefined;
-			this.pending.set(id, { resolve, reject, timeout, signal, onAbort });
+			this.pending.set(id, {
+				resolve: (value) => {
+					cleanupProgress();
+					resolve(value);
+				},
+				reject: (error) => {
+					cleanupProgress();
+					reject(error);
+				},
+				timeout,
+				signal,
+				onAbort,
+			});
 			if (signal && onAbort) {
 				signal.addEventListener("abort", onAbort, { once: true });
 				if (signal.aborted) {
@@ -920,6 +987,19 @@ class SdkUrlMcpClient implements McpServerClient {
 				{
 					timeout: this.requestTimeoutMs,
 					signal: request.context?.signal,
+					onprogress: request.context?.emitUpdate
+						? (p: { progress: number; total?: number; message?: string }) => {
+								request.context?.emitUpdate?.({
+									mcpProgress: {
+										progress: p.progress,
+										...(typeof p.total === "number" ? { total: p.total } : {}),
+										...(typeof p.message === "string"
+											? { message: p.message }
+											: {}),
+									},
+								});
+							}
+						: undefined,
 				},
 			);
 		} catch (error) {

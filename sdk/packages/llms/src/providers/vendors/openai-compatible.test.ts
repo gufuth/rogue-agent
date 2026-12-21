@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { isOpenAIReasoningEraModelId } from "../model-facts";
 import {
 	createOpenAICompatibleProviderModule,
+	createOpenRouterKeepaliveFetch,
 	withMaxCompletionTokensForReasoningModels,
 } from "./openai-compatible";
 
@@ -389,3 +390,36 @@ function context(): GatewayProviderContext {
 		config: config(),
 	} as unknown as GatewayProviderContext;
 }
+
+describe("createOpenRouterKeepaliveFetch", () => {
+	it("emits throttled keepalive callbacks on SSE comment lines without altering data frames", async () => {
+		let keepalives = 0;
+		const sse = [
+			": OPENROUTER PROCESSING\n\n",
+			'data: {"choices":[{"delta":{"content":"hi"}}]}\n\n',
+			"data: [DONE]\n\n",
+		];
+		const baseFetch = (async () =>
+			new Response(
+				new ReadableStream({
+					start(controller) {
+						for (const frame of sse) {
+							controller.enqueue(new TextEncoder().encode(frame));
+						}
+						controller.close();
+					},
+				}),
+				{
+					status: 200,
+					headers: { "content-type": "text/event-stream" },
+				},
+			)) as unknown as typeof fetch;
+		const wrapped = createOpenRouterKeepaliveFetch(baseFetch, () => {
+			keepalives += 1;
+		});
+		const res = await wrapped("https://openrouter.ai/api/v1/chat/completions");
+		const body = await res.text();
+		expect(keepalives).toBe(1);
+		expect(body).toBe(sse.join(""));
+	});
+});

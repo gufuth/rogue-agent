@@ -972,7 +972,9 @@ export class AgentRuntime {
 
 			let finalAssistantMessage: AgentMessage | undefined;
 
-			const providerKey = this.telemetryProviderId?.toLowerCase();
+			const providerKey =
+				this.telemetryProviderId?.toLowerCase() ??
+				(this.config.model as { providerId?: string }).providerId?.toLowerCase();
 			const isLocalProvider =
 				providerKey === "lmstudio" ||
 				providerKey === "strata" ||
@@ -1072,6 +1074,18 @@ export class AgentRuntime {
 				}
 
 				if (finishReason === "max-tokens" && toolCalls.length === 0) {
+					const hasVisibleText = message.content.some(
+						(part) => part.type === "text" && part.text.trim().length > 0,
+					);
+					const hasReasoning = message.content.some(
+						(part) => part.type === "reasoning" && part.text.trim().length > 0,
+					);
+					if (this.isLocalRun && !hasVisibleText && hasReasoning) {
+						this.state.lastFinishReason = finishReason;
+						throw new Error(
+							"Stopped because the local model used its entire reply limit on hidden thinking without writing an answer.",
+						);
+					}
 					if (await this.recoverFromIncompleteMaxTokensTurn()) {
 						await this.emit({
 							type: "turn-finished",
