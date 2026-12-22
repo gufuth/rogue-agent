@@ -60,7 +60,7 @@ function activeModelDisplayName(providerId: string, modelId: string): string {
 
 function providerShortLabel(providerId: string): string {
 	const id = providerId.trim().toLowerCase();
-	if (id === "lmstudio") return "Local Fast";
+	if (id === "lmstudio") return "Local";
 	if (id === "strata") return "Local Heavy";
 	if (id === "openrouter") return "Cloud";
 	return providerId || "Cloud";
@@ -340,7 +340,7 @@ export function ProviderStatusPill({
 					aria-label={`Model provider: ${providerShortLabel(providerId)}, ${modelId}`}
 					className={cn(
 						variant === "composer"
-							? "flex h-7 min-w-0 max-w-full sm:max-w-[230px] items-center gap-1.5 rounded-lg border border-transparent px-2 text-xs text-muted-foreground transition-colors hover:border-border/70 hover:bg-surface-hover hover:text-foreground data-[state=open]:border-border/80 data-[state=open]:bg-surface"
+							? "flex h-7 min-w-0 max-w-full sm:max-w-[260px] items-center gap-1.5 rounded-lg border border-transparent px-2 text-xs text-muted-foreground transition-colors hover:border-border/70 hover:bg-surface-hover hover:text-foreground data-[state=open]:border-border/80 data-[state=open]:bg-surface"
 							: "flex h-7 max-w-[230px] items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground",
 					)}
 					data-testid="provider-status-pill"
@@ -358,7 +358,7 @@ export function ProviderStatusPill({
 					) : (
 						<span className={cn("size-2 shrink-0 rounded-full", dotClass)} />
 					)}
-					<span className="truncate font-medium text-foreground">
+					<span className="shrink-0 font-medium text-foreground">
 						{providerShortLabel(providerId)}
 					</span>
 					<span className="hidden truncate opacity-80 sm:inline">

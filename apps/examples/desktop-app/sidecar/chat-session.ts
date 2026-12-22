@@ -862,7 +862,7 @@ function buildCoreSessionConfig(
 		enableTools: config.enableTools ?? config.enable_tools ?? true,
 		maxParallelToolCalls: 4,
 		...(isLocalProvider
-			? { disableMcpSettingsTools: true }
+			? { disableMcpSettingsTools: true, enableTeams: false, enableSpawn: false }
 			: config.disableMcpSettingsTools !== undefined
 				? { disableMcpSettingsTools: config.disableMcpSettingsTools }
 				: {}),

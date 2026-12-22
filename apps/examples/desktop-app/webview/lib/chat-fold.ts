@@ -27,7 +27,7 @@ export function foldNarration(
 }
 
 /** Matches a line that opens a heading or verification checklist: Details material. */
-const DETAIL_START = /^(#{1,6}\s|\s*\d+\.\s|\s*[-*]\s.*(?:verif|port|test|check))/i;
+const DETAIL_START = /^(#{1,6}\s|\s*\d+\.\s|\s*[-*]\s+(?:[*_]{0,2})(?:verif|ports?\b|tests?\b|checks?\b|checked\b|tested\b|ran\b))/i;
 
 /**
  * The final message is a card: line 1 says what happened, then at most three

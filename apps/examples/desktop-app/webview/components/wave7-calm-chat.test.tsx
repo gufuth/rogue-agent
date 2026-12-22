@@ -261,4 +261,15 @@ describe("wave 7, items 8 to 12: the pane", () => {
 		expect(css).toContain("summary::-webkit-details-marker");
 		expect(read("components/agent-sidebar.tsx")).toContain('title={running ? "Running" : "Finished, not opened yet"}');
 	});
+
+	it("chat-fold: does not fold an ordinary 3-bullet answer mentioning check", () => {
+		const reply = [
+			"- **Cache-Control** tells browsers how long to keep a response.",
+			"- **ETag** gives each file version a unique fingerprint.",
+			"- **Revalidation** uses an If-None-Match check to avoid re-downloading unchanged files.",
+		].join("\n");
+		const split = splitFinalAnswer(reply);
+		expect(split.details).toBe("");
+		expect(split.lead).toBe(reply);
+	});
 });

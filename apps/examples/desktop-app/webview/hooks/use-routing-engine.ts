@@ -792,6 +792,11 @@ export function useRoutingEngine(params: Params) {
 		);
 	}, [clearRetryTimer, status]);
 
+	useEffect(() => {
+		if (status !== "completed") return;
+		setBanner((b) => (b && b.kind === "stall" ? null : b));
+	}, [status]);
+
 	// Runtime notices: the SDK's own retries and provider content filters.
 	// Each signal is handled once (ids only grow within a chat session hook).
 	const lastSignalIdRef = useRef(0);
@@ -1072,7 +1077,7 @@ export function useRoutingEngine(params: Params) {
 			cur && cur.kind === "failure"
 				? cur
 				: {
-						kind: "stall",
+						kind: "info",
 						headline: `Local memory is ${pct}% full (${windowK}K window). If answers start drifting, hand off cleanly:`,
 						retry: null,
 						candidates: [],

@@ -773,7 +773,7 @@ export class SessionRuntime {
 	private async composeSystemPrompt(
 		availableToolNames: ReadonlySet<string>,
 	): Promise<string> {
-		const rules: string[] = [];
+		const collected: Array<{ id: string; content: string }> = [];
 		for (const rule of this.contributionRegistry.getRegisteredRules()) {
 			if (
 				rule.whenToolAvailable &&
@@ -783,8 +783,45 @@ export class SessionRuntime {
 			}
 			const content = await resolveRuleContent(rule);
 			if (content) {
-				rules.push(content);
+				collected.push({ id: rule.id, content });
 			}
+		}
+
+		const provider = (this.config.providerId ?? "").trim().toLowerCase();
+		const isLocal =
+			provider === "lmstudio" || provider === "strata" || provider === "ollama";
+		if (!isLocal) {
+			return mergeSystemPromptRules(
+				this.config.systemPrompt,
+				collected.map((item) => item.content),
+			);
+		}
+
+		// Local 32K models run out of context on Turn 1 if large repo rulebooks are
+		// injected verbatim. Keep smaller rules in full up to 4,500 chars and list
+		// larger ones by id so the model can read them on demand.
+		const MAX_LOCAL_RULES_CHARS = 4_500;
+		const sorted = [...collected].sort(
+			(a, b) => a.content.length - b.content.length,
+		);
+		const rules: string[] = [];
+		const omitted: Array<{ id: string; chars: number }> = [];
+		let totalChars = 0;
+		for (const item of sorted) {
+			if (totalChars + item.content.length <= MAX_LOCAL_RULES_CHARS) {
+				rules.push(item.content);
+				totalChars += item.content.length;
+			} else {
+				omitted.push({ id: item.id, chars: item.content.length });
+			}
+		}
+		if (omitted.length > 0) {
+			const indexLines = omitted.map(
+				(entry) => `- ${entry.id} (${entry.chars} chars)`,
+			);
+			rules.push(
+				`Additional workspace rules omitted to protect local context window (read only if directly relevant):\n${indexLines.join("\n")}`,
+			);
 		}
 		return mergeSystemPromptRules(this.config.systemPrompt, rules);
 	}
